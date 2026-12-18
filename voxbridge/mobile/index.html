@@ -17,18 +17,18 @@
 
   <section class="hero" id="hero">
     <h1>Habla sin <span>barreras</span></h1>
-    <p>Tu voz, en cualquier idioma</p>
+    <p>Español e inglés en la misma llamada</p>
     <canvas id="wave-art" aria-hidden="true"></canvas>
   </section>
 
   <section id="setup">
     <div class="panel room-card">
       <h2>Unirse a una sala</h2>
-      <label class="sr-only" for="room">ID de sala</label>
-      <div class="field"><span class="symbol hash" aria-hidden="true">#</span><input id="room" autocomplete="off" spellcheck="false" placeholder="ID de sala"></div>
-      <label class="sr-only" for="token">Clave privada de participante</label>
-      <div class="field"><span class="symbol lock" aria-hidden="true"></span><input id="token" type="password" autocomplete="off" placeholder="Clave privada"><button id="reveal-token" class="icon-button" type="button" aria-label="Mostrar clave privada" aria-pressed="false"><span class="symbol eye" aria-hidden="true"></span></button></div>
-      <label class="sr-only" for="role">Tu rol</label>
+      <label class="field-label" for="room">ID de sala</label>
+      <div class="field"><span class="symbol hash" aria-hidden="true">#</span><input id="room" autocomplete="off" spellcheck="false" placeholder="Pega el ID de la invitación"></div>
+      <label class="field-label" for="token">Clave privada</label>
+      <div class="field"><span class="symbol lock" aria-hidden="true"></span><input id="token" type="password" autocomplete="off" placeholder="Pega tu clave"><button id="reveal-token" class="icon-button" type="button" aria-label="Mostrar clave privada" aria-pressed="false"><span class="symbol eye" aria-hidden="true"></span></button></div>
+      <label class="field-label" for="role">Tu rol</label>
       <div class="field"><span class="symbol person" aria-hidden="true"></span><select id="role"><option value="caller">Emisor</option><option value="callee">Receptor</option></select></div>
     </div>
 

@@ -1,6 +1,7 @@
 """Headless Chromium smoke against the actual local Studio HTTP server."""
 from pathlib import Path
 import sys
+import argparse
 import threading
 import tempfile
 
@@ -12,7 +13,12 @@ from playwright.sync_api import sync_playwright
 from unittest.mock import patch
 
 
-def main():
+def main(screenshots=None):
+    def capture(page, name):
+        if screenshots:
+            screenshots.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(screenshots / (name + ".png")), full_page=True, animations="disabled")
+
     fixture={"sources":[{"id":"alsa_input.test","name":"Micrófono integrado","default":True,"state":"RUNNING"},
                         {"id":"bluez_input.00:11:22:33:44:55","name":"Auriculares","kind":"bluetooth","muted":True,"state":"SUSPENDED"}],
              "sinks":[{"id":"alsa_output.test","name":"Altavoces","default":True}]}
@@ -37,10 +43,14 @@ def main():
             desktop.goto(url)
             desktop.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
             desktop.wait_for_function("document.querySelector('#mic').options.length===3")
+            assert desktop.locator("#live-badge").is_hidden()
+            assert desktop.locator("#hero-title").is_visible()
+            capture(desktop,"01-live")
             assert desktop.locator("#mic").input_value()=="alsa_input.test"
             assert desktop.locator("#mic-current").inner_text()=="Micrófono integrado"
             desktop.locator("#mic-trigger").click()
             assert desktop.locator("#mic-options").is_visible()
+            capture(desktop,"02-devices")
             desktop.locator("#mic-options").get_by_role("option").nth(1).click()
             assert desktop.locator("#mic").input_value()=="bluez_input.00:11:22:33:44:55"
             assert desktop.locator("#mic-current").inner_text()=="Auriculares"
@@ -76,6 +86,8 @@ def main():
             dialog=desktop.locator("#consent-dialog")
             dialog.wait_for(state="visible")
             assert dialog.get_by_role("heading",name="Autorizar sesión de voz").is_visible()
+            assert "installed.example" not in dialog.inner_text()
+            capture(desktop,"03-consent")
             assert desktop.locator("#consent-accept").is_disabled()
             assert desktop.locator("#consent-cancel").evaluate("(e)=>document.activeElement===e")
             desktop.locator("#consent-cancel").click()
@@ -149,6 +161,21 @@ def main():
             desktop.locator("#consent-cancel").click()
             dialog.wait_for(state="hidden")
             desktop.locator(".diagnostics summary").click()
+            assert desktop.locator("#live-badge").is_visible()
+            capture(desktop,"04-active")
+            desktop.locator("#theme").select_option("light")
+            for selector in ("#transcript .utterance p",".diag-message"):
+                assert desktop.locator(selector).first.evaluate("""node=>{
+                    const L = el => {
+                      const rgb = el.match(/[0-9]+/g).slice(0,3).map(n=>Number(n)/255)
+                        .map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+                      return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;
+                    };
+                    const parent=node.closest('.transcript-list,.diag-log-list');
+                    return (L(getComputedStyle(parent).backgroundColor)+0.05)/(L(getComputedStyle(node).color)+0.05)>=4.5;
+                }""")
+            capture(desktop,"05-active-light")
+            desktop.locator("#theme").select_option("dark")
             assert desktop.locator("#metric-latency").inner_text()=="150 ms"
             assert desktop.locator("#metric-tts").inner_text()=="—"
             assert desktop.locator("#logs").get_by_text("Modelos de IA inicializados").is_visible()
@@ -184,16 +211,18 @@ def main():
             mobile.goto(url)
             mobile.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            capture(mobile,"06-narrow")
             mobile.locator('[data-tab="models"]').click()
+            capture(mobile,"07-narrow-models")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
             desktop.set_viewport_size({"width":1366,"height":768})
             assert desktop.locator("#start").bounding_box()["y"] < 730
             desktop.locator('[data-tab="models"]').click()
             desktop.locator("#model-use").select_option("listen")
             desktop.locator("[data-preset=quality]").click()
-            desktop.locator("#model-cards button").filter(has_text="hex.example").click()
+            desktop.locator('[data-profile="hex.example"]').click()
             desktop.locator("[data-stage=translation]").click()
-            desktop.locator("#model-cards button").filter(has_text="cloud.example").click()
+            desktop.locator('[data-profile="cloud.example"]').click()
             assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
             desktop.locator("[data-stage=voice]").click()
             assert desktop.locator("#model-cards button[aria-pressed=true]").count()==1
@@ -212,7 +241,8 @@ def main():
             assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
             assert "Hex" in desktop.locator("#model-chain").inner_text()
             desktop.locator("[data-stage=translation]").click()
-            assert "cloud.example" in desktop.locator("#model-cards button[aria-pressed=true]").inner_text()
+            assert desktop.locator("#model-cards button[aria-pressed=true]").get_attribute("data-profile")=="cloud.example"
+            capture(desktop,"08-models-light")
             assert not errors, errors
             browser.close()
     finally:
@@ -226,4 +256,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--screenshots",type=Path)
+    main(parser.parse_args().screenshots)

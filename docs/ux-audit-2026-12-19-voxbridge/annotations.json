@@ -1,0 +1,5 @@
+[
+ {"image":"assets/01-audio.png","out":"assets/01-audio-annotated.png","marks":[{"id":"F-03","sev":2,"x":0.052,"y":0.27,"w":0.91,"h":0.118},{"id":"F-04","sev":2,"x":0.054,"y":0.503,"w":0.9,"h":0.175}]},
+ {"image":"assets/02-permiso.png","out":"assets/02-permiso-annotated.png","marks":[{"id":"F-02","sev":3,"x":0.03,"y":0.26,"w":0.93,"h":0.375},{"id":"F-05","sev":2,"x":0.718,"y":0.66,"w":0.254,"h":0.25}]},
+ {"image":"assets/03-estado.png","out":"assets/03-estado-annotated.png","marks":[{"id":"F-01","sev":3,"x":0.016,"y":0.22,"w":0.5,"h":0.295},{"id":"F-06","sev":2,"x":0.015,"y":0.52,"w":0.54,"h":0.19}]}
+]

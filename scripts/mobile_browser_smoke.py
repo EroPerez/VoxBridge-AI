@@ -55,7 +55,13 @@ async def main(screenshots=None):
                 assert await page.locator("#theirs-flag").get_attribute("data-language")==old
                 await page.locator("#join").click()
                 assert "Autoriza" in await page.locator("#error").inner_text()
+                assert await page.locator("#consent").get_attribute("aria-invalid")=="true"
+                await page.locator("#consent").check()
+                await page.locator("#join").click()
+                assert await page.locator("#room").get_attribute("aria-invalid")=="true"
                 await page.locator("#room").fill(room["room"])
+                await page.locator("#join").click()
+                assert await page.locator("#token").get_attribute("aria-invalid")=="true"
                 await page.locator("#role").select_option(role)
                 await page.locator("#token").fill(room["credentials"][role])
                 await page.locator("#reveal-token").click()

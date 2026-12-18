@@ -135,3 +135,30 @@ main[data-view="call"] footer { display: none; }
 }
 @media (max-height: 640px) { .call-art { min-height: 155px; } .orbit { width: 120px; height: 120px; } }
 @media (prefers-reduced-motion:no-preference) { button { transition: filter .12s,background-color .12s; } button:active { filter: brightness(.9); } }
+
+/* Keep labels in view after pasting credentials and preserve touch sizes. */
+.field-label{display:block;font-size:12px;line-height:1.3;font-weight:600;color:#c5d9f3;margin:7px 0 3px}
+.field-label+.field{margin-top:0}
+.field:has([aria-invalid=true]),.check:has([aria-invalid=true]){outline:2px solid #ffabb7;outline-offset:2px}
+.check{min-height:44px;align-items:center;margin-top:3px;font-size:13px}
+.check input{margin:0}
+.languages{grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:6px}
+.swap,.icon-button{min-width:44px;min-height:44px}
+#setup .language-field select{font-size:15px}
+@media(max-height:900px){
+ .app-header{margin-bottom:12px}
+ .hero p{font-size:14px}
+ #wave-art{height:46px}
+ .room-card{padding:10px 12px}
+ .room-card h2,.language-section h2{margin-bottom:6px}
+ .language-section{margin:12px 0 10px}
+ .privacy-card{padding:8px 11px;margin-bottom:10px}
+ .primary{min-height:50px}
+ footer{margin-top:10px}
+}
+@media(max-width:370px){
+ .language-field .flag{display:none}
+ .languages{gap:4px}
+ .mode-field label{font-size:12px;gap:4px}
+ .mode-value{font-size:12px}
+}
