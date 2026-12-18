@@ -17,6 +17,7 @@ import webbrowser
 
 from .pipeline import Route
 from .providers import load_config, text_limit
+from .history import HistoryStore, default_db, unlock_passphrase
 
 from .runtime import command as child_command, data_root
 
@@ -154,6 +155,10 @@ class Session:
         self.session_mode = "call"
         self.endpoints = {}
         self.last_contact = time.monotonic()
+        self.recorder = None
+        self.record_segments = []
+        self.record_meta = None
+        self.record_started = None
 
     def append(self, kind, **fields):
         self.sequence += 1
@@ -165,21 +170,64 @@ class Session:
                         call_routes=self.call_routes if self.status == "active" else None,
                         session_mode=self.session_mode, endpoints=self.endpoints if self.status in ("starting","active","stopping") else {},
                         levels=self.levels if self.status == "active" else None,
+                        recording=self.recorder is not None,
                         elapsed=int(time.monotonic() - self.started) if self.started is not None else 0)
+
+    def prepare_recording(self, data):
+        if data.get("record_consent") is not True:
+            raise ValueError("Explicit recording consent required")
+        if data.get("captions") is not True:
+            raise ValueError("Meeting recording requires subtitles")
+        profile = data.get("historyProfile")
+        if not isinstance(profile, str) or not 1 <= len(profile) <= 128 or not all(c.isalnum() or c in "_-" for c in profile):
+            raise ValueError("Select the encrypted history keyring profile")
+        retention = data.get("recordRetention", 30)
+        if not isinstance(retention, int) or isinstance(retention, bool) or not 1 <= retention <= 365:
+            raise ValueError("Recording retention must be 1-365 days")
+        self.recorder = HistoryStore(default_db(), unlock_passphrase(profile=profile))
+        self.record_segments = []
+        self.record_meta = (data.get("mine"), data.get("theirs"), retention)
+        self.record_started = datetime.now(timezone.utc)
+
+    def finalize_recording(self):
+        if self.recorder is None:
+            return
+        source, target, retention = self.record_meta
+        try:
+            session_id = self.recorder.add_session(source, target, self.record_segments,
+                                                   retention_days=retention, started=self.record_started)
+            self.append("log", text=f"Meeting #{session_id} saved encrypted ({retention}-day retention).")
+        except Exception:
+            self.append("log", text="Meeting recording could not be saved; check history enrollment and disk space.")
+        finally:
+            try:
+                self.recorder.close()
+            except Exception:
+                pass
+            self.recorder = None
+            self.record_segments = []
 
     def start(self, action, data):
         cmd = build_command(action, data)
         with self.lock:
             if self.child is not None:
                 raise ValueError("Stop the current operation first")
+            if action == "start" and data.get("record"):
+                self.prepare_recording(data)
             self.events.clear()
             self.call_routes = None
             self.levels = None
             self.last_contact = time.monotonic()
-            self.child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                          text=True, encoding="utf-8", errors="replace", bufsize=1,
-                                          start_new_session=sys.platform != "win32",
-                                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
+            try:
+                self.child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                              text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                              start_new_session=sys.platform != "win32",
+                                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
+            except OSError:
+                if self.recorder is not None:
+                    self.recorder.close()
+                    self.recorder = None
+                raise
             self.status = "starting" if action == "start" else "working"
             self.operation = action
             self.session_mode = data.get("sessionMode","call") if action=="start" else "call"
@@ -213,6 +261,11 @@ class Session:
                             if event.get("type") == "caption" and event.get("channel") in (0, 1):
                                 self.append("caption", channel=event["channel"], original=str(event["original"])[:4000],
                                             translated=str(event["translated"])[:4000], latency=event.get("latency_ms"))
+                                if self.recorder is not None and len(self.record_segments) < 5000:
+                                    self.record_segments.append({"channel": event["channel"],
+                                                                 "original": str(event["original"])[:4000],
+                                                                 "translated": str(event["translated"])[:4000],
+                                                                 "time": datetime.now(timezone.utc).isoformat()})
                                 continue
                             if event.get("type") == "metrics" and event.get("channel") in (0,1):
                                 keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms")
@@ -225,6 +278,7 @@ class Session:
         finally:
             child.stdout.close()
             code = child.wait()
+            self.finalize_recording()
             with self.lock:
                 self.child = None
                 self.started = None
