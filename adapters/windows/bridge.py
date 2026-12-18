@@ -42,25 +42,28 @@ class WindowsAudio:
     def close(self):
         if self.handle:self.lib.vb_windows_destroy(self.handle);self.handle=None
 
-def loop(audio,processor,stopping=lambda:False):
-    pending=[bytearray(),bytearray()]
+def loop(audio,processor,stopping=lambda:False,echo=None):
+    from voxbridge.playback import PlaybackQueue
+    pending=[PlaybackQueue(FRAME*8,0.3) if r.mode in ("original","captions") else PlaybackQueue(CAPACITY) for r in processor.routes]
     while not stopping():
+        for buffer in pending:buffer.check()
         audio.step()
         for ch in (0,1):
             for _ in range(8):
                 frame=audio.take(ch)
                 if frame is None:break
-                pending[ch].extend(processor.accept(ch,frame))
+                pending[ch].extend(processor.accept(ch,echo.capture(frame) if echo is not None and ch==0 else frame))
         for ch,pcm in processor.drain():
             # Pad only the end of one synthesized phrase to the native frame boundary.
-            pending[ch].extend(pcm)
-            pending[ch].extend(bytes((-len(pending[ch]))%FRAME))
+            pending[ch].extend(pcm+bytes((-len(pcm))%FRAME))
         for ch in (0,1):
             limit=FRAME*8 if processor.routes[ch].mode in ("original","captions") else CAPACITY
             if len(pending[ch])>limit:raise RuntimeError("Playback backlog; session stopped")
             while len(pending[ch])>=FRAME:
-                if not audio.submit(ch,bytes(pending[ch][:FRAME])):break
-                del pending[ch][:FRAME]
+                frame=pending[ch].peek(FRAME)
+                if not audio.submit(ch,frame):break
+                if echo is not None and ch==1:echo.rendered(frame)
+                pending[ch].consume(FRAME)
         time.sleep(.005)
 
 def main():
@@ -74,6 +77,7 @@ def main():
     parser.add_argument("--confirm-processed-audio",action="store_true")
     parser.add_argument("--confirm-original-audio",action="store_true")
     parser.add_argument("--allow-cloud",action="store_true")
+    parser.add_argument("--echo-delay-ms",type=int)
     parser.add_argument("--show-captions",action="store_true")
     parser.add_argument("--json-events",action="store_true")
     a=parser.parse_args()
@@ -82,13 +86,16 @@ def main():
     if not a.confirm_processed_audio or ({"original","captions"}&{a.in_mode,a.out_mode} and not a.confirm_original_audio):
         print("Explicit audio routing authorization required",file=sys.stderr);return 1
     signal.signal(signal.SIGBREAK,signal.default_int_handler)
-    p=audio=None
+    p=audio=echo=None
     try:
         routes=(Route(a.my_language,a.their_language,a.out_mode),Route(a.their_language,a.my_language,a.in_mode))
         p=LiveProcessor(a.config,a.allow_cloud,routes,show_captions=a.show_captions,json_events=a.json_events)
         audio=WindowsAudio(a.library,(a.mic,a.call_speaker,a.send,a.headphones))
         print("ACTIVE: selected endpoints, generated speech on processed routes. Ctrl+C to stop.",flush=True)
-        loop(audio,p)
+        if a.echo_delay_ms is not None:
+            from voxbridge.echo import AcousticFilter
+            echo=AcousticFilter(a.echo_delay_ms)
+        loop(audio,p,echo=echo)
         return 0
     except KeyboardInterrupt:return 0
     except (RuntimeError,OSError,ValueError) as exc:print("VoxBridge:",exc,file=sys.stderr);return 1
@@ -97,4 +104,5 @@ def main():
             if audio:audio.close()
         finally:
             if p:p.close()
+            if echo:echo.close()
 if __name__=="__main__":sys.exit(main())

@@ -1,10 +1,10 @@
 # Linux duplex bridge — experimental F1-01
 
-This implementation uses the local PipeWire PulseAudio compatibility server (or local PulseAudio). It does not depend on direct libpipewire headers. It is an opt-in original-audio proof of concept, not a released call interpreter.
+This implementation uses the local PipeWire PulseAudio compatibility server (or local PulseAudio). It does not depend on direct libpipewire headers. It supports original and processed audio routes, but real device validation is still required.
 
 ## Requirements
 
-Linux user session with PipeWire-Pulse or PulseAudio, pactl, parec, pacat, Python 3, GNU Make, C++17 compiler. The local user-owned Unix socket must be at /run/user/<uid>/pulse/native. Custom and remote servers are unsupported. No sudo needed. Headphones are strongly recommended; acoustic echo cancellation is not implemented.
+Linux user session with PipeWire-Pulse or PulseAudio, pactl, parec, pacat, Python 3, GNU Make, C++17 compiler. The user-owned Unix socket must be in the private XDG_RUNTIME_DIR, defaulting to /run/user/<uid>/pulse/native. Remote servers are unsupported. No sudo needed. Headphones are strongly recommended; optional native SpeexDSP AEC is available with calibrated --echo-delay-ms.
 
 ## Build and start
 
@@ -36,4 +36,4 @@ Stop with Ctrl+C. The program stops the child streams and unloads session-owned 
 
 ## Known limitations
 
-No real audio devices or sound server were available to this development environment. The seven Python tests use the real compiled PCM core and simulated server metadata, not live audio. The adapter periodically verifies selected endpoints and stops on a mismatch, but cannot atomically prevent server-side stream relocation in the interval before detection (especially after hotplug). Pulse subprocess buffers also limit deterministic mute latency. A native stream adapter that prevents automatic relocation, robust callbacks, timestamp/drift handling, echo cancellation, and hardware validation remain release gates. This prototype does not implement a privacy-certified call path or the UI, translation, cloning or Hex integration.
+No real audio devices or sound server were available to this development environment. The seven Python tests use the real compiled PCM core and simulated server metadata, not live audio. The adapter periodically verifies selected endpoints and stops on a mismatch, but cannot atomically prevent server-side stream relocation in the interval before detection (especially after hotplug). Pulse subprocess buffers also limit deterministic mute latency. A native stream adapter that prevents automatic relocation, robust callbacks, timestamp/drift handling, echo cancellation, and hardware validation remain release gates. The desktop pipeline and Studio implement translation, Hex and optional cloning; no privacy-certified call path or hardware acceptance is claimed.

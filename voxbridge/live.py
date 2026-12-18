@@ -24,9 +24,11 @@ def worker(config,cloud,routes,requests,results):
             if job is None:break
             ch,created,pcm=job
             if time.monotonic()-created>MAX_AGE:raise ProviderError("Speech backlog exceeded deadline")
-            original,translation,audio=process(p,pcm,routes[ch])
+            metrics={"queue_ms":round((time.monotonic()-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
+            original,translation,audio=process(p,pcm,routes[ch],metrics)
+            metrics["output_ms"]=round(len(audio)/32,1)
             if time.monotonic()-created>MAX_AGE:raise ProviderError("Inference exceeded deadline")
-            results.put(("speech",ch,created,original,translation,audio),timeout=2)
+            results.put(("speech",ch,created,original,translation,audio,metrics),timeout=2)
     except Exception as exc:
         # Never put raw audio or provider exception text into diagnostics.
         try:results.put(("error",type(exc).__name__),timeout=1)
@@ -73,8 +75,10 @@ class LiveProcessor:
             except queue.Empty:break
             if msg[0]=="error":raise ProviderError("Inference worker failed; session stopped")
             if msg[0]!="speech":raise ProviderError("Unexpected inference event")
-            _,ch,created,original,translation,audio=msg
+            _,ch,created,original,translation,audio,metrics=msg
             if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
+            if self.json_events:
+                print("VB_EVENT "+json.dumps({"type":"metrics","channel":ch,"latency_ms":round((time.monotonic()-created)*1000),**metrics}),flush=True)
             if original and self.show_captions:
                 # Strip terminal control characters from untrusted ASR and translation.
                 safe=lambda s:"".join(c for c in s if c.isprintable() or c==" ")

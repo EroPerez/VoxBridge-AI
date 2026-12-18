@@ -61,7 +61,7 @@
       "resample and timestamp",
       "AEC/feedback and clock drift benchmark"
     ],
-    "notes": ""
+    "notes": "Optional native SpeexDSP AEC wired into desktop routes, synthetic native reduction test, bounded playback deadlines and stage metrics. Physical echo, drift and hotplug benchmarks remain open."
   },
   {
     "id": "F1-05",
@@ -74,7 +74,7 @@
       "device selection and independent route modes",
       "emergency mute and explicit bypass, accessible UI"
     ],
-    "notes": ""
+    "notes": "VoxBridge Studio local browser UI implements independent routes and stop, phoneme practice, echo settings, diagnostics and secured loopback API. Actual browser and accessibility validation pending."
   },
   {
     "id": "F2-01",
@@ -101,7 +101,7 @@
       "incremental bilingual overlay",
       "measure WER and caption latency"
     ],
-    "notes": ""
+    "notes": "Local Whisper and caption pipeline implemented; WER/latency benchmark and actual model acceptance scripts available. Model weights and real quality evidence pending."
   },
   {
     "id": "F3-01",
@@ -141,7 +141,7 @@
       "phonetic alignment and actionable feedback",
       "differentiate assessment from TTS"
     ],
-    "notes": ""
+    "notes": "Local ONNX CTC phoneme decoding and reference alignment implemented with browser practice UI; test logits/alignment pass. Real model and pronunciation validity pending."
   },
   {
     "id": "F4-02",
@@ -154,7 +154,7 @@
       "local encryption and delete",
       "benchmark voice quality and check licenses"
     ],
-    "notes": ""
+    "notes": "Encrypted AES-GCM profile enrollment, native credential vault and optional XTTS integration implemented. Crypto/memfd roundtrip tested; actual keyring and XTTS model inference pending."
   },
   {
     "id": "F5-01",
@@ -167,7 +167,7 @@
       "verify model hashes/licenses",
       "no automatic cloud fallback, opt-in hybrid"
     ],
-    "notes": ""
+    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Namespace unavailable here; local dependencies and OS policies require target-host validation."
   },
   {
     "id": "F5-02",
@@ -195,7 +195,7 @@
       "background interruption handling",
       "real device audio tests; no third-party call injection"
     ],
-    "notes": ""
+    "notes": "Optional self-hosted two-peer authenticated WebRTC signaling service tested over actual WebSockets. Native mobile client, audio processing integration and device acceptance remain open."
   },
   {
     "id": "F6-02",
@@ -209,7 +209,7 @@
       "interruption and permission tests",
       "real device audio tests; no universal call capture"
     ],
-    "notes": ""
+    "notes": "Optional self-hosted two-peer authenticated WebRTC signaling service tested over actual WebSockets. Native mobile client, audio processing integration and device acceptance remain open."
   },
   {
     "id": "F7-01",
@@ -228,6 +228,6 @@
       "test egress, latency, accessibility and privacy",
       "document compatibility and known limitations"
     ],
-    "notes": ""
+    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. Platform signing, mobile and hardware acceptance remain open."
   }
 ]

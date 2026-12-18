@@ -2,14 +2,14 @@
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from voxbridge.providers import load_providers,Flite
+from voxbridge.providers import load_providers
 from voxbridge.pipeline import process,Route
 
 ROOT=Path(__file__).resolve().parents[1]
 def main():
     p=load_providers(ROOT/"configs/installed.example.json")
     # Spoken input is synthesized locally, with no user data or secrets.
-    signal=Flite().speak("Good morning. I have no blockers today.","en")
+    signal=p.tts.speak("Good morning. I have no blockers today.","en")
     text,translation,audio=process(p,signal,Route("en","es","translate"))
     if not text or not translation or not audio:raise RuntimeError("EN-ES integrated pipeline returned empty output")
     text2,translation2,audio2=process(p,audio,Route("es","en","translate"))

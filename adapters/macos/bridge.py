@@ -37,10 +37,12 @@ def validate(sd, ids):
         check(device=identifier, channels=1, dtype="int16", samplerate=16000)
 
 
-def loop(inputs, outputs, processor, stopping=lambda: False):
-    pending = [bytearray(), bytearray()]
+def loop(inputs, outputs, processor, stopping=lambda: False, echo=None):
+    from voxbridge.playback import PlaybackQueue
+    pending = [PlaybackQueue(FRAME*8,0.3) if r.mode in ("original","captions") else PlaybackQueue(MAX_RESULT) for r in processor.routes]
     silence = bytes(FRAME)
     while not stopping():
+        for buffer in pending:buffer.check()
         for ch, stream in enumerate(inputs):
             if not stream.active:
                 raise RuntimeError("Capture endpoint disconnected")
@@ -50,10 +52,10 @@ def loop(inputs, outputs, processor, stopping=lambda: False):
                 data, overflow = stream.read(320)
                 if overflow or len(data) != FRAME:
                     raise RuntimeError("Capture overflow; session stopped")
-                pending[ch].extend(processor.accept(ch, bytes(data)))
+                frame = bytes(data)
+                pending[ch].extend(processor.accept(ch, echo.capture(frame) if echo is not None and ch == 0 else frame))
         for ch, pcm in processor.drain():
-            pending[ch].extend(pcm)
-            pending[ch].extend(bytes(-len(pending[ch]) % FRAME))
+            pending[ch].extend(pcm+bytes(-len(pcm) % FRAME))
         for ch, stream in enumerate(outputs):
             if not stream.active:
                 raise RuntimeError("Playback endpoint disconnected")
@@ -62,12 +64,14 @@ def loop(inputs, outputs, processor, stopping=lambda: False):
                 raise RuntimeError("Playback backlog; session stopped")
             for _ in range(min(4, stream.write_available // 320)):
                 if len(pending[ch]) >= FRAME:
-                    frame = bytes(pending[ch][:FRAME])
-                    del pending[ch][:FRAME]
+                    frame = pending[ch].peek(FRAME)
+                    pending[ch].consume(FRAME)
                 else:
                     frame = silence
                 if stream.write(frame):
                     raise RuntimeError("Playback underflow; session stopped")
+                if echo is not None and ch == 1:
+                    echo.rendered(frame)
         time.sleep(.005)
 
 
@@ -83,6 +87,7 @@ def main():
         parser.add_argument("--" + mode, choices=("translate", "normalize", "captions", "original", "mute"), default="translate")
     for flag in ("confirm-processed-audio", "confirm-original-audio", "allow-cloud", "show-captions", "json-events"):
         parser.add_argument("--" + flag, action="store_true")
+    parser.add_argument("--echo-delay-ms", type=int)
     args = parser.parse_args()
     if sys.platform != "darwin":
         print("CoreAudio adapter requires macOS.", file=sys.stderr)
@@ -117,7 +122,12 @@ def main():
                 stream.start()
                 stack.callback(stream.abort)
             print("ACTIVE — CoreAudio routes; no automatic recording.", flush=True)
-            loop(inputs, outputs, processor)
+            echo = None
+            if args.echo_delay_ms is not None:
+                from voxbridge.echo import AcousticFilter
+                echo = AcousticFilter(args.echo_delay_ms)
+                stack.callback(echo.close)
+            loop(inputs, outputs, processor, echo=echo)
         return 0
     except KeyboardInterrupt:
         return 0

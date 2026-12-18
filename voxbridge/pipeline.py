@@ -53,14 +53,22 @@ class Segmenter:
         self.data.clear();self.pre.clear();self.voiced=self.quiet=0
         return data
 
-def process(providers,pcm,route):
+def process(providers,pcm,route,metrics=None):
+    metrics = {} if metrics is None else metrics
     if route.mode in ("original","mute"):return "", "", b""
+    before=time.perf_counter()
     text=providers.asr.transcribe(pcm,route.source).strip()
+    metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
     if not text:return "", "", b""
     translated=text
-    if route.target!=route.source:translated=providers.translator.translate(text,route.source,route.target)
+    if route.target!=route.source:
+        before=time.perf_counter()
+        translated=providers.translator.translate(text,route.source,route.target)
+        metrics["translation_ms"]=round((time.perf_counter()-before)*1000,1)
     audio=b""
     if route.mode in ("translate","normalize"):
+        before=time.perf_counter()
         audio=providers.tts.speak(translated,route.target)
+        metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
         if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
     return text,translated,audio
