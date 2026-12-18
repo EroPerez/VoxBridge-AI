@@ -34,12 +34,24 @@
 <div class="stages" role="group" aria-label="Etapa del procesamiento">
 <button data-stage="engine">Transcripción</button><button data-stage="translation">Traducción</button><button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button></div>
 <div class="studio-row"><h3 id="stage-heading"></h3><small id="model-count"></small></div>
-<p>Al elegir una tarjeta se aplica el perfil completo a este uso.</p>
+<p>Elige un motor para esta etapa. Se conservan las demás selecciones.</p>
 <div id="model-cards"></div>
 <details class="model-details" open><summary>Configuración del perfil</summary><p id="model-chain"></p>
 <button id="discover-hex" class="secondary">Consultar modelos de Hex</button>
 <div id="hex-catalog" role="status"></div></details>
 <p id="model-save" role="status"></p>
+<details class="model-details" id="library">
+<summary>Modelos locales · descargas y verificación</summary>
+<p id="hardware"></p>
+<p>OPUS-MT se convierte a INT8 al descargarlo. Para importar, selecciona una carpeta de VoxBridge de confianza con su manifiesto.</p>
+<label for="bundle-path">Carpeta de origen para importar</label>
+<input id="bundle-path" placeholder="Ruta local de la carpeta de modelos">
+<div id="bundle-items"></div>
+<div class="studio-row"><button class="secondary" data-operation="verify">Verificar archivos</button>
+<button class="secondary" data-operation="upgrade" hidden>Actualizar manifiesto</button>
+<button class="secondary" data-operation="benchmark">Probar paquete local EN ↔ ES</button></div>
+<p id="job-message" role="status"></p>
+</details>
 </article></section>
 <section id="settings" class="page" hidden><article class="card workspace"><h3>Procesamiento e inteligencia artificial</h3><p>El perfil corresponde al modo de conversación seleccionado. Gestiona los demás usos en Model Studio.</p><label for="config">Perfil de modelos</label><select id="config"><option value="installed.example">installed.example</option></select><label class="check"><input id="cloud" type="checkbox"> Autorizar procesamiento externo para perfil híbrido</label><label class="check"><input id="strict" type="checkbox"> Aislamiento de red estricto (Linux, sin Hex)</label><p class="notice">No se descargan modelos durante una sesión. La clonación requiere el perfil XTTS y una muestra de voz propia o autorizada.</p></article></section>
 <details class="diagnostics"><summary><span class="diag-heading"><strong>Actividad y diagnóstico</strong><small id="diag-summary">Sin actividad</small></span><span class="diag-summary-right"><span id="diag-state" class="diag-state" data-status="idle">Sin sesión</span><span id="platform" class="diag-platform">Local</span></span></summary>

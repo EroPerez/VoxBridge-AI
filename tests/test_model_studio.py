@@ -39,3 +39,114 @@ class ModelStudioTest(unittest.TestCase):
         for preset, expected in [("fast", (1, 1)), ("balanced", (1, 2)), ("quality", (4, 4))]:
             with patch.dict(os.environ, VOXBRIDGE_PRESET=preset):
                 self.assertEqual(decoding_beams(), expected)
+
+    def test_combine_cloud_translation_with_local_asr(self):
+        from voxbridge.model_studio import compose
+        from voxbridge.studio import build_command
+        data = dict(config="installed.example", translation="cloud.example", voice="hex.example")
+        cfg = compose(ROOT, CONFIGS, data)
+        self.assertEqual(cfg["profile"], "hybrid")
+        self.assertNotIn("asr", cfg["cloud"])
+        self.assertTrue(cfg["cloud"]["translation"])
+        self.assertEqual(cfg["tts"]["provider"], "piper")
+        with self.assertRaisesRegex(ValueError, "cloud permission"):
+            build_command("start", data)
+        with self.assertRaises(ValueError):
+            compose(ROOT, CONFIGS, dict(data, voice="../private"))
+
+    def test_hex_and_translation_keep_glossary_and_isolation(self):
+        from voxbridge.model_studio import compose
+        from voxbridge.studio import build_command
+        data = dict(config="hex.example", translation="installed.example", voice="voice-vault.example")
+        cfg = compose(ROOT, CONFIGS, data)
+        self.assertEqual(cfg["profile"], "local")
+        self.assertEqual(cfg["asr"]["provider"], "hex")
+        self.assertEqual(cfg["tts"]["provider"], "xtts")
+        self.assertIn("manifest", cfg)
+        self.assertIn("glossary", cfg)
+        with self.assertRaisesRegex(ValueError, "Hex"):
+            build_command("start", dict(data, strict=True))
+
+    def test_bundle_import_and_remove_preserves_unmanaged_files(self):
+        import json
+        from scripts.install_models import change_bundle, VOICES
+        from voxbridge.manifest import sha256, verify_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp)/"source", Path(tmp)/"models"
+            src.mkdir()
+            dst.mkdir()
+            other = dst/"user.txt"
+            other.write_text("preserve")
+            voice = VOICES[0][1]
+            for suffix in (".onnx", ".onnx.json", ".MODEL_CARD"):
+                (src/(voice+suffix)).write_bytes(b"fixture")
+            contents = {p.name:sha256(p) for p in src.iterdir()}
+            (src/"manifest.json").write_text(json.dumps(dict(files=contents)))
+            change_bundle(src,"upgrade")
+            change_bundle(dst,"import",voice,src)
+            self.assertEqual(verify_manifest(dst)["files"],contents)
+            with self.assertRaises(ValueError):
+                change_bundle(dst,"import",voice,src)
+            change_bundle(dst,"remove",voice)
+            self.assertEqual(list(dst.iterdir()),[other])
+            (src/(voice+".onnx")).write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                change_bundle(dst,"import",voice,src)
+            self.assertEqual(list(dst.iterdir()),[other])
+
+    def test_resume_partial_opus(self):
+        from scripts.install_models import download_archive, OPUS_MODELS
+        import hashlib
+        import io
+        url = OPUS_MODELS["en-es"][0]
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"transfer.part"
+            file.write_bytes(b"abc")
+            response = io.BytesIO(b"def")
+            response.geturl = lambda: url
+            response.status = 206
+            response.headers = {"Content-Range":"bytes 3-5/6"}
+            with patch("urllib.request.urlopen",return_value=response) as request:
+                download_archive("en-es",url,hashlib.sha256(b"abcdef").hexdigest(),file)
+            self.assertEqual(request.call_args.args[0].get_header("Range"),"bytes=3-")
+            self.assertEqual(file.read_bytes(),b"abcdef")
+
+    def test_job_interlocks_and_whitelist(self):
+        from voxbridge.studio import Server
+        server = Server()
+        try:
+            for data in ({"operation":"add","component":"../../foreign"},
+                         {"operation":"add","component":"whisper-base","strict":True},
+                         {"operation":"run"}):
+                with self.assertRaises(ValueError):
+                    server.manage_models(data)
+            with server.speech_lock, self.assertRaises(ValueError):
+                server.manage_models({"operation":"verify"})
+            server.session.child = object()
+            with self.assertRaises(ValueError):
+                server.manage_models({"operation":"verify"})
+            self.assertFalse(server.speech_lock.locked())
+        finally:
+            server.server_close()
+
+    def test_session_snapshot_and_cleanup(self):
+        import json
+        from voxbridge.studio import Session
+        session = Session()
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/"source.wav"
+            src.write_bytes(b"fixture")
+            data = dict(config="hex.example",translation="installed.example",voice="voice-vault.example",
+                        mine="en",theirs="es",input=str(src),output=str(Path(tmp)/"out.wav"))
+            with patch("voxbridge.studio.subprocess.Popen") as popen, patch("voxbridge.studio.threading.Thread"):
+                session.start("file",data)
+                cmd = popen.call_args.args[0]
+                snapshot = Path(cmd[cmd.index("--config")+1])
+                try:
+                    cfg = json.loads(snapshot.read_text())
+                    self.assertEqual(cfg["asr"]["provider"],"hex")
+                    self.assertEqual(cfg["tts"]["provider"],"xtts")
+                    self.assertIn("glossary",cfg)
+                finally:
+                    session.cleanup_profile()
+                self.assertFalse(snapshot.exists())

@@ -33,6 +33,7 @@ python3 -m voxbridge translate --config configs/local.example.json --source es -
 python3 -m voxbridge process --config configs/local.example.json --source es --target en --input example.wav --output translated.wav
 ```
 Set source/target both en for re-synthesis with standardized pronunciation. This is not a phoneme-level assessment and does not guarantee ASR fidelity. File processor bounds audio to 60 seconds; output has a maximum 25 seconds per segment and no overwrites.
+Optional glossary: set a top-level `"glossary"` path in your profile config to a bounded JSON file with per-direction term maps (see `configs/glossary.example.json`). Glossary terms are masked before translation and restored afterwards; restoration is verified and phrases fail closed if the model invents or loses a placeholder. Protection depends on the translation model preserving distinctive placeholder tokens; measure adequacy on your own data before relying on it for critical terminology.
 
 ## Live Linux speech interpretation
 Follow docs/linux-audio.md; compile the shared native library, then run:
@@ -97,7 +98,7 @@ python scripts/install_models.py --download
 python scripts/install_models.py --verify
 python scripts/model_smoke.py
 ```
-Then use configs/installed.example.json. The installer resolves and records upstream commit SHAs, uses official OPUS-MT Marian NPZ archives rather than PyTorch pickle weights, and records SHA-256 checksums for the installed bundle. Existing model folders are not overwritten. The verification manifest establishes local consistency, not an independently signed upstream trust guarantee. The optional GitHub workflow "Real local model integration" executes this smoke test with synthetic audio; it runs for relevant provider/installer changes in PRs and can also be dispatched explicitly; it downloads model files and dependencies without user audio. Neither download nor the genuine model smoke test could be executed in this restricted environment.
+Then use configs/installed.example.json. The installer resolves and records upstream commit SHAs, uses official OPUS-MT Marian NPZ archives rather than PyTorch pickle weights, and records SHA-256 checksums for the installed bundle. The manifest also records license provenance: LICENSE/model-card artifacts with their upstream URLs, hash-verified and required to cover every staged model component; verification fails closed otherwise. Bundles installed before this check must be reinstalled to pass verification. Existing model folders are not overwritten. The verification manifest establishes local consistency, not an independently signed upstream trust guarantee. The optional GitHub workflow "Real local model integration" executes this smoke test with synthetic audio; it runs for relevant provider/installer changes in PRs and can also be dispatched explicitly; it downloads model files and dependencies without user audio. Neither download nor the genuine model smoke test could be executed in this restricted environment.
 
 ### Strict network namespace mode (Linux)
 For local in-process models, an optional Bubblewrap launcher creates an isolated network namespace before the application starts; it fails closed if the OS does not permit the namespace. Install the system bubblewrap package and run:
@@ -182,3 +183,29 @@ also use the same confirmation dialog.
 The conversation and content modes are presented as selectable cards. The
 physical microphone and headphone pickers show device names and status inside
 the selected card, with keyboard-accessible lists (arrow keys, Enter and Escape).
+
+### Model Studio
+
+* Elige llamadas, contenido o archivos. Elige por separado transcripción,
+  traducción y voz. La clonación reemplaza la voz y sigue exigiendo
+  un perfil XTTS autorizado. El selector de Configuración restablece las
+  tres etapas juntas para el modo activo.
+* Rápido, equilibrado y calidad ajustan la búsqueda de Whisper y OPUS-MT
+  a 1/1, 1/2 y 4/4 candidatos respectivamente. Elige claro, oscuro o sistema
+  en la cabecera. Los permisos de nube y grabación no se guardan.
+* Abre **Modelos locales** para instalar Whisper Base, cada dirección
+  OPUS-MT o cada voz Piper. La conversión de OPUS a INT8 se ejecuta tras
+  validar la descarga. Si se corta, vuelve a pulsar Descargar. Se pide
+  reanudar al servidor de OPUS y se utiliza la caché de Hugging Face.
+  La instalación desde código requiere las dependencias de
+  requirements-local.txt y requirements-model-install.txt en Python 3.11/3.12.
+* Para importar desde otro equipo indica la carpeta de un paquete VoxBridge
+  de confianza con manifest.json y elige Importar para cada componente.
+  Los hashes detectan cambios pero no autentican al autor del paquete.
+  Actualizar manifiesto añade los registros de licencia a paquetes antiguos
+  después de comprobar los hashes. Conserva una copia antes de eliminar modelos.
+* Verificar comprueba los archivos registrados. Probar paquete local usa
+  installed.example, una frase sintética y el ajuste de rendimiento elegido.
+  No mide la calidad de la traducción ni utiliza el micrófono. Durante una
+  operación no se puede iniciar una sesión. El procesamiento de Hex depende
+  del modelo activo en la aplicación Hex y de su API local de streaming.

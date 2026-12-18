@@ -192,6 +192,13 @@ def main():
             desktop.locator("#model-use").select_option("listen")
             desktop.locator("[data-preset=quality]").click()
             desktop.locator("#model-cards button").filter(has_text="hex.example").click()
+            desktop.locator("[data-stage=translation]").click()
+            desktop.locator("#model-cards button").filter(has_text="cloud.example").click()
+            assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
+            desktop.locator("[data-stage=voice]").click()
+            assert desktop.locator("#model-cards button[aria-pressed=true]").count()==1
+            desktop.locator("#library summary").click()
+            assert desktop.locator("#bundle-items > div").count()==5
             desktop.locator("#theme").select_option("light")
             desktop.wait_for_function("document.querySelector('#model-save').textContent.includes('guardadas') && document.documentElement.dataset.theme==='light'")
             desktop.evaluate("() => saving")
@@ -202,6 +209,10 @@ def main():
             assert desktop.locator("#config").input_value()=="hex.example"
             desktop.locator('[data-tab="models"]').click()
             assert desktop.locator("[data-preset=quality]").get_attribute("aria-pressed")=="true"
+            assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
+            assert "Hex" in desktop.locator("#model-chain").inner_text()
+            desktop.locator("[data-stage=translation]").click()
+            assert "cloud.example" in desktop.locator("#model-cards button[aria-pressed=true]").inner_text()
             assert not errors, errors
             browser.close()
     finally:

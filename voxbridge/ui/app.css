@@ -106,3 +106,10 @@ footer{margin-top:9px}
 [data-theme=light] .consent-privacy.external-consent strong{color:#804000}
 [data-theme=light] .device-options .picker-option small{color:var(--muted)}
 [data-theme=light] .mode-card:not([aria-pressed=true]) .mode-check{color:transparent}
+#library{margin-top:10px}
+#bundle-items{margin:12px 0}
+#bundle-items .studio-row{margin:0;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+#bundle-items small{color:var(--muted);margin-right:auto}
+#library .studio-row button{margin-left:0;color:var(--text);font-size:12px;padding:7px 10px}
+#library .studio-row button[data-operation=remove]{color:var(--muted)}
+#job-message{color:var(--blue)}

@@ -35,7 +35,7 @@ def valid(key, value, configs):
         return False
     if key == "theme":
         return value in ("dark", "light", "system")
-    if key in ("call", "listen", "file"):
+    if key in {use + field for use in ("call", "listen", "file") for field in ("", "Translation", "Voice")}:
         return value in configs
     return key in ("callPreset", "listenPreset", "filePreset") and value in PRESETS
 
@@ -75,6 +75,8 @@ def inventory(root, configs):
                 missing.append("XTTS")
         result.append(dict(id=name, engine=engine, hex=hex_engine, missing=missing,
                            hybrid=cfg.get("profile") == "hybrid", voice=kind,
+                           remoteAsr=cloud.get("asr") is True,
+                           remoteTranslation=cloud.get("translation") is True,
                            translation=cloud.get("translation_model", "Cloud") if cloud.get("translation")
                            else "OPUS-MT · " + " / ".join(cfg.get("translation", {}))))
     return result
@@ -89,3 +91,66 @@ def hex_catalog():
                 for item in entries[:100] if isinstance(item, dict) and isinstance(item.get("name"), str)]
     except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
         raise ValueError("Comprueba la API local de Hex y su modelo de streaming.") from exc
+
+
+def compose(root, configs, data):
+    """Combine only registered profiles, keeping per-stage cloud flags and glossary."""
+    names = (data["config"], data.get("translation", data["config"]), data.get("voice", data["config"]))
+    if any(not isinstance(n, str) or n not in configs for n in names):
+        raise ValueError("Selecciona perfiles válidos")
+    if len(set(names)) == 1:
+        return load_config(root / configs[names[0]])[0]
+    result = {"profile": "local"}
+    external = {}
+    for key, name in zip(("asr", "translation", "tts"), names):
+        cfg, base = load_config(root / configs[name])
+        if base != (root / "configs").resolve():
+            raise ValueError("Las etapas deben compartir la carpeta de configuración")
+        cloud = cfg.get("cloud", {}) if cfg.get("profile") == "hybrid" else {}
+        if key != "tts" and cloud.get(key) is True:
+            result["profile"] = "hybrid"
+            external[key] = True
+            model = key + "_model"
+            if model in cloud:
+                external[model] = cloud[model]
+        else:
+            if not cfg.get(key):
+                raise ValueError("El perfil no incluye " + key)
+            result[key] = cfg[key]
+            if cfg.get("manifest"):
+                if result.setdefault("manifest", cfg["manifest"]) != cfg["manifest"]:
+                    raise ValueError("Los manifiestos de los motores son incompatibles")
+            if key == "translation" and cfg.get("glossary"):
+                result["glossary"] = cfg["glossary"]
+    if external:
+        result["cloud"] = external
+    return result
+
+
+def bundle_info(root):
+    from scripts.install_models import COMPONENTS, belongs
+    directory = root / "models"
+    manifest = directory / "manifest.json"
+    try:
+        if manifest.stat().st_size > 4*1024**2:
+            raise ValueError("Invalid manifest")
+        meta = json.loads(manifest.read_text(encoding="utf-8"))
+        files = meta["files"]
+        if not isinstance(files, dict):
+            raise ValueError("Invalid manifest")
+    except FileNotFoundError:
+        meta, files = {}, {}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {"error": "Manifiesto ilegible", "items": []}
+    items = []
+    for component in COMPONENTS:
+        paths = [directory / n for n in files if belongs(n, component)]
+        size = 0
+        complete = bool(paths)
+        for path in paths:
+            if not path.resolve().is_relative_to(directory.resolve()) or not path.is_file():
+                complete = False
+            else:
+                size += path.stat().st_size
+        items.append(dict(id=component, installed=bool(paths), complete=complete, bytes=size))
+    return dict(items=items, legacy=bool(files and "licenses" not in meta), cpu=os.cpu_count() or 1)

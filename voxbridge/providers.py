@@ -80,11 +80,12 @@ class Whisper:
         return " ".join(s.text.strip() for s in segments).strip()
 
 class Marian:
-    def __init__(self,cfg,base):
+    def __init__(self,cfg,base,glossaries=None):
         require_model_python()
         import ctranslate2
         import sentencepiece as spm
         self.models={}
+        self.glossaries=glossaries or {}
         for pair,obj in cfg.items():
             if pair not in ("es-en","en-es"): raise ProviderError("Unsupported translation pair")
             model=local_path(obj["model"],base,"dir")
@@ -103,12 +104,24 @@ class Marian:
         pair=source+"-"+target
         if pair not in self.models:raise ProviderError(f"Missing local translation pair {pair}")
         model,src,dst=self.models[pair]
+        glossary=self.glossaries.get(pair)
+        mapping=None
+        if glossary is not None:
+            text,mapping=glossary.apply(text)
         tokens=src.convert_ids_to_tokens(src.encode(text)) if dst is None else src.encode(text,out_type=str)
         if len(tokens)>512:raise ProviderError("Translation input exceeds 512 tokens")
         result=model.translate_batch([tokens],beam_size=decoding_beams()[1],max_decoding_length=512)
         hypothesis=result[0].hypotheses[0]
-        if dst is None:return text_limit(src.decode(src.convert_tokens_to_ids(hypothesis),skip_special_tokens=True))
-        return text_limit(dst.decode(hypothesis))
+        if dst is None:
+            translated=text_limit(src.decode(src.convert_tokens_to_ids(hypothesis),skip_special_tokens=True))
+        else:
+            translated=text_limit(dst.decode(hypothesis))
+        if mapping is not None:
+            try:
+                translated=glossary.restore(translated,mapping)
+            except ValueError as exc:
+                raise ProviderError("Glossary term lost during translation; phrase rejected") from exc
+        return translated
 
 class Piper:
     def __init__(self,cfg,base):
@@ -123,18 +136,27 @@ class Piper:
             model=local_path(path,base)
             config=local_path(str(model)+".json",base)
             self.voices[lang]=PiperVoice.load(str(model),config_path=str(config),use_cuda=False)
-    def speak(self,text,language):
+    def speak_stream(self,text,language):
+        """Yield resampled 16 kHz PCM chunks as the local voice synthesizes them."""
         if language not in self.voices:raise ProviderError(f"No local voice for {language}")
-        result=bytearray()
+        total=0
         for chunk in self.voices[language].synthesize(text_limit(text)):
             if chunk.sample_width!=2 or chunk.sample_channels!=1:raise ProviderError("Unsupported Piper format")
-            result.extend(resample(chunk.audio_int16_bytes,chunk.sample_rate))
-            if len(result)>MAX_AUDIO:raise ProviderError("TTS output exceeds limit")
+            data=resample(chunk.audio_int16_bytes,chunk.sample_rate)
+            total+=len(data)
+            if total>MAX_AUDIO:raise ProviderError("TTS output exceeds limit")
+            yield data
+    def speak(self,text,language):
+        result=bytearray()
+        for data in self.speak_stream(text,language):result.extend(data)
         if not result:raise ProviderError("No audio synthesized")
         return bytes(result)
 
 class Flite:
     """Built-in English voice using FFmpeg/libflite; Linux anonymous RAM file."""
+    def speak_stream(self,text,language):
+        """Single-shot synthesis exposed as a streaming contract."""
+        yield self.speak(text,language)
     def speak(self,text,language):
         if language!="en":raise ProviderError("Flite provider supports English only")
         if not hasattr(os,"memfd_create"):raise ProviderError("Flite requires Linux memfd")
@@ -154,6 +176,9 @@ class Flite:
 
 class VoiceClone:
     """Explicit local XTTS model and authorized reference WAV; never downloads a model."""
+    def speak_stream(self,text,language):
+        """One-shot XTTS synthesis exposed as a streaming contract."""
+        yield self.speak(text,language)
     def __init__(self,cfg,base):
         if cfg.get("consent")!="own_or_authorized_voice":
             raise ProviderError("Voice profile requires explicit consent")
@@ -238,7 +263,11 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
             elif asr.get("provider","whisper")=="whisper":result.asr=Whisper(asr,base)
             else:raise ProviderError("Unknown ASR provider")
     if "translator" in needs:
-        result.translator=cloud if cloud and cloud_cfg.get("translation") is True else Marian(cfg.get("translation",{}),base)
+        glossaries={}
+        if cfg.get("glossary"):
+            from .glossary import load_glossaries
+            glossaries=load_glossaries(cfg["glossary"],base)
+        result.translator=cloud if cloud and cloud_cfg.get("translation") is True else Marian(cfg.get("translation",{}),base,glossaries)
     if "tts" in needs:
         voice=cfg.get("tts",{});kind=voice.get("provider","piper")
         if kind=="flite":result.tts=Flite()

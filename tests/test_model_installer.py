@@ -68,6 +68,38 @@ class ModelInstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "missing decoder.yml"):
                 installer.extract_archive(archive, missing)
 
+    def test_license_records_cover_staged_components(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "whisper-base").mkdir()
+            (stage / "whisper-base" / "model.bin").write_bytes(b"weights")
+            (stage / "whisper-base" / "README.md").write_text("card")
+            (stage / "whisper-base" / "LICENSE").write_text("MIT")
+            for pair in installer.OPUS_MODELS:
+                (stage / pair).mkdir()
+                (stage / pair / "LICENSE").write_text("CC-BY")
+            _, name = installer.VOICES[0]
+            (stage / f"{name}.onnx").write_bytes(b"voice")
+            (stage / f"{name}.onnx.json").write_text("{}")
+            (stage / f"{name}.MODEL_CARD").write_text("voice card")
+            records = installer.license_records(stage)
+            by_component = {record["component"]: record for record in records}
+            self.assertEqual(set(by_component), {"whisper-base", *installer.OPUS_MODELS, "piper-voices"})
+            self.assertTrue(all(r["source"].startswith("https://") for r in records))
+            self.assertEqual(by_component["whisper-base"]["artifacts"],
+                             ["whisper-base/LICENSE", "whisper-base/README.md"])
+            self.assertEqual(by_component["piper-voices"]["components"], [f"{name}.onnx", f"{name}.onnx.json"])
+            self.assertTrue(all((stage / artifact).is_file()
+                                for record in records for artifact in record["artifacts"]))
+
+    def test_license_records_require_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "whisper-base").mkdir()
+            (stage / "whisper-base" / "model.bin").write_bytes(b"weights")
+            with self.assertRaisesRegex(RuntimeError, "No license artifacts"):
+                installer.license_records(stage)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
+import tempfile
 import os
 import json
 from pathlib import Path
@@ -16,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-from .model_studio import PRESETS, inventory, preferences, hex_catalog
+from .model_studio import PRESETS, inventory, preferences, hex_catalog, compose, bundle_info
 from .pipeline import Route
 from .providers import load_config, text_limit
 from .history import HistoryStore, default_db, unlock_passphrase
@@ -39,7 +40,9 @@ def build_command(action, data):
     if config not in CONFIGS:
         raise ValueError("Select a configuration")
     path = ROOT / CONFIGS[config]
-    cfg, _ = load_config(path)
+    cfg = compose(ROOT, CONFIGS, data)
+    if data.get("strict") and cfg.get("asr", {}).get("provider") == "hex":
+        raise ValueError("Hex requiere acceso local. Desactiva el aislamiento estricto o elige Whisper.")
     cloud = cfg.get("profile") == "hybrid"
     if cloud and data.get("cloud") is not True:
         raise ValueError("Explicit cloud permission required")
@@ -170,6 +173,7 @@ class Session:
     def __init__(self):
         self.lock = threading.RLock()
         self.child = None
+        self.session_file = None
         self.status = "idle"
         self.operation = ""
         self.started = None
@@ -252,11 +256,21 @@ class Session:
             self.levels = None
             self.last_contact = time.monotonic()
             try:
+                if action != "hex" and ("translation" in data or "voice" in data):
+                    snapshot = compose(ROOT, CONFIGS, data)
+                    if snapshot.get("profile") == "hybrid" and data.get("cloud") is not True:
+                        raise ValueError("Explicit cloud permission required")
+                    with tempfile.NamedTemporaryFile(mode="w", dir=ROOT / "configs", suffix=".session",
+                                                     delete=False, encoding="utf-8") as file:
+                        self.session_file = Path(file.name)
+                        json.dump(snapshot, file)
+                    cmd[cmd.index("--config") + 1] = str(self.session_file)
                 self.child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                               text=True, encoding="utf-8", errors="replace", bufsize=1,
                                               start_new_session=sys.platform != "win32",
                                               creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
-            except OSError:
+            except (OSError, ValueError, TypeError):
+                self.cleanup_profile()
                 if self.recorder is not None:
                     self.recorder.close()
                     self.recorder = None
@@ -269,6 +283,14 @@ class Session:
             self.started = time.monotonic()
             self.log("Operation started",code="session_start")
             threading.Thread(target=self.read, args=(self.child,), daemon=True).start()
+
+    def cleanup_profile(self):
+        if self.session_file:
+            try:
+                self.session_file.unlink(missing_ok=True)
+            except OSError:
+                self.log("Could not remove temporary model configuration", "warning", "runtime")
+            self.session_file = None
 
     def read(self, child):
         try:
@@ -329,6 +351,7 @@ class Session:
         finally:
             child.stdout.close()
             code = child.wait()
+            self.cleanup_profile()
             self.finalize_recording()
             with self.lock:
                 self.child = None
@@ -386,11 +409,70 @@ class Server(ThreadingHTTPServer):
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.session = Session()
         self.speech_lock = threading.Lock()
+        self.model_job = {"state": "idle", "message": ""}
         self.closed_event = threading.Event()
         def monitor():
             while not self.closed_event.wait(1):
                 self.session.watchdog()
         threading.Thread(target=monitor, daemon=True).start()
+
+    def manage_models(self, data):
+        from scripts.install_models import COMPONENTS
+        action = data.get("operation")
+        component = data.get("component")
+        preset = data.get("preset", "balanced")
+        if preset not in PRESETS:
+            raise ValueError("Perfil de rendimiento desconocido")
+        if data.get("strict") and action == "add":
+            raise ValueError("Las descargas requieren salir del aislamiento estricto")
+        if action in ("add", "remove", "import") and component not in COMPONENTS:
+            raise ValueError("Modelo desconocido")
+        if action == "benchmark":
+            cfg, _ = load_config(ROOT / "configs/installed.example.json")
+            if cfg.get("profile") != "local" or cfg.get("tts", {}).get("provider") != "piper" or cfg.get("asr", {}).get("provider", "whisper") != "whisper":
+                raise ValueError("La prueba requiere el perfil local Whisper, OPUS-MT y Piper")
+            cmd = child_command("scripts.model_smoke")
+        elif action == "verify":
+            cmd = child_command("scripts.install_models", "--verify")
+        elif action in ("add", "remove", "upgrade", "import"):
+            cmd = child_command("scripts.install_models", "--component-action", action)
+            if action != "upgrade":
+                cmd.extend(["--component", component])
+            if action == "import":
+                folder = Path(data["source"]).expanduser().resolve()
+                if not (folder / "manifest.json").is_file():
+                    raise ValueError("Selecciona una carpeta con manifest.json")
+                cmd.extend(["--source", str(folder)])
+        else:
+            raise ValueError("Operación desconocida")
+        if not self.speech_lock.acquire(blocking=False):
+            raise ValueError("Hay otra operación en curso")
+        if self.session.child is not None:
+            self.speech_lock.release()
+            raise ValueError("Detén la sesión antes de modificar los modelos")
+        self.model_job = {"state": "running", "message": "Preparando…"}
+
+        def run():
+            try:
+                env = dict(os.environ, VOXBRIDGE_PRESET=preset)
+                with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      text=True, encoding="utf-8", errors="replace") as child:
+                    last = ""
+                    for line in child.stdout:
+                        if line.startswith(("Downloading", "Converting", "Verifying", "Benchmark")):
+                            self.model_job = dict(state="running", message=line.strip()[:160])
+                        if line.startswith(("Install failed:", "Benchmark", "RuntimeError:", "ModuleNotFoundError:")):
+                            last = line.strip()[:240]
+                    code = child.wait()
+                if code:
+                    self.model_job = dict(state="error", message=last or "Falló la operación. Revisa las dependencias y los modelos.")
+                else:
+                    self.model_job = dict(state="done", message=last if action == "benchmark" else "Operación completada")
+            except Exception:
+                self.model_job = dict(state="error", message="No se pudo ejecutar el gestor de modelos")
+            finally:
+                self.speech_lock.release()
+        threading.Thread(target=run, daemon=True).start()
 
     def server_close(self):
         self.closed_event.set()
@@ -429,10 +511,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 self.server.session.heartbeat()
                 return self.reply(200, self.server.session.snapshot())
+            if self.path == "/api/model-job":
+                return self.reply(200, self.server.model_job)
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             self.reply(404, {"error": "Not found"})
@@ -447,6 +531,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             data = json.loads(self.rfile.read(length))
             action = self.path.removeprefix("/api/")
+            if action == "manage-models":
+                self.server.manage_models(data)
+                return self.reply(200, self.server.model_job)
             if action == "preferences":
                 return self.reply(200, preferences(ROOT, CONFIGS, data))
             if action == "assess":

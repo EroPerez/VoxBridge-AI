@@ -119,7 +119,7 @@
       "glossary and preservation of numbers",
       "translation adequacy benchmark"
     ],
-    "notes": "Local Marian/CTranslate2 EN<->ES translation implemented with bounded segments and number-preservation checks in the benchmark. Glossary support and an adequacy benchmark run against installed real models remain open."
+    "notes": "Local Marian/CTranslate2 EN<->ES translation implemented with bounded segments and number-preservation checks in the benchmark. Optional per-direction glossary with placeholder protection and fail-closed restoration implemented; an adequacy benchmark run against installed real models remains open."
   },
   {
     "id": "F3-02",
@@ -133,7 +133,7 @@
       "segment cancellation and independent playback rate",
       "no overdue or stale playback"
     ],
-    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler that rejects stale or overdue speech. True streaming synthesis delivery, segment cancellation and independent playback rate remain open."
+    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler that rejects stale or overdue speech. Streaming is end-to-end: providers expose a speak_stream() chunk contract, the inference worker streams captions ahead of audio and delivers PCM per chunk, and the audio bridges consume it incrementally. Segment cancellation and independent playback rate remain open."
   },
   {
     "id": "F4-01",
@@ -172,7 +172,7 @@
       "verify model hashes/licenses",
       "no automatic cloud fallback, opt-in hybrid"
     ],
-    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Namespace unavailable here; local dependencies and OS policies require target-host validation."
+    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Model manifests now require hash-verified license provenance records (LICENSE/model-card artifacts with upstream URLs) covering every staged component; bundles installed before this check must be reinstalled. Namespace unavailable here; local dependencies and OS policies require target-host validation."
   },
   {
     "id": "F5-02",
