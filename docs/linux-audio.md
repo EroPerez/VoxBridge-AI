@@ -69,3 +69,16 @@ media from websites. Speech recognition can be less accurate for sung
 lyrics or audio mixed with music; translation mode emits synthesized
 speech rather than a remixed song. Only English and Spanish are supported
 by the installed local translation bundle. This dedicated mode is Linux-only.
+
+
+### Device relocation errors
+
+If Studio reports that a route disappeared or moved, the session stopped
+intentionally to avoid sending/capturing audio through an unintended device.
+The error identifies the named route and expected/actual endpoint indices.
+The adapter requests PipeWire's no-reconnect, no-fallback and no-move
+properties on its own streams, and still validates endpoints during playback.
+These properties depend on the session manager; no automatic reconnect or
+global audio routing changes are made. Reconnect the desired headset, detect
+devices and explicitly start a new session. Old virtual modules are removed
+only when the exact generated sink name and module ownership can be verified.
