@@ -1,0 +1,34 @@
+# VoxBridge AI
+
+Local-first bidirectional speech assistant for desktop and mobile, independently integrated with [Hex](https://github.com/anomalyco/hex).
+
+## Status: engineering bootstrap (0.1.2-alpha)
+
+The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. No cloud requests, recording, cloning, or inference are implemented in this milestone. Audio capture requires explicit activation, and the engine starts muted.
+
+### Build and test
+
+Requires a C++17 compiler and GNU Make.
+
+```sh
+make test
+make sanitize      # ASan + UBSan on compatible hosts
+make library
+```
+
+See [Linux audio setup](docs/linux-audio.md), [Windows audio setup](docs/windows-audio.md), [technical design](docs/architecture.md), [roadmap](docs/roadmap.md), [issue backlog](docs/backlog.json), and [test evidence](docs/test-evidence.md).
+
+### Publish the backlog
+
+Once the private GitHub repository exists and `gh auth login` is configured, run:
+
+```sh
+python3 scripts/publish_issues.py --repo EroPerez/voxbridge-ai --dry-run
+python3 scripts/publish_issues.py --repo EroPerez/voxbridge-ai
+```
+
+This checks that the target is private and skips issues with matching stable IDs. Do not run multiple publishers concurrently.
+
+### Ownership
+
+Private repository; project license not yet selected. External components retain their own licenses. No third-party model weights are bundled.
