@@ -55,9 +55,26 @@ def main():
                 server.session.levels=[4096,0]
                 server.session.call_routes={"microphone":prefix+"_microphone.monitor","speaker":prefix+"_call_audio"}
                 server.session.append("caption",channel=0,original="Hola",translated="Hello")
+                server.session.log("Models ready","success","engine","engine_ready")
+                server.session.log("Test device warning","warning","runtime")
+                server.session.append("metrics",channel=0,latency_ms=150,asr_ms=90,translation_ms=30)
             desktop.locator("#call-routes").wait_for(state="visible")
             assert desktop.locator("#call-route-mic").inner_text()==prefix+"_microphone.monitor"
             assert desktop.locator("#mic-level").evaluate("(m)=>m.value")==4096
+            assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()
+            desktop.locator(".diagnostics summary").click()
+            assert desktop.locator("#metric-latency").inner_text()=="150 ms"
+            assert desktop.locator("#metric-tts").inner_text()=="—"
+            assert desktop.locator("#logs").get_by_text("Modelos de IA inicializados").is_visible()
+            desktop.locator("#log-filter").select_option("warning")
+            assert desktop.locator("#logs").get_by_text("Test device warning").is_visible()
+            assert not desktop.locator("#logs").get_by_text("Modelos de IA inicializados").is_visible()
+            desktop.locator("#log-search").fill("not present")
+            assert desktop.locator("#logs").get_by_text("Ningún evento coincide con el filtro.").is_visible()
+            desktop.locator("#log-search").fill("")
+            desktop.locator("#log-filter").select_option("all")
+            desktop.locator("#log-clear").click()
+            desktop.wait_for_function("document.querySelector('#log-clear').disabled")
             assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()
             with server.session.lock:
                 server.session.status="idle"
