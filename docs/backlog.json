@@ -159,7 +159,7 @@
       "local encryption and delete",
       "benchmark voice quality and check licenses"
     ],
-    "notes": "Encrypted AES-GCM profile enrollment, native credential vault and optional XTTS integration implemented. Crypto/memfd roundtrip tested; actual keyring and XTTS model inference pending."
+    "notes": "Encrypted AES-GCM profile enrollment, native credential vault and optional XTTS integration implemented. Crypto/memfd roundtrip tested; native credential vault verified against a real Secret Service host (2026-12-19). XTTS model inference and voice-quality benchmarking remain open."
   },
   {
     "id": "F5-01",
@@ -186,7 +186,7 @@
       "local encryption and retention",
       "read-only MCP transcript and meeting import"
     ],
-    "notes": "Opt-in encrypted meeting history implemented: AES-GCM/scrypt transcript sealing with OS keyring or passphrase-file keys, bounded metadata, automatic retention pruning, explicit delete, Studio consent flow with visible recording indicator and meeting import from local ASR. Read-only MCP stdio server exposes meetings_list and meeting_get. Contracts regression tested; real keyring backends and live-recording acceptance on target hosts remain open."
+    "notes": "Opt-in encrypted meeting history implemented: AES-GCM/scrypt transcript sealing with OS keyring or passphrase-file keys, bounded metadata, automatic retention pruning, explicit delete, Studio consent flow with visible recording indicator and meeting import from local ASR. Read-only MCP stdio server exposes meetings_list and meeting_get. Contracts regression tested; enrollment, unlock, encrypted storage and the MCP server verified end-to-end against a real Secret Service credential vault (2026-12-19). Live-call recording acceptance on target hosts remains open."
   },
   {
     "id": "F6-01",
