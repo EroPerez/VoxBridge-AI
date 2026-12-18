@@ -71,15 +71,10 @@ python -m voxbridge.voice_vault delete --vault models/my-voice.vbv --keyring-pro
 
 ## Source installation
 
-Use Python 3.11 or 3.12. Install FFmpeg, Linux Pulse tools and a C++ compiler,
-or Windows Visual Studio C++ workload + SDK and a supported virtual driver,
-or macOS CoreAudio virtual cables. Use Developer PowerShell on Windows.
-No OS-wide installs are performed by the script; it creates a repo-local
-virtual environment and launcher. Model download is explicit.
-
-```sh
-python scripts/install_desktop.py --models --pronunciation --voice-vault
-```
+Use CPython 3.12 or 3.11. See the [desktop installation guide](install-desktop.md)
+for Linux, macOS and Windows wrappers, optional system dependencies and safe
+recovery from an incompatible .venv. The wrappers never replace system Python.
+Model download and driver installation are explicit.
 
 Launch `VoxBridge.sh` (Linux/macOS) or `VoxBridge.cmd` (Windows). To build a
 source kit without model weights, use `python scripts/package_release.py
@@ -109,8 +104,9 @@ before signing or tagging a production release.
 
 ## Mobile scope
 
-A working optional two-peer WebRTC signaling service is implemented in voxbridge/signaling.py; Android and iOS native clients / in-app media calls remain unimplemented. See mobile-signaling.md.
-Desktop/browser responsiveness is not a mobile calling app. Use a native
-WebRTC media pipeline and explicit participant consent; unrestricted third-party
-voice-call capture/injection is not an available public OS capability.
-No mobile release or signed binaries are claimed.
+The initial mobile application hosts and a real WebRTC/Web Audio client,
+authenticated WebSocket signaling and optional personal-host local inference
+are implemented. See [mobile-app.md](mobile-app.md) for deployment, builds
+and limitations. This is not universal third-party call interception or
+handset-local inference. Native application build/media/device validation
+and release signing remain open.

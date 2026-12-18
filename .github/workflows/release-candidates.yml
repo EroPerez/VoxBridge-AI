@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'scripts/install_desktop.py'
+      - 'scripts/install-*.sh'
+      - 'scripts/install-windows.ps1'
+      - 'voxbridge/python_compat.py'
+      - 'tests/test_installers.py'
       - 'scripts/package_release.py'
       - 'adapters/**'
       - '.github/workflows/release-candidates.yml'
@@ -28,6 +32,33 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1
-      - run: python scripts/install_desktop.py --no-dependencies
+      - run: bash scripts/install-linux.sh --no-dependencies
       - run: python scripts/pulse_duplex_smoke.py
       - run: python scripts/benchmark.py --tts-only --config configs/flite-en.json
+
+  macos-install:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: brew install ffmpeg
+      - run: bash scripts/install-macos.sh --no-dependencies
+      - run: ./VoxBridge.sh --help
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed' }
+            $env:Path += ";$env:ChocolateyInstall\bin"
+          }
+          ./scripts/install-windows.ps1 -NoDependencies -Python (Get-Command python).Source
+          ./.venv/Scripts/python.exe -m voxbridge.studio --help

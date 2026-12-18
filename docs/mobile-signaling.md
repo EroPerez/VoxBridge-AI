@@ -1,11 +1,10 @@
 # Mobile VoIP foundation: authenticated self-hosted signaling
 
-The optional service connects exactly two peers in an ephemeral room and
-forwards WebRTC SDP/ICE messages only. It does not relay, inspect or record
+The signaling channel connects exactly two peers in an ephemeral room and
+forwards WebRTC SDP/ICE messages only. The optional separately authorized inference endpoint processes bounded phrases on the personal host. It does not relay, inspect or record
 media, and does not provide NAT traversal servers. Use DTLS-SRTP peer media
 with the native mobile WebRTC SDK; deploy a separately reviewed TURN server
-if direct connectivity fails. WebRTC client identity, permissions, local
-ASR/TTS integration, audio interruption and native apps remain open.
+if direct connectivity fails. The WebRTC Web Audio client and Android/iOS WebView hosts are implemented; optional private inference is available on the personal host. See [mobile-app.md](mobile-app.md). Handset model inference and device acceptance remain open.
 
 Install `requirements-signaling.txt`. Generate a random admin token in a
 private file; no tokens should appear in command-line arguments or logs:
@@ -28,7 +27,7 @@ the peer credentials. Only the trusted room creator needs it.
    separate short-lived caller/callee tokens, and expiry.
 2. Share only the appropriate peer token through an authenticated channel.
    Each peer connects to wss://HOST:9443/rooms/ROOM/caller or /callee with the
-   corresponding Authorization: Bearer PEER_TOKEN header.
+   corresponding Authorization: Bearer PEER_TOKEN header. Browser clients may use WebSocket subprotocols voxbridge.v1 and vb.PEER_TOKEN; only voxbridge.v1 is selected. Never log the full protocol header.
 3. Both peers receive `{"type":"ready"}` when connected.
 4. Caller sends `{"type":"offer","sdp":"v=0..."}`. Callee responds with
    `{"type":"answer","sdp":"v=0..."}`.

@@ -195,7 +195,7 @@
       "background interruption handling",
       "real device audio tests; no third-party call injection"
     ],
-    "notes": "Optional self-hosted two-peer authenticated WebRTC signaling service tested over actual WebSockets. Native mobile client, audio processing integration and device acceptance remain open."
+    "notes": "WebRTC/Web Audio mobile call client, signed-TLS host contract, consent-gated private-host inference, Android/iOS WebView app hosts and CI build targets implemented. HTTP/WS and PCM contracts tested. Native SDK/device acceptance, handset-local inference, signed builds and real media tests remain open."
   },
   {
     "id": "F6-02",
@@ -209,7 +209,7 @@
       "interruption and permission tests",
       "real device audio tests; no universal call capture"
     ],
-    "notes": "Optional self-hosted two-peer authenticated WebRTC signaling service tested over actual WebSockets. Native mobile client, audio processing integration and device acceptance remain open."
+    "notes": "WebRTC/Web Audio mobile call client, signed-TLS host contract, consent-gated private-host inference, Android/iOS WebView app hosts and CI build targets implemented. HTTP/WS and PCM contracts tested. Native SDK/device acceptance, handset-local inference, signed builds and real media tests remain open."
   },
   {
     "id": "F7-01",

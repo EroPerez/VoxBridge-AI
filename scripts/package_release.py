@@ -23,7 +23,8 @@ def main():
     try:
         with zipfile.ZipFile(path) as z:
             if z.testzip() is not None:raise RuntimeError("Archive integrity verification failed")
-            if "VoxBridge-AI/scripts/install_desktop.py" not in z.namelist():raise RuntimeError("Installer missing from archive")
+            for name in ("install_desktop.py","install-linux.sh","install-macos.sh","install-windows.ps1"):
+                if "VoxBridge-AI/scripts/"+name not in z.namelist():raise RuntimeError("Installer missing from archive: "+name)
             if any("/models/" in n or "/.venv/" in n or n.endswith((".vbv",".wav")) for n in z.namelist()):
                 raise RuntimeError("Unexpected model, environment or private audio in archive")
         with digestpath.open("x",encoding="ascii") as f:
