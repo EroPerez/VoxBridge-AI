@@ -1,6 +1,19 @@
 name: Real local model integration
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'voxbridge/providers.py'
+      - 'voxbridge/manifest.py'
+      - 'scripts/install_models.py'
+      - 'scripts/model_smoke.py'
+      - 'configs/installed.example.json'
+      - 'requirements-local.txt'
+      - 'requirements-model-install.txt'
+      - '.github/workflows/model-integration.yml'
+concurrency:
+  group: real-model-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
