@@ -7,6 +7,7 @@ import hmac
 import json
 from pathlib import Path
 import secrets
+import re
 import signal
 import subprocess
 import sys
@@ -138,6 +139,8 @@ class Session:
         self.started = None
         self.events = deque(maxlen=500)
         self.sequence = 0
+        self.call_routes = None
+        self.levels = None
         self.last_contact = time.monotonic()
 
     def append(self, kind, **fields):
@@ -147,6 +150,8 @@ class Session:
     def snapshot(self):
         with self.lock:
             return dict(status=self.status, operation=self.operation, events=list(self.events),
+                        call_routes=self.call_routes if self.status == "active" else None,
+                        levels=self.levels if self.status == "active" else None,
                         elapsed=int(time.monotonic() - self.started) if self.started is not None else 0)
 
     def start(self, action, data):
@@ -155,6 +160,8 @@ class Session:
             if self.child is not None:
                 raise ValueError("Stop the current operation first")
             self.events.clear()
+            self.call_routes = None
+            self.levels = None
             self.last_contact = time.monotonic()
             self.child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                           text=True, encoding="utf-8", errors="replace", bufsize=1,
@@ -175,6 +182,17 @@ class Session:
                     if line.startswith("VB_EVENT "):
                         try:
                             event = json.loads(line[9:])
+                            if event.get("type") == "levels":
+                                peaks=event.get("peaks")
+                                if isinstance(peaks,list) and len(peaks)==2 and all(type(p) is int and 0<=p<=32768 for p in peaks):
+                                    self.levels=peaks
+                                continue
+                            if event.get("type") == "call_routes":
+                                microphone,speaker=event.get("microphone"),event.get("speaker")
+                                if (isinstance(speaker,str) and re.fullmatch(r"voxbridge_[0-9a-f]{32}_call_audio",speaker)
+                                    and isinstance(microphone,str) and microphone==speaker.removesuffix("_call_audio")+"_microphone.monitor"):
+                                    self.call_routes={"microphone":microphone,"speaker":speaker}
+                                continue
                             if event.get("type") == "caption" and event.get("channel") in (0, 1):
                                 self.append("caption", channel=event["channel"], original=str(event["original"])[:4000],
                                             translated=str(event["translated"])[:4000], latency=event.get("latency_ms"))

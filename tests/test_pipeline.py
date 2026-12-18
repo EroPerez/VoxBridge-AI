@@ -1,4 +1,9 @@
 import os
+import io
+import json
+import queue
+import time
+from contextlib import redirect_stdout
 from pathlib import Path
 import struct
 import subprocess
@@ -46,9 +51,28 @@ class PipelineTests(unittest.TestCase):
         proc=LiveProcessor.__new__(LiveProcessor)
         proc.routes=(Route("es","en","translate"),Route("en","es","captions"))
         proc.segmenters=[Segmenter(),Segmenter()]
+        proc.json_events=False
         raw=struct.pack("<320h",*([1000]*320))
         self.assertEqual(proc.accept(0,raw),b"")
         self.assertEqual(proc.accept(1,raw),raw)
+    def test_signal_levels_are_independent_and_reset(self):
+        proc=LiveProcessor.__new__(LiveProcessor)
+        proc.routes=(Route("es","en","translate"),Route("en","es","translate"))
+        proc.segmenters=[Segmenter(),Segmenter()]
+        proc.json_events=True
+        proc.levels=[0,0]
+        proc.last_levels=time.monotonic()-1
+        proc.results=queue.Queue()
+        proc.process=Mock()
+        proc.process.is_alive.return_value=True
+        proc.accept(0,struct.pack("<320h", *([-4096]*320)))
+        proc.accept(1,bytes(640))
+        output=io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(list(proc.drain()),[])
+        event=json.loads(output.getvalue().removeprefix("VB_EVENT "))
+        self.assertEqual(event,{"type":"levels","peaks":[4096,0]})
+        self.assertEqual(proc.levels,[0,0])
     @unittest.skipUnless(hasattr(os,"memfd_create"),"requires Linux")
     def test_real_flite_audio(self):
         r=subprocess.run(["ffmpeg","-hide_banner","-filters"],capture_output=True,text=True)

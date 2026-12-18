@@ -9,7 +9,7 @@ import unittest
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from unittest.mock import patch
-from voxbridge.studio import Server, build_command
+from voxbridge.studio import Server, Session, build_command
 
 class StudioTest(unittest.TestCase):
     def setUp(self):
@@ -69,6 +69,27 @@ class StudioTest(unittest.TestCase):
             self.assertIn("--confirm-original-audio", cmd)
             config["inMode"] = "translate"
             self.assertNotIn("--confirm-original-audio", build_command("start", config))
+    def test_live_route_and_level_events_do_not_evict_captions(self):
+        session=Session()
+        prefix="voxbridge_"+"a"*32
+        lines=["ACTIVE — phrase interpretation",
+               "VB_EVENT "+json.dumps({"type":"call_routes","microphone":prefix+"_microphone.monitor","speaker":prefix+"_call_audio"}),
+               "VB_EVENT "+json.dumps({"type":"caption","channel":0,"original":"Hola","translated":"Hello"}),
+               *["VB_EVENT "+json.dumps({"type":"levels","peaks":[1000,0]})]*600,
+               "VB_EVENT "+json.dumps({"type":"levels","peaks":[-1,0]})]
+        class Child:
+            stdout=io.StringIO("\n".join(lines))
+            def wait(self):
+                self.active=session.snapshot()
+                return 0
+        child=Child()
+        session.status="starting"
+        session.read(child)
+        self.assertEqual(child.active["call_routes"]["speaker"],prefix+"_call_audio")
+        self.assertEqual(child.active["levels"],[1000,0])
+        self.assertEqual(len([e for e in session.events if e["kind"]=="caption"]),1)
+        self.assertIsNone(session.snapshot()["call_routes"])
+        self.assertIsNone(session.snapshot()["levels"])
     def test_voice_practice_rejects_cloud_and_strict(self):
         with patch("voxbridge.offline.shutil.which",return_value=None):
             for config, strict in [("cloud.example", False), ("flite-en", True)]:

@@ -51,6 +51,15 @@ class LinuxBridgeTests(unittest.TestCase):
         for bad in ["@DEFAULT_SOURCE@","some.monitor","misleading","missing","voxbridge_test"]:
             with self.subTest(bad=bad), self.assertRaises(bridge.BridgeError):
                 p.device("sources",bad)
+    def test_bluetooth_device_with_colon_address(self):
+        p=FakePulse()
+        # Generic BlueZ address; the exact server match is still mandatory.
+        name="bluez_input.00:11:22:33:44:55"
+        p.data["sources"]=[{"name":name,"index":42}]
+        self.assertEqual(p.device("sources",name),42)
+        for bad in (name+".monitor",name+";other","--server:remote","voxbridge_"+name):
+            with self.subTest(bad=bad), self.assertRaises(bridge.BridgeError):
+                p.device("sources",bad)
     def test_route_validation(self):
         p=FakePulse()
         expected=[("source-outputs","source",{"capture":4})]
