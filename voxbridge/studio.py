@@ -4,6 +4,7 @@ from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
+import os
 import json
 from pathlib import Path
 import secrets
@@ -15,6 +16,7 @@ import threading
 import time
 import webbrowser
 
+from .model_studio import PRESETS, inventory, preferences, hex_catalog
 from .pipeline import Route
 from .providers import load_config, text_limit
 from .history import HistoryStore, default_db, unlock_passphrase
@@ -236,6 +238,10 @@ class Session:
 
     def start(self, action, data):
         cmd = build_command(action, data)
+        preset = data.get("preset", "balanced")
+        if preset not in PRESETS:
+            raise ValueError("Invalid performance preset")
+        env = dict(os.environ, VOXBRIDGE_PRESET=preset)
         with self.lock:
             if self.child is not None:
                 raise ValueError("Stop the current operation first")
@@ -246,7 +252,7 @@ class Session:
             self.levels = None
             self.last_contact = time.monotonic()
             try:
-                self.child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                self.child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                               text=True, encoding="utf-8", errors="replace", bufsize=1,
                                               start_new_session=sys.platform != "win32",
                                               creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
@@ -423,8 +429,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 self.server.session.heartbeat()
                 return self.reply(200, self.server.session.snapshot())
+            if self.path == "/api/hex-models":
+                return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             self.reply(404, {"error": "Not found"})
@@ -439,6 +447,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             data = json.loads(self.rfile.read(length))
             action = self.path.removeprefix("/api/")
+            if action == "preferences":
+                return self.reply(200, preferences(ROOT, CONFIGS, data))
             if action == "assess":
                 for key in ("model","reference","attempt"):
                     if not isinstance(data.get(key),str) or not data[key] or len(data[key])>4096:

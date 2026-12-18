@@ -58,6 +58,11 @@ def limit_audio(raw,rate):
 
 from .python_compat import require_model_python
 
+def decoding_beams():
+    from .model_studio import PRESETS
+    return PRESETS.get(os.environ.get("VOXBRIDGE_PRESET"), PRESETS["balanced"])
+
+
 class Whisper:
     def __init__(self,cfg,base):
         require_model_python()
@@ -70,7 +75,7 @@ class Whisper:
     def transcribe(self,pcm,language):
         import numpy as np
         samples=np.frombuffer(pcm,dtype="<i2").astype(np.float32)/32768
-        segments,info=self.model.transcribe(samples,language=language,beam_size=1,
+        segments,info=self.model.transcribe(samples,language=language,beam_size=decoding_beams()[0],
             condition_on_previous_text=False,temperature=0.0,vad_filter=False)
         return " ".join(s.text.strip() for s in segments).strip()
 
@@ -100,7 +105,7 @@ class Marian:
         model,src,dst=self.models[pair]
         tokens=src.convert_ids_to_tokens(src.encode(text)) if dst is None else src.encode(text,out_type=str)
         if len(tokens)>512:raise ProviderError("Translation input exceeds 512 tokens")
-        result=model.translate_batch([tokens],beam_size=2,max_decoding_length=512)
+        result=model.translate_batch([tokens],beam_size=decoding_beams()[1],max_decoding_length=512)
         hypothesis=result[0].hypotheses[0]
         if dst is None:return text_limit(src.decode(src.convert_tokens_to_ids(hypothesis),skip_special_tokens=True))
         return text_limit(dst.decode(hypothesis))
