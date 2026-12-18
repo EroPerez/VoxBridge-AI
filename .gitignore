@@ -1,0 +1,13 @@
+/build/
+/target/
+node_modules/
+.env
+.env.*
+*.wav
+*.pcm
+*.onnx
+*.gguf
+*.sqlite*
+models/
+__pycache__/
+*.pyc

@@ -1,0 +1,233 @@
+[
+  {
+    "id": "F0-01",
+    "title": "Implement portable audio PCM core",
+    "depends_on": [],
+    "acceptance": [
+      "C ABI and independent MIC/REMOTE queues",
+      "explicit mute/original/processed with epoch rejection",
+      "synthetic tests pass"
+    ],
+    "notes": "Implemented locally; requires PR review."
+  },
+  {
+    "id": "F1-01",
+    "title": "Linux PipeWire duplex adapter",
+    "depends_on": [
+      "F0-01"
+    ],
+    "acceptance": [
+      "capture selected call playback and mic with permission",
+      "virtual mic and playback sink",
+      "real-device duplex, loss and restart tests"
+    ],
+    "notes": "Experimental PipeWire-Pulse subprocess adapter implemented locally, including endpoint selection, separate virtual routes and tests. Real hardware and native relocation prevention remain open."
+  },
+  {
+    "id": "F1-02",
+    "title": "Windows WASAPI duplex and virtual audio endpoint",
+    "depends_on": [
+      "F0-01"
+    ],
+    "acceptance": [
+      "capture selected supported endpoint/process",
+      "document signed virtual endpoint installation",
+      "no audio leakage on failure and hotplug tests"
+    ],
+    "notes": "Experimental native WASAPI adapter source and Windows build/CI configuration implemented locally; shared PCM router tested on Linux. Windows SDK build, signed driver integration and live duplex tests remain open."
+  },
+  {
+    "id": "F1-03",
+    "title": "macOS CoreAudio and ScreenCaptureKit adapter",
+    "depends_on": [
+      "F0-01"
+    ],
+    "acceptance": [
+      "system permissions and selected audio",
+      "approved virtual audio endpoint",
+      "test device changes and permission denial"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F1-04",
+    "title": "Audio normalization, SPSC adapter and echo cancellation",
+    "depends_on": [
+      "F0-01",
+      "F1-01"
+    ],
+    "acceptance": [
+      "bounded preallocated callback queues",
+      "resample and timestamp",
+      "AEC/feedback and clock drift benchmark"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F1-05",
+    "title": "Desktop shell and audio controls",
+    "depends_on": [
+      "F0-01"
+    ],
+    "acceptance": [
+      "Tauri + React session screen",
+      "device selection and independent route modes",
+      "emergency mute and explicit bypass, accessible UI"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F2-01",
+    "title": "Streaming Hex integration",
+    "depends_on": [
+      "F1-04"
+    ],
+    "acceptance": [
+      "pin supported version and verify API",
+      "authenticated loopback and two independent streams",
+      "cancellation, partial/final handling and no recording by default"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F2-02",
+    "title": "Fallback local ASR and captions",
+    "depends_on": [
+      "F1-04",
+      "F1-05"
+    ],
+    "acceptance": [
+      "selectable local model",
+      "incremental bilingual overlay",
+      "measure WER and caption latency"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F3-01",
+    "title": "Local EN/ES translation",
+    "depends_on": [
+      "F2-02"
+    ],
+    "acceptance": [
+      "bidirectional stable segments",
+      "glossary and preservation of numbers",
+      "translation adequacy benchmark"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F3-02",
+    "title": "Speech synthesis and variable-duration audio scheduler",
+    "depends_on": [
+      "F3-01",
+      "F1-04"
+    ],
+    "acceptance": [
+      "local TTS streaming",
+      "segment cancellation and independent playback rate",
+      "no overdue or stale playback"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F4-01",
+    "title": "English pronunciation normalization and assessment",
+    "depends_on": [
+      "F3-02"
+    ],
+    "acceptance": [
+      "preserve original meaning",
+      "phonetic alignment and actionable feedback",
+      "differentiate assessment from TTS"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F4-02",
+    "title": "Consent-gated multilingual voice enrollment",
+    "depends_on": [
+      "F3-02"
+    ],
+    "acceptance": [
+      "profile only with authorization and explicit disclosure",
+      "local encryption and delete",
+      "benchmark voice quality and check licenses"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F5-01",
+    "title": "Offline isolation, model manager and provider policies",
+    "depends_on": [
+      "F0-01"
+    ],
+    "acceptance": [
+      "block inference egress in local mode",
+      "verify model hashes/licenses",
+      "no automatic cloud fallback, opt-in hybrid"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F5-02",
+    "title": "Optional meeting history and Hex MCP integration",
+    "depends_on": [
+      "F2-01",
+      "F5-01"
+    ],
+    "acceptance": [
+      "recording opt-in and visible status",
+      "local encryption and retention",
+      "read-only MCP transcript and meeting import"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F6-01",
+    "title": "Android in-app WebRTC call adapter",
+    "depends_on": [
+      "F3-02",
+      "F5-01"
+    ],
+    "acceptance": [
+      "native permissions and in-app duplex",
+      "background interruption handling",
+      "real device audio tests; no third-party call injection"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F6-02",
+    "title": "iOS in-app WebRTC call adapter",
+    "depends_on": [
+      "F3-02",
+      "F5-01"
+    ],
+    "acceptance": [
+      "native AVAudioSession and WebRTC",
+      "interruption and permission tests",
+      "real device audio tests; no universal call capture"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "F7-01",
+    "title": "Benchmark, CI and release readiness",
+    "depends_on": [
+      "F1-02",
+      "F1-03",
+      "F4-01",
+      "F4-02",
+      "F5-02",
+      "F6-01",
+      "F6-02"
+    ],
+    "acceptance": [
+      "platform matrix and signed builds",
+      "test egress, latency, accessibility and privacy",
+      "document compatibility and known limitations"
+    ],
+    "notes": ""
+  }
+]

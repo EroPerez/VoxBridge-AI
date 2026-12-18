@@ -1,0 +1,237 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include <wrl/client.h>
+#include <propvarutil.h>
+
+#include "pcm_router.hpp"
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <thread>
+
+using Microsoft::WRL::ComPtr;
+using Clock=std::chrono::steady_clock;
+namespace {
+std::atomic_bool stopping{false};
+BOOL WINAPI console_handler(DWORD type) {
+    if(type==CTRL_C_EVENT || type==CTRL_BREAK_EVENT || type==CTRL_CLOSE_EVENT) {
+        stopping.store(true,std::memory_order_relaxed); return TRUE;
+    }
+    return FALSE;
+}
+void check(HRESULT hr,const char* operation) {
+    if(FAILED(hr)) {
+        std::ostringstream s; s<<operation<<" failed (HRESULT 0x"<<std::hex
+                               <<static_cast<unsigned long>(hr)<<")";
+        throw std::runtime_error(s.str());
+    }
+}
+struct ComApartment {
+    ComApartment(){check(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"CoInitializeEx");}
+    ~ComApartment(){CoUninitialize();}
+};
+struct ConsoleControl {
+    ConsoleControl(){if(!SetConsoleCtrlHandler(console_handler,TRUE)) throw std::runtime_error("Cannot install stop handler");}
+    ~ConsoleControl(){SetConsoleCtrlHandler(console_handler,FALSE);}
+};
+struct TaskString {
+    LPWSTR value=nullptr;
+    ~TaskString(){CoTaskMemFree(value);}
+};
+struct PropValue {
+    PROPVARIANT value{};
+    ~PropValue(){PropVariantClear(&value);}
+};
+struct Endpoint {
+    ComPtr<IMMDevice> device;
+    void ensure_active() const {
+        DWORD state=0; check(device->GetState(&state),"GetState");
+        if(state!=DEVICE_STATE_ACTIVE) throw std::runtime_error("Selected endpoint no longer active");
+    }
+};
+Endpoint select(IMMDeviceEnumerator& enumerator,const std::wstring& id,EDataFlow expected) {
+    Endpoint endpoint;
+    check(enumerator.GetDevice(id.c_str(),endpoint.device.GetAddressOf()),"GetDevice");
+    ComPtr<IMMEndpoint> direction;
+    check(endpoint.device.As(&direction),"IMMEndpoint");
+    EDataFlow flow=eAll;
+    check(direction->GetDataFlow(&flow),"GetDataFlow");
+    if(flow!=expected) throw std::runtime_error("Wrong endpoint direction");
+    endpoint.ensure_active(); return endpoint;
+}
+void list(IMMDeviceEnumerator& enumerator,EDataFlow flow) {
+    ComPtr<IMMDeviceCollection> collection;
+    check(enumerator.EnumAudioEndpoints(flow,DEVICE_STATE_ACTIVE,collection.GetAddressOf()),"EnumAudioEndpoints");
+    UINT count=0; check(collection->GetCount(&count),"GetCount");
+    std::wcout<<(flow==eCapture?L"CAPTURE":L"RENDER")<<L"\n";
+    for(UINT i=0;i<count;++i) {
+        ComPtr<IMMDevice> device;
+        check(collection->Item(i,device.GetAddressOf()),"Item");
+        TaskString id; check(device->GetId(&id.value),"GetId");
+        ComPtr<IPropertyStore> properties;
+        PropValue label;
+        if(SUCCEEDED(device->OpenPropertyStore(STGM_READ,properties.GetAddressOf())))
+            properties->GetValue(PKEY_Device_FriendlyName,&label.value);
+        if(label.value.vt==VT_LPWSTR && label.value.pwszVal)
+            std::wcout<<L"  "<<label.value.pwszVal<<L"\n";
+        std::wcout<<L"    "<<id.value<<L"\n";
+    }
+}
+class AudioStream {
+public:
+    AudioStream(const Endpoint& endpoint,bool capture,bool loopback) : capture_(capture) {
+        check(endpoint.device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,
+              reinterpret_cast<void**>(client_.GetAddressOf())),"Activate IAudioClient");
+        WAVEFORMATEX format{};
+        format.wFormatTag=WAVE_FORMAT_PCM;
+        format.nChannels=1;
+        format.nSamplesPerSec=VB_SAMPLE_RATE;
+        format.wBitsPerSample=16;
+        format.nBlockAlign=2;
+        format.nAvgBytesPerSec=VB_SAMPLE_RATE*2;
+        DWORD flags=AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        if(loopback) flags|=AUDCLNT_STREAMFLAGS_LOOPBACK;
+        // Shared-mode polling for Windows 10/11; request 40ms, actual buffer is negotiated.
+        check(client_->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,400000,0,&format,nullptr),"Initialize WASAPI");
+        check(client_->GetBufferSize(&capacity_),"GetBufferSize");
+        if(capacity_==0 || capacity_>vox::PcmRouter::capacity)
+            throw std::runtime_error("Endpoint buffer outside supported latency budget");
+        if(capture_) {
+            check(client_->GetService(__uuidof(IAudioCaptureClient),
+                  reinterpret_cast<void**>(capture_client_.GetAddressOf())),"GetService capture");
+        } else {
+            check(client_->GetService(__uuidof(IAudioRenderClient),
+                  reinterpret_cast<void**>(render_client_.GetAddressOf())),"GetService render");
+        }
+    }
+    ~AudioStream() {
+        if(started_) client_->Stop();
+        client_->Reset();
+    }
+    void start() {
+        if(!capture_) {
+            BYTE* bytes=nullptr;
+            check(render_client_->GetBuffer(capacity_,&bytes),"Initial render buffer");
+            check(render_client_->ReleaseBuffer(capacity_,AUDCLNT_BUFFERFLAGS_SILENT),"Initial silence");
+        }
+        check(client_->Start(),"Start audio stream"); started_=true;
+    }
+    bool capture(vox::PcmRouter& router,vb_channel ch) {
+        bool received=false;
+        for(unsigned iteration=0;iteration<64;++iteration) {
+            UINT32 packet=0;
+            check(capture_client_->GetNextPacketSize(&packet),"GetNextPacketSize");
+            if(!packet) return received;
+            BYTE* data=nullptr; UINT32 frames=0; DWORD flags=0;
+            check(capture_client_->GetBuffer(&data,&frames,&flags,nullptr,nullptr),"Capture GetBuffer");
+            try {
+                if((flags&AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) && received_any_)
+                    throw std::runtime_error("Capture discontinuity; stopped");
+                if(flags&AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) router.clear(ch);
+                router.ingest(ch,reinterpret_cast<const std::int16_t*>(data),frames,
+                              (flags&AUDCLNT_BUFFERFLAGS_SILENT)!=0);
+            } catch(...) {
+                capture_client_->ReleaseBuffer(frames);
+                throw;
+            }
+            check(capture_client_->ReleaseBuffer(frames),"Capture ReleaseBuffer");
+            received_any_=true;
+            received=true;
+        }
+        throw std::runtime_error("Capture queue did not drain; stopped");
+    }
+    void render(vox::PcmRouter& router,vb_channel ch) {
+        UINT32 padding=0;
+        check(client_->GetCurrentPadding(&padding),"GetCurrentPadding");
+        if(padding>capacity_) throw std::runtime_error("Invalid render padding");
+        auto n=capacity_-padding;
+        if(!n) return;
+        BYTE* data=nullptr;
+        check(render_client_->GetBuffer(n,&data),"Render GetBuffer");
+        std::size_t produced=0;
+        try {
+            if(!data) throw std::runtime_error("Null WASAPI render buffer");
+            produced=router.pull(ch,reinterpret_cast<std::int16_t*>(data),n);
+        } catch(...) {
+            render_client_->ReleaseBuffer(n,AUDCLNT_BUFFERFLAGS_SILENT);
+            throw;
+        }
+        check(render_client_->ReleaseBuffer(n,produced?0:AUDCLNT_BUFFERFLAGS_SILENT),"Render ReleaseBuffer");
+    }
+private:
+    bool capture_,started_=false,received_any_=false;
+    UINT32 capacity_=0;
+    ComPtr<IAudioClient> client_;
+    ComPtr<IAudioCaptureClient> capture_client_;
+    ComPtr<IAudioRenderClient> render_client_;
+};
+void usage() {
+    std::wcout<<L"voxbridge-wasapi devices\n"
+              <<L"voxbridge-wasapi start --mic ID --call-speaker ID --send ID --headphones ID --confirm-original-audio\n";
+}
+void run(IMMDeviceEnumerator& enumerator,int argc,wchar_t** argv) {
+    std::map<std::wstring,std::wstring> values;
+    bool consent=false;
+    for(int i=2;i<argc;++i) {
+        std::wstring flag=argv[i];
+        if(flag==L"--confirm-original-audio") {
+            if(consent) throw std::runtime_error("Duplicate confirmation");
+            consent=true;continue;
+        }
+        if(flag!=L"--mic" && flag!=L"--call-speaker" && flag!=L"--send" && flag!=L"--headphones")
+            throw std::runtime_error("Unknown flag");
+        if(i+1>=argc || !*argv[i+1] || std::wstring(argv[i+1]).rfind(L"--",0)==0 ||
+           !values.emplace(flag,argv[i+1]).second) throw std::runtime_error("Missing or repeated endpoint ID");
+        ++i;
+    }
+    if(!consent || values.size()!=4) throw std::runtime_error("Four explicit endpoint IDs and consent are required");
+    auto& mic=values.at(L"--mic");
+    auto& call=values.at(L"--call-speaker");
+    auto& send=values.at(L"--send");
+    auto& headphones=values.at(L"--headphones");
+    if(call==send || call==headphones || send==headphones)
+        throw std::runtime_error("Render endpoints must be distinct");
+    const auto a=select(enumerator,mic,eCapture), b=select(enumerator,call,eRender),
+               c=select(enumerator,send,eRender), d=select(enumerator,headphones,eRender);
+    vox::PcmRouter router;
+    AudioStream microphone(a,true,false), remote(b,true,true), outgoing(c,false,false), playback(d,false,false);
+    ConsoleControl control;
+    outgoing.start(); playback.start(); microphone.start(); remote.start();
+    std::wcout<<L"ACTIVE - original audio, no recording. Ctrl+C to stop.\n"<<std::flush;
+    auto last_mic=Clock::now(),last_remote=last_mic,last_check=last_mic;
+    while(!stopping.load(std::memory_order_relaxed)) {
+        const auto now=Clock::now();
+        if(now-last_check>=std::chrono::milliseconds(200)) {
+            a.ensure_active(); b.ensure_active(); c.ensure_active(); d.ensure_active(); last_check=now;
+        }
+        if(microphone.capture(router,VB_MIC)) last_mic=now;
+        else if(now-last_mic>=std::chrono::milliseconds(160)) { router.clear(VB_MIC); last_mic=now; }
+        if(remote.capture(router,VB_REMOTE)) last_remote=now;
+        else if(now-last_remote>=std::chrono::milliseconds(160)) { router.clear(VB_REMOTE); last_remote=now; }
+        outgoing.render(router,VB_MIC); playback.render(router,VB_REMOTE);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::wcout<<L"Stopped. Restore original devices in the meeting app.\n";
+}
+}
+int wmain(int argc,wchar_t** argv) {
+    if(argc==1 || (argc==2 && std::wstring(argv[1])==L"--help")) {usage(); return 0;}
+    try {
+        ComApartment com;
+        ComPtr<IMMDeviceEnumerator> enumerator;
+        check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,
+                              IID_PPV_ARGS(enumerator.GetAddressOf())),"MMDeviceEnumerator");
+        if(argc==2 && std::wstring(argv[1])==L"devices") {
+            list(*enumerator.Get(),eCapture);list(*enumerator.Get(),eRender);
+        } else if(std::wstring(argv[1])==L"start") run(*enumerator.Get(),argc,argv);
+        else {usage();return 2;}
+        return 0;
+    } catch(const std::exception& e) {std::cerr<<"VoxBridge: "<<e.what()<<"\n";return 1;}
+}

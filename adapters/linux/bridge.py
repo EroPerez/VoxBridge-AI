@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Explicit, local PipeWire-Pulse duplex audio bridge (experimental)."""
+import argparse
+import ctypes as C
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+import uuid
+
+RATE = 16000
+SAMPLES = 320
+FRAME_BYTES = 640
+MAX_PENDING = FRAME_BYTES * 8
+NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
+ROOT = Path(__file__).resolve().parents[2]
+
+class BridgeError(RuntimeError):
+    pass
+
+class Frame(C.Structure):
+    _fields_ = [("generation", C.c_uint64), ("sequence", C.c_uint64),
+                ("channel", C.c_int), ("pcm", C.c_int16 * SAMPLES)]
+
+class Core:
+    def __init__(self, path):
+        self.lib = C.CDLL(str(path))
+        e = C.c_void_p
+        declarations = {
+            "vb_create": ([C.c_uint32], e), "vb_destroy": ([e], None),
+            "vb_start": ([e], C.c_int), "vb_stop": ([e], C.c_int),
+            "vb_set_mode": ([e, C.c_int, C.c_int], C.c_int),
+            "vb_capture": ([e,C.c_int,C.POINTER(C.c_int16),C.c_uint32],C.c_int),
+            "vb_take_input": ([e,C.c_int,C.POINTER(Frame)],C.c_int),
+            "vb_render": ([e,C.c_int,C.POINTER(Frame)],C.c_int),
+        }
+        for name, (args, result) in declarations.items():
+            fn = getattr(self.lib, name); fn.argtypes = args; fn.restype = result
+        self.handle = self.lib.vb_create(8)
+        if not self.handle:
+            raise BridgeError("Cannot create PCM core")
+        try:
+            self.check(self.lib.vb_start(self.handle))
+            for ch in (0,1): self.check(self.lib.vb_set_mode(self.handle,ch,1))
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def check(code):
+        if code != 0:
+            raise BridgeError(f"PCM core returned {code}")
+
+    def route(self, ch, payload):
+        if ch not in (0,1) or len(payload) != FRAME_BYTES:
+            raise BridgeError("Invalid PCM frame")
+        samples = (C.c_int16*SAMPLES).from_buffer_copy(payload)
+        inp, out = Frame(), Frame()
+        self.check(self.lib.vb_capture(self.handle,ch,samples,SAMPLES))
+        self.check(self.lib.vb_take_input(self.handle,ch,C.byref(inp)))
+        self.check(self.lib.vb_render(self.handle,ch,C.byref(out)))
+        if out.channel != ch or out.sequence != inp.sequence:
+            raise BridgeError("Audio core route mismatch")
+        return bytes(out.pcm)
+
+    def close(self):
+        if self.handle:
+            self.lib.vb_stop(self.handle)
+            self.lib.vb_destroy(self.handle)
+            self.handle = None
+
+def local_server():
+    # Ignore PULSE_SERVER and refuse TCP/remote connections.
+    runtime = Path("/run/user") / str(os.getuid())
+    socket = runtime / "pulse/native"
+    try:
+        info = socket.stat()
+    except OSError as exc:
+        raise BridgeError(f"Local PulseAudio socket unavailable: {socket}") from exc
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        raise BridgeError("PulseAudio endpoint is not a user-owned Unix socket")
+    return "unix:" + str(socket)
+
+class Pulse:
+    def __init__(self, server):
+        self.server = server
+        self.modules = []
+        self.children = []
+        self.prefix = "voxbridge_" + uuid.uuid4().hex
+        for cmd in ("pactl","parec","pacat"):
+            if not shutil.which(cmd):
+                raise BridgeError(f"Missing dependency: {cmd}")
+
+    def command(self, *args):
+        r = subprocess.run(["pactl", "--server", self.server, *args],
+                           capture_output=True,text=True,timeout=3,check=False)
+        if r.returncode:
+            raise BridgeError(f"pactl {args[0]} failed: {r.stderr.strip()[:300]}")
+        return r.stdout
+
+    def listing(self, kind):
+        data = json.loads(self.command("--format=json","list",kind))
+        if not isinstance(data,list):
+            raise BridgeError("Invalid pactl response")
+        return data
+
+    def device(self, kind, name):
+        if not NAME.fullmatch(name) or name.startswith("voxbridge_"):
+            raise BridgeError("Select an explicit non-VoxBridge device name")
+        found = [x for x in self.listing(kind) if x.get("name") == name]
+        if len(found) != 1:
+            raise BridgeError(f"Unknown or ambiguous {kind} device: {name}")
+        if kind == "sources" and (name.endswith(".monitor") or
+              (found[0].get("monitor_of_sink") not in (None,4294967295,"4294967295","n/a"))):
+            raise BridgeError("Microphone cannot be a playback monitor")
+        return found[0]["index"]
+
+    def virtual_sink(self, suffix):
+        name = self.prefix + "_" + suffix
+        if not NAME.fullmatch(name):
+            raise BridgeError("Invalid generated device name")
+        module_arg = "sink_name=" + name
+        result = self.command("load-module","module-null-sink",module_arg,
+                              "format=s16ne","rate=16000","channels=1")
+        if not result.strip().isdigit():
+            raise BridgeError("Server returned invalid module ID")
+        self.modules.append((int(result.strip()),module_arg))
+        return name
+
+    def index(self, kind, name):
+        hits = [x for x in self.listing(kind) if x.get("name") == name]
+        if len(hits)!=1:
+            raise BridgeError(f"Virtual endpoint missing: {name}")
+        return hits[0]["index"]
+
+    def spawn(self, capture, device, suffix):
+        name = self.prefix + "_" + suffix
+        cmd = ["parec" if capture else "pacat", "--server="+self.server,
+               "--device="+device, "--raw", "--format=s16ne", "--rate=16000",
+               "--channels=1","--latency-msec=40","--process-time-msec=20",
+               "--client-name=VoxBridge","--stream-name="+name]
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if capture else subprocess.PIPE,
+                             stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                             stderr=None,bufsize=0,start_new_session=True)
+        self.children.append(p)
+        return p, name
+
+    def validate_routes(self, expected, allow_missing=False):
+        for kind, field, routes in expected:
+            streams = self.listing(kind)
+            for name, idx in routes.items():
+                hits = [s for s in streams if s.get("properties",{}).get("media.name")==name]
+                if not hits and allow_missing:
+                    return False
+                if len(hits)!=1 or hits[0].get(field)!=idx:
+                    raise BridgeError("Audio stream disappeared or changed endpoint; stopped")
+        return True
+
+    def close(self):
+        errors = []
+        # Stop streaming before removing only our own virtual modules.
+        for p in reversed(self.children):
+            try:
+                if p.poll() is None: p.terminate()
+            except OSError as exc: errors.append(str(exc))
+        for p in self.children:
+            try: p.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                p.kill(); p.wait(timeout=2)
+            finally:
+                for f in (p.stdin,p.stdout):
+                    if f: f.close()
+        for idx,arg in reversed(self.modules):
+            try:
+                matches = [m for m in self.listing("modules") if m.get("index")==idx
+                           and m.get("name")=="module-null-sink"
+                           and arg in str(m.get("argument","")).split()]
+                if matches: self.command("unload-module",str(idx))
+                else: errors.append(f"Module {idx} no longer matches ownership; left untouched")
+            except (BridgeError, OSError, subprocess.SubprocessError, ValueError) as exc:
+                errors.append(str(exc))
+        self.modules.clear(); self.children.clear()
+        if errors: print("Cleanup warning:", "; ".join(errors),file=sys.stderr)
+
+class Framer:
+    def __init__(self): self.pending = bytearray()
+    def feed(self,data):
+        if len(data)>MAX_PENDING:
+            raise BridgeError("Capture buffer too large")
+        self.pending.extend(data)
+        while len(self.pending)>=FRAME_BYTES:
+            frame=bytes(self.pending[:FRAME_BYTES]); del self.pending[:FRAME_BYTES]
+            yield frame
+
+def pump(pulse,core,inputs,outputs,expected,stopping):
+    frames = [Framer(),Framer()]
+    pending=[bytearray(),bytearray()]
+    with selectors.DefaultSelector() as sel:
+        for ch,p in enumerate(inputs):
+            os.set_blocking(p.stdout.fileno(),False)
+            sel.register(p.stdout,selectors.EVENT_READ,("read",ch))
+        for p in outputs: os.set_blocking(p.stdin.fileno(),False)
+        last_check=0.0
+        while not stopping():
+            if any(p.poll() is not None for p in pulse.children):
+                raise BridgeError("Audio subprocess terminated")
+            now=time.monotonic()
+            if now-last_check>=0.5:
+                pulse.validate_routes(expected)
+                last_check=now
+            for key,_ in sel.select(0.05):
+                kind,ch=key.data
+                if kind=="read":
+                    try: data=os.read(key.fd,FRAME_BYTES*4)
+                    except BlockingIOError: continue
+                    if not data: raise BridgeError("Audio capture ended")
+                    for frame in frames[ch].feed(data):
+                        pending[ch].extend(core.route(ch,frame))
+                        if len(pending[ch])>MAX_PENDING:
+                            raise BridgeError("Playback stalled; stopping instead of replaying old audio")
+                    if pending[ch]:
+                        try: sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
+                        except KeyError: pass
+                else:
+                    try: count=os.write(key.fd,pending[ch])
+                    except BlockingIOError: continue
+                    if count<=0: raise BridgeError("Audio playback ended")
+                    del pending[ch][:count]
+                    if not pending[ch]: sel.unregister(key.fileobj)
+
+def run(args):
+    pulse=Pulse(local_server())
+    if args.action=="devices":
+        for kind in ("sources","sinks"):
+            print(kind.upper())
+            for dev in pulse.listing(kind):
+                print(" ",dev.get("name"))
+        return
+    if not args.confirm_original_audio or not args.mic or not args.headphones:
+        raise BridgeError("Start requires explicit --mic, --headphones and --confirm-original-audio")
+    core=None
+    stop=False
+    def request_stop(*_):
+        nonlocal stop
+        stop=True
+    old={sig:signal.signal(sig,request_stop) for sig in (signal.SIGINT,signal.SIGTERM)}
+    try:
+        mic=pulse.device("sources",args.mic)
+        headphones=pulse.device("sinks",args.headphones)
+        core=Core(args.library)
+        outgoing=pulse.virtual_sink("microphone")
+        incoming=pulse.virtual_sink("call_audio")
+        out_idx=pulse.index("sinks",outgoing)
+        in_idx=pulse.index("sources",incoming+".monitor")
+        if stop: return
+        a,an=pulse.spawn(True,args.mic,"capture_mic")
+        b,bn=pulse.spawn(True,incoming+".monitor","capture_remote")
+        c,cn=pulse.spawn(False,outgoing,"send_to_call")
+        d,dn=pulse.spawn(False,args.headphones,"listen_remote")
+        expected=[("source-outputs","source",{an:mic,bn:in_idx}),
+                  ("sink-inputs","sink",{cn:out_idx,dn:headphones})]
+        deadline=time.monotonic()+3
+        while not pulse.validate_routes(expected,allow_missing=True):
+            if stop:return
+            if time.monotonic()>deadline or any(p.poll() is not None for p in pulse.children):
+                raise BridgeError("Could not verify audio stream routes")
+            time.sleep(.05)
+        if stop:return
+        print("ACTIVE — original audio, no recording. Ctrl+C to stop.",flush=True)
+        print(f"Call microphone: {outgoing}.monitor\nCall speaker: {incoming}",flush=True)
+        pump(pulse,core,[a,b],[c,d],expected,lambda:stop)
+    finally:
+        try:
+            if core: core.close()
+            pulse.close()
+        finally:
+            for sig,handler in old.items():signal.signal(sig,handler)
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action",choices=("devices","start"))
+    parser.add_argument("--mic")
+    parser.add_argument("--headphones")
+    parser.add_argument("--confirm-original-audio",action="store_true")
+    parser.add_argument("--library",type=Path,default=ROOT/"build/libvox_audio.so")
+    try:
+        run(parser.parse_args())
+        return 0
+    except (BridgeError,OSError,ValueError,subprocess.SubprocessError) as exc:
+        print("VoxBridge:",exc,file=sys.stderr)
+        return 1
+
+if __name__=="__main__":
+    sys.exit(main())
