@@ -56,3 +56,13 @@
   executed locally, negotiated offer/answer/ICE and rejected unauthorized
   joins/arbitrary audio messages. No actual WebRTC media or mobile SDK build.
   Final Python regression: 46 tests passed.
+
+## Real OS credential vault acceptance: meeting history + voice vault (2026-12-19)
+
+- Executed on a Linux host with an unlocked Secret Service (keyring.backends.SecretService.Keyring), the native credential vault required by F4-02/F5-02.
+- `voxbridge.history enroll --keyring-profile` stored a random 43-character key in the OS vault and created the encrypted SQLite store; `unlock_passphrase` retrieved it back through the real backend.
+- A synthetic bilingual session (one transcript segment, 7-day retention) was sealed with AES-GCM/scrypt; the raw database file was verified to contain no plaintext transcript.
+- The read-only MCP server ran over stdio authenticated with the real keyring profile: initialize, tools/list (2 read-only tools), meetings_list and meeting_get returned the stored transcript. No write or delete tools exist.
+- Voice vault enrollment with a real keyring profile sealed a 3-second synthetic WAV (96,044 bytes); unsealing via the vault-stored secret recovered the exact RIFF audio.
+- Cleanup verified: both keyring entries deleted (confirmed absent) and the database/temporary files removed; nothing persists on the host.
+- Still pending: Studio live-call recording with real audio and model-loaded ASR on target hosts. Transcripts used here are synthetic.
