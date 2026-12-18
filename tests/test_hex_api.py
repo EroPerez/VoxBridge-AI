@@ -9,7 +9,7 @@ from voxbridge.providers import ProviderError
 class HexTests(unittest.TestCase):
     def instance(self,request):
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/"local-api.json";p.write_text('{"port":12345,"token":"test-token","apiVersion":1}')
+            p=Path(d)/"local-api.json";p.write_text('{"port":12345,"token":"test-token","apiVersion":2}')
             p.chmod(0o600)
             with patch.object(Hex,"request",lambda self,*args:request(*args)):
                 h=Hex({"discovery":str(p)},Path(d))
@@ -44,3 +44,25 @@ class HexTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"local-api.json";p.write_text("{}");p.chmod(0o644)
             with self.assertRaises(ProviderError):Hex({"discovery":str(p)},Path(d))
+
+    def test_unsupported_api_version_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"local-api.json"
+            for discovery in ('{"port":12345,"token":"t","apiVersion":1}',
+                              '{"port":12345,"token":"t","apiVersion":3}',
+                              '{"port":12345,"token":"t"}'):
+                p.write_text(discovery);p.chmod(0o600)
+                with self.assertRaisesRegex(ProviderError,"pinned to version 2"):
+                    Hex({"discovery":str(p)},Path(d))
+
+    def test_actionable_rejections(self):
+        def request(*args):
+            if args[1]=="/capabilities":return {"streams":True}
+            return {}
+        h=self.instance(request)
+        mismatch=h.failure(409,b'{"code":"model-mismatch","language":"es","model":"parakeet_v3"}')
+        self.assertIn("different language",str(mismatch))
+        busy=h.failure(409,b'{"code":"stream-busy"}')
+        self.assertIn("busy with another stream",str(busy))
+        self.assertEqual(str(h.failure(500,b"oops")),"Hex request failed (HTTP 500)")
+        self.assertEqual(str(h.failure(502,b'{"code":"other"}')),"Hex request failed (HTTP 502)")

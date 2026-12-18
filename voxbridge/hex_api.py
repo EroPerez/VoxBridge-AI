@@ -1,5 +1,10 @@
 """Authenticated local Hex /streams adapter, sequential phrase sessions.
-Upstream currently allows only one stream, so the duplex worker serializes phrases.
+
+Verified against the real Hex local API (apiVersion 2): creating a second
+live stream is rejected upstream (409 stream-busy), so the duplex worker
+serializes phrases; partialTranscripts is false upstream. Rejections carry
+actionable codes (model-mismatch, stream-busy) mapped to clear errors, and
+the discovery apiVersion is pinned fail-closed.
 """
 import http.client
 import json
@@ -10,6 +15,7 @@ import sys
 from .providers import ProviderError
 
 MAX_RESPONSE=2*1024*1024
+SUPPORTED_API_VERSION=2
 def discovery_path():
     if sys.platform=="darwin":return Path.home()/"Library/Application Support/hex/local-api.json"
     if sys.platform=="win32":return Path(os.environ["APPDATA"])/"hex/local-api.json"
@@ -26,10 +32,25 @@ class Hex:
         self.port=d.get("port");self.token=d.get("token")
         if not isinstance(self.port,int) or not 1<=self.port<=65535 or not isinstance(self.token,str) or not self.token or any(ord(c)<33 or ord(c)>126 for c in self.token):
             raise ProviderError("Invalid Hex discovery credentials")
+        if d.get("apiVersion")!=SUPPORTED_API_VERSION:
+            raise ProviderError(f"Unsupported Hex local API version {d.get('apiVersion')!r}; this build is pinned to version {SUPPORTED_API_VERSION}")
         self.language=cfg.get("language","auto")
         if self.language not in ("auto","en","es"):raise ProviderError("Invalid Hex model language")
         caps=self.request("GET","/capabilities",None,None,200)
         if caps.get("streams") is not True:raise ProviderError("Hex live engine unavailable; enable local API and load a compatible model")
+    def failure(self,status,data):
+        """Map documented Hex rejection codes to actionable errors."""
+        try:
+            payload=json.loads(data) if data else None
+        except ValueError:
+            payload=None
+        if isinstance(payload,dict):
+            if payload.get("code")=="model-mismatch":
+                return ProviderError("Hex loaded model targets a different language; align the Hex model with the configured VoxBridge language")
+            if payload.get("code")=="stream-busy":
+                return ProviderError("Hex live engine is busy with another stream; stop it and retry")
+        return ProviderError(f"Hex request failed (HTTP {status})")
+
     def request(self,method,path,body,owner,status,content_type="application/json"):
         c=http.client.HTTPConnection("127.0.0.1",self.port,timeout=18)
         headers={"Authorization":"Bearer "+self.token}
@@ -39,7 +60,7 @@ class Hex:
             c.request(method,path,body=body,headers=headers)
             r=c.getresponse()
             data=r.read(MAX_RESPONSE+1)
-            if r.status!=status or len(data)>MAX_RESPONSE:raise ProviderError(f"Hex request failed (HTTP {r.status})")
+            if r.status!=status or len(data)>MAX_RESPONSE:raise self.failure(r.status,data)
             if status==204:return {}
             value=json.loads(data)
             if not isinstance(value,dict):raise ProviderError("Invalid Hex JSON response")
