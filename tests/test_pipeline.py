@@ -1,0 +1,61 @@
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock
+from voxbridge.pipeline import Route,Segmenter,process
+from voxbridge.providers import Flite,Providers,ProviderError,wav_bytes,decode_audio,load_providers
+from voxbridge.live import LiveProcessor
+
+ROOT=Path(__file__).resolve().parents[1]
+class PipelineTests(unittest.TestCase):
+    def test_phrase_and_silence(self):
+        s=Segmenter()
+        voiced=struct.pack("<320h",*([1000]*320))
+        silence=bytes(640)
+        for _ in range(10):self.assertIsNone(s.feed(voiced))
+        for _ in range(19):self.assertIsNone(s.feed(silence))
+        self.assertEqual(len(s.feed(silence)),30*640)
+        for _ in range(25):self.assertIsNone(s.feed(silence))
+    def test_forced_segment_limit(self):
+        s=Segmenter()
+        voiced=struct.pack("<320h",*([1000]*320))
+        for _ in range(299):self.assertIsNone(s.feed(voiced))
+        self.assertEqual(len(s.feed(voiced)),300*640)
+    def test_processed_route_only_synthesized(self):
+        p=Providers(Mock(),Mock(),Mock())
+        p.asr.transcribe.return_value="Hola"
+        p.translator.translate.return_value="Hello"
+        p.tts.speak.return_value=bytes(640)
+        self.assertEqual(process(p,bytes(640),Route("es","en","translate")),("Hola","Hello",bytes(640)))
+        p.tts.speak.assert_called_once_with("Hello","en")
+    def test_normalization_preserves_text(self):
+        p=Providers(Mock(),Mock(),Mock())
+        p.asr.transcribe.return_value="I have no blockers."
+        p.tts.speak.return_value=bytes(640)
+        process(p,bytes(640),Route("en","en","normalize"))
+        p.translator.translate.assert_not_called()
+        p.tts.speak.assert_called_once_with("I have no blockers.","en")
+    def test_no_cloud_without_optin(self):
+        with self.assertRaises(ProviderError):load_providers(ROOT/"configs/cloud.example.json")
+    def test_invalid_languages(self):
+        with self.assertRaises(ValueError):Route("en","es","normalize")
+    def test_live_processed_never_passes_raw(self):
+        proc=LiveProcessor.__new__(LiveProcessor)
+        proc.routes=(Route("es","en","translate"),Route("en","es","captions"))
+        proc.segmenters=[Segmenter(),Segmenter()]
+        raw=struct.pack("<320h",*([1000]*320))
+        self.assertEqual(proc.accept(0,raw),b"")
+        self.assertEqual(proc.accept(1,raw),raw)
+    @unittest.skipUnless(hasattr(os,"memfd_create"),"requires Linux")
+    def test_real_flite_audio(self):
+        r=subprocess.run(["ffmpeg","-hide_banner","-filters"],capture_output=True,text=True)
+        if " flite " not in r.stdout:self.skipTest("FFmpeg flite unavailable")
+        pcm=Flite().speak("I have no blockers today.","en")
+        self.assertGreater(len(pcm),16000)
+        self.assertTrue(any(pcm))
+        self.assertEqual(decode_audio(wav_bytes(pcm)),pcm)
+
+if __name__=="__main__":unittest.main()

@@ -21,6 +21,7 @@ FRAME_BYTES = 640
 MAX_PENDING = FRAME_BYTES * 8
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 
 class BridgeError(RuntimeError):
     pass
@@ -199,7 +200,7 @@ class Framer:
             frame=bytes(self.pending[:FRAME_BYTES]); del self.pending[:FRAME_BYTES]
             yield frame
 
-def pump(pulse,core,inputs,outputs,expected,stopping):
+def pump(pulse,core,inputs,outputs,expected,stopping,processor=None):
     frames = [Framer(),Framer()]
     pending=[bytearray(),bytearray()]
     with selectors.DefaultSelector() as sel:
@@ -215,6 +216,13 @@ def pump(pulse,core,inputs,outputs,expected,stopping):
             if now-last_check>=0.5:
                 pulse.validate_routes(expected)
                 last_check=now
+            if processor is not None:
+                for ch,audio in processor.drain():
+                    if len(pending[ch])+len(audio)>16000*2*25:
+                        raise BridgeError("Synthesized playback backlog; stopping")
+                    pending[ch].extend(audio)
+                    try:sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
+                    except KeyError:pass
             for key,_ in sel.select(0.05):
                 kind,ch=key.data
                 if kind=="read":
@@ -222,8 +230,11 @@ def pump(pulse,core,inputs,outputs,expected,stopping):
                     except BlockingIOError: continue
                     if not data: raise BridgeError("Audio capture ended")
                     for frame in frames[ch].feed(data):
-                        pending[ch].extend(core.route(ch,frame))
-                        if len(pending[ch])>MAX_PENDING:
+                        routed=core.route(ch,frame)
+                        if processor is None:pending[ch].extend(routed)
+                        else:pending[ch].extend(processor.accept(ch,routed))
+                        limit=MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25
+                        if len(pending[ch])>limit:
                             raise BridgeError("Playback stalled; stopping instead of replaying old audio")
                     if pending[ch]:
                         try: sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
@@ -243,9 +254,17 @@ def run(args):
             for dev in pulse.listing(kind):
                 print(" ",dev.get("name"))
         return
-    if not args.confirm_original_audio or not args.mic or not args.headphones:
-        raise BridgeError("Start requires explicit --mic, --headphones and --confirm-original-audio")
+    if not args.mic or not args.headphones:
+        raise BridgeError("Start requires explicit --mic and --headphones")
+    if args.config:
+        if not args.confirm_processed_audio:
+            raise BridgeError("AI processing requires --confirm-processed-audio")
+        if "captions" in (args.out_mode,args.in_mode) or "original" in (args.out_mode,args.in_mode):
+            if not args.confirm_original_audio: raise BridgeError("Raw voice routes require --confirm-original-audio")
+    elif not args.confirm_original_audio:
+        raise BridgeError("Raw mode requires --confirm-original-audio")
     core=None
+    processor=None
     stop=False
     def request_stop(*_):
         nonlocal stop
@@ -255,6 +274,13 @@ def run(args):
         mic=pulse.device("sources",args.mic)
         headphones=pulse.device("sinks",args.headphones)
         core=Core(args.library)
+        if args.config:
+            from voxbridge.live import LiveProcessor
+            from voxbridge.pipeline import Route
+            routes=(Route(args.my_language,args.their_language,args.out_mode),
+                    Route(args.their_language,args.my_language,args.in_mode))
+            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events)
+        if stop:return
         outgoing=pulse.virtual_sink("microphone")
         incoming=pulse.virtual_sink("call_audio")
         out_idx=pulse.index("sinks",outgoing)
@@ -273,13 +299,18 @@ def run(args):
                 raise BridgeError("Could not verify audio stream routes")
             time.sleep(.05)
         if stop:return
-        print("ACTIVE — original audio, no recording. Ctrl+C to stop.",flush=True)
+        print("ACTIVE — "+("phrase interpretation" if processor else "original audio")+", no app recording. Ctrl+C to stop.",flush=True)
         print(f"Call microphone: {outgoing}.monitor\nCall speaker: {incoming}",flush=True)
-        pump(pulse,core,[a,b],[c,d],expected,lambda:stop)
+        pump(pulse,core,[a,b],[c,d],expected,lambda:stop,processor)
     finally:
         try:
-            if core: core.close()
-            pulse.close()
+            try:
+                pulse.close()
+            finally:
+                try:
+                    if core: core.close()
+                finally:
+                    if processor: processor.close()
         finally:
             for sig,handler in old.items():signal.signal(sig,handler)
 
@@ -289,11 +320,21 @@ def main():
     parser.add_argument("--mic")
     parser.add_argument("--headphones")
     parser.add_argument("--confirm-original-audio",action="store_true")
+    parser.add_argument("--confirm-processed-audio",action="store_true")
+    parser.add_argument("--config",type=Path)
+    parser.add_argument("--allow-cloud",action="store_true")
+    parser.add_argument("--my-language",choices=("es","en"),default="es")
+    parser.add_argument("--their-language",choices=("es","en"),default="en")
+    parser.add_argument("--out-mode",choices=("original","captions","translate","normalize","mute"),default="translate")
+    parser.add_argument("--in-mode",choices=("original","captions","translate","normalize","mute"),default="translate")
+    parser.add_argument("--vad-threshold",type=int,default=350)
+    parser.add_argument("--show-captions",action="store_true")
+    parser.add_argument("--json-events",action="store_true")
     parser.add_argument("--library",type=Path,default=ROOT/"build/libvox_audio.so")
     try:
         run(parser.parse_args())
         return 0
-    except (BridgeError,OSError,ValueError,subprocess.SubprocessError) as exc:
+    except (RuntimeError,OSError,ValueError,subprocess.SubprocessError) as exc:
         print("VoxBridge:",exc,file=sys.stderr)
         return 1
 

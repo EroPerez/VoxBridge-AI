@@ -1,0 +1,348 @@
+"""Loopback-only desktop studio. No remote access, recording or analytics."""
+import argparse
+from collections import deque
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
+import json
+from pathlib import Path
+import secrets
+import signal
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+
+from .pipeline import Route
+from .providers import load_config, text_limit
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = Path(__file__).parent / "ui"
+CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
+LIVE_SUPPORTED = sys.platform.startswith("linux") or sys.platform in ("win32", "darwin")
+
+
+def build_command(action, data):
+    if not isinstance(data, dict):
+        raise ValueError("Invalid request")
+    if action == "hex":
+        return [sys.executable, "-m", "voxbridge", "hex-import", str(Path(data["input"]).expanduser().resolve())]
+    config = data.get("config")
+    if config not in CONFIGS:
+        raise ValueError("Select a configuration")
+    path = ROOT / CONFIGS[config]
+    cfg, _ = load_config(path)
+    cloud = cfg.get("profile") == "hybrid"
+    if cloud and data.get("cloud") is not True:
+        raise ValueError("Explicit cloud permission required")
+    if data.get("strict") and (cloud or not sys.platform.startswith("linux")):
+        raise ValueError("Strict isolation requires Linux and local configuration")
+    source, target = data.get("mine"), data.get("theirs")
+    Route(source, target, "normalize" if source == target else "translate")
+    common = ["--config", str(path)] + (["--allow-cloud"] if cloud else [])
+    if action == "file":
+        src = Path(data["input"]).expanduser().resolve()
+        dst = Path(data["output"]).expanduser().resolve()
+        if not src.is_file() or dst.exists() or dst.suffix.lower() != ".wav":
+            raise ValueError("Select an existing input and a new WAV output")
+        args = ["--source", source, "--target", target, "--input", str(src), "--output", str(dst)]
+        command = [sys.executable, "-m", "voxbridge", "process"]
+        strict_action = "process"
+    elif action == "start":
+        if not LIVE_SUPPORTED or data.get("consent") is not True:
+            raise ValueError("Unsupported platform or capture permission missing")
+        out_mode, in_mode = data.get("outMode"), data.get("inMode")
+        Route(source, target, out_mode)
+        Route(target, source, in_mode)
+        raw = bool({"original", "captions"} & {out_mode, in_mode})
+        if raw and data.get("original") is not True:
+            raise ValueError("Explicit original-audio routing permission required")
+        keys = ["mic", "headphones"]
+        if sys.platform in ("win32", "darwin"):
+            keys += ["call-speaker", "send"]
+        args = []
+        for key in keys:
+            value = data.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value) > 1024 or any(ord(c) < 32 for c in value):
+                raise ValueError("Select all required audio endpoints")
+            args += ["--" + key, value]
+        if sys.platform == "win32":
+            command = [sys.executable, str(ROOT / "adapters/windows/bridge.py")]
+        elif sys.platform == "darwin":
+            command = [sys.executable, str(ROOT / "adapters/macos/bridge.py"), "start"]
+        else:
+            command = [sys.executable, str(ROOT / "adapters/linux/bridge.py"), "start"]
+        args += ["--my-language", source, "--their-language", target, "--out-mode", out_mode,
+                 "--in-mode", in_mode, "--confirm-processed-audio", "--json-events"]
+        if raw:
+            args += ["--confirm-original-audio"]
+        if data.get("captions") is True:
+            args += ["--show-captions"]
+        strict_action = "live"
+    else:
+        raise ValueError("Unknown operation")
+    if data.get("strict"):
+        from .offline import command as offline_command
+        return offline_command(path, strict_action, args)
+    return command + args + common
+
+
+def list_devices():
+    if not LIVE_SUPPORTED:
+        return {"sources": [], "sinks": []}
+    if sys.platform == "darwin":
+        result = subprocess.run([sys.executable, str(ROOT / "adapters/macos/bridge.py"), "devices"], capture_output=True, text=True, timeout=12)
+        if result.returncode:
+            raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
+        return json.loads(result.stdout)
+    cmd = ([sys.executable, "-m", "voxbridge.windows_devices"] if sys.platform == "win32"
+           else [sys.executable, str(ROOT / "adapters/linux/bridge.py"), "devices"])
+    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=12)
+    if result.returncode:
+        raise ValueError("Device discovery failed. Check native adapter, audio service and dependencies.")
+    devices = {"sources": [], "sinks": []}
+    group = None
+    label = ""
+    for line in result.stdout.splitlines():
+        if line.strip() in ("SOURCES", "CAPTURE"):
+            group = "sources"
+        elif line.strip() in ("SINKS", "RENDER"):
+            group = "sinks"
+        elif group and line.strip():
+            value = line.strip()
+            if sys.platform == "win32":
+                if line.startswith("    "):
+                    devices[group].append({"id": value, "name": label or value})
+                else:
+                    label = value
+            elif not value.startswith("voxbridge_") and not value.endswith(".monitor"):
+                devices[group].append({"id": value, "name": value})
+    return devices
+
+
+class Session:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.child = None
+        self.status = "idle"
+        self.operation = ""
+        self.started = None
+        self.events = deque(maxlen=500)
+        self.sequence = 0
+        self.last_contact = time.monotonic()
+
+    def append(self, kind, **fields):
+        self.sequence += 1
+        self.events.append({"id": self.sequence, "kind": kind, "time": datetime.now(timezone.utc).isoformat(), **fields})
+
+    def snapshot(self):
+        with self.lock:
+            return dict(status=self.status, operation=self.operation, events=list(self.events),
+                        elapsed=int(time.monotonic() - self.started) if self.started is not None else 0)
+
+    def start(self, action, data):
+        cmd = build_command(action, data)
+        with self.lock:
+            if self.child is not None:
+                raise ValueError("Stop the current operation first")
+            self.events.clear()
+            self.last_contact = time.monotonic()
+            self.child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                          text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                          start_new_session=sys.platform != "win32",
+                                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
+            self.status = "starting" if action == "start" else "working"
+            self.operation = action
+            self.started = time.monotonic()
+            threading.Thread(target=self.read, args=(self.child,), daemon=True).start()
+
+    def read(self, child):
+        try:
+            for line in child.stdout:
+                line = line.strip()[:16000]
+                with self.lock:
+                    if line.startswith("ACTIVE") and self.status == "starting":
+                        self.status = "active"
+                    if line.startswith("VB_EVENT "):
+                        try:
+                            event = json.loads(line[9:])
+                            if event.get("type") == "caption" and event.get("channel") in (0, 1):
+                                self.append("caption", channel=event["channel"], original=str(event["original"])[:4000],
+                                            translated=str(event["translated"])[:4000], latency=event.get("latency_ms"))
+                                continue
+                        except (ValueError, KeyError, TypeError):
+                            pass
+                    self.append("log", text=line)
+        finally:
+            child.stdout.close()
+            code = child.wait()
+            with self.lock:
+                self.child = None
+                self.started = None
+                self.status = "idle" if code == 0 else "error"
+                self.append("log", text=f"Operation finished (exit {code}). Audio capture off.")
+
+    def stop(self):
+        with self.lock:
+            child = self.child
+            if child is None or child.poll() is not None:
+                return
+            self.status = "stopping"
+            try:
+                child.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
+            except OSError:
+                pass
+            def fallback():
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.terminate()
+                    try:
+                        child.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+            threading.Thread(target=fallback, daemon=True).start()
+
+    def heartbeat(self):
+        with self.lock:
+            self.last_contact = time.monotonic()
+
+    def watchdog(self):
+        with self.lock:
+            if self.child and self.operation == "start" and self.status != "stopping" and time.monotonic() - self.last_contact > 30:
+                self.append("log", text="Studio disconnected for 30 seconds; stopping live audio.")
+                self.stop()
+
+    def clear(self):
+        with self.lock:
+            self.events.clear()
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.token = secrets.token_urlsafe(32)
+        self.origin = f"http://127.0.0.1:{self.server_port}"
+        self.session = Session()
+        self.speech_lock = threading.Lock()
+        self.closed_event = threading.Event()
+        def monitor():
+            while not self.closed_event.wait(1):
+                self.session.watchdog()
+        threading.Thread(target=monitor, daemon=True).start()
+
+    def server_close(self):
+        self.closed_event.set()
+        super().server_close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+    def reply(self, status, content, mime="application/json"):
+        if mime == "application/json":
+            content = json.dumps(content, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(content)
+    def host_ok(self):
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+    def authorized(self):
+        return self.host_ok() and hmac.compare_digest(self.headers.get("X-VoxBridge-Token", "").encode(), self.server.token.encode())
+    def do_GET(self):
+        if not self.host_ok():
+            return self.reply(403, {"error": "Forbidden"})
+        assets = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
+        if self.path in assets:
+            name, mime = assets[self.path]
+            return self.reply(200, (ASSETS / name).read_bytes(), mime)
+        if not self.authorized():
+            return self.reply(403, {"error": "Forbidden"})
+        try:
+            if self.path == "/api/status":
+                self.server.session.heartbeat()
+                return self.reply(200, self.server.session.snapshot())
+            if self.path == "/api/info":
+                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+            if self.path == "/api/devices":
+                return self.reply(200, list_devices())
+            self.reply(404, {"error": "Not found"})
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            self.reply(400, {"error": str(exc)})
+    def do_POST(self):
+        if not self.authorized() or self.headers.get("Origin") != self.server.origin or self.headers.get("Content-Type") != "application/json":
+            return self.reply(403, {"error": "Forbidden"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16384:
+                raise ValueError("Invalid request size")
+            data = json.loads(self.rfile.read(length))
+            action = self.path.removeprefix("/api/")
+            if action == "speak":
+                config = data.get("config")
+                if config not in CONFIGS or data.get("language") not in ("en", "es"):
+                    raise ValueError("Select a local voice profile and language")
+                cfg, _ = load_config(ROOT / CONFIGS[config])
+                if cfg.get("profile", "local") != "local":
+                    raise ValueError("Voice practice requires a local profile")
+                if data.get("strict"):
+                    raise ValueError("Voice practice in strict mode is not available in Studio; use the strict CLI")
+                text = text_limit(data.get("text"))
+                if not self.server.speech_lock.acquire(blocking=False):
+                    raise ValueError("Voice synthesis already running")
+                try:
+                    result = subprocess.run([sys.executable, "-m", "voxbridge.speech_preview",
+                                             str(ROOT / CONFIGS[config]), data["language"]],
+                                            input=text.encode("utf-8"), stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, cwd=ROOT, timeout=90)
+                    if result.returncode or not result.stdout.startswith(b"RIFF") or len(result.stdout) > 2_000_000:
+                        raise ValueError("Speech preview failed; check model paths and dependencies")
+                    return self.reply(200, result.stdout, "audio/wav")
+                finally:
+                    self.server.speech_lock.release()
+            if action in ("start", "file", "hex"):
+                self.server.session.start(action, data)
+            elif action == "stop":
+                self.server.session.stop()
+            elif action == "clear":
+                self.server.session.clear()
+            else:
+                return self.reply(404, {"error": "Not found"})
+            self.reply(200, self.server.session.snapshot())
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            self.reply(400, {"error": str(exc)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    server = Server()
+    url = f"{server.origin}/#{server.token}"
+    print(f"VoxBridge Studio: {url}", flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.session.stop()
+        with server.session.lock:
+            child = server.session.child
+        if child:
+            try: child.wait(timeout=15)
+            except subprocess.TimeoutExpired: child.kill()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

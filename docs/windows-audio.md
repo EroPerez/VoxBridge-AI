@@ -39,3 +39,11 @@ This environment has no MSVC or Windows SDK. The WASAPI translation unit is unco
 - https://learn.microsoft.com/en-us/windows/win32/coreaudio/audclnt-streamflags-xxx-constants
 - https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-initialize
 - https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdeviceenumerator-enumaudioendpoints
+
+## AI live interpretation through WASAPI DLL
+
+The PowerShell build also creates build/voxbridge-wasapi.dll. After installing local inference models per docs/user-guide.md, run from repository root:
+```powershell
+python adapters/windows/bridge.py --mic 'MIC_ENDPOINT_ID' --call-speaker 'VIRTUAL_RENDER_A_ID' --send 'VIRTUAL_RENDER_B_ID' --headphones 'HEADPHONE_ENDPOINT_ID' --config configs/installed.example.json --my-language es --their-language en --out-mode translate --in-mode captions --confirm-processed-audio --confirm-original-audio --show-captions
+```
+The shared Python worker uses separate native capture and playback queues. Raw outgoing audio is not forwarded in translate/normalize modes. The desktop control panel also exposes the four Windows endpoint fields. Windows build and physical audio are not verified locally: execute build.ps1 -Test and perform the hardware checklist before real calls. Virtual endpoint drivers and AEC remain prerequisites.

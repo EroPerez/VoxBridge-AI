@@ -1,0 +1,99 @@
+import json
+import shutil
+import subprocess
+import sys
+import wave
+import io
+import threading
+import unittest
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from unittest.mock import patch
+from voxbridge.studio import Server, build_command
+
+class StudioTest(unittest.TestCase):
+    def setUp(self):
+        self.server = Server()
+        self.worker = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.worker.start()
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.worker.join()
+    def request(self, path, body=None, token=True, origin=True):
+        headers = {}
+        if token:
+            headers["X-VoxBridge-Token"] = self.server.token
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            if origin:
+                headers["Origin"] = self.server.origin
+        request = Request(self.server.origin + path, headers=headers,
+                          data=None if body is None else json.dumps(body).encode())
+        return urlopen(request, timeout=4)
+    def test_assets_and_status(self):
+        with self.request("/", token=False) as response:
+            self.assertIn(b"VoxBridge", response.read())
+            self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        with self.request("/api/status") as response:
+            self.assertEqual(json.load(response)["status"], "idle")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+    def test_token_origin_and_host(self):
+        for path, body, token, origin in [("/api/status", None, False, True),
+                                          ("/api/clear", {}, False, True),
+                                          ("/api/clear", {}, True, False)]:
+            with self.assertRaises(HTTPError) as context:
+                self.request(path, body, token, origin)
+            self.assertEqual(context.exception.code, 403)
+        with self.assertRaises(HTTPError) as context:
+            urlopen(Request(self.server.origin + "/", headers={"Host": "example.com"}))
+        self.assertEqual(context.exception.code, 403)
+    def test_clear_and_capture_authorization(self):
+        with self.server.session.lock:
+            self.server.session.append("caption", channel=0, original="hello", translated="hola")
+        with self.request("/api/clear", {}) as response:
+            self.assertEqual(json.load(response)["events"], [])
+        with self.assertRaises(HTTPError) as context:
+            self.request("/api/start", {"config":"installed.example","mine":"es","theirs":"en"})
+        self.assertEqual(context.exception.code, 400)
+    def test_command_no_raw_audio_without_confirmation(self):
+        config = dict(config="installed.example", mine="es", theirs="en", consent=True,
+                      mic="mic", headphones="out", outMode="translate", inMode="captions",
+                      captions=True)
+        with patch("voxbridge.studio.LIVE_SUPPORTED", True), patch("voxbridge.studio.sys.platform", "linux"):
+            with self.assertRaisesRegex(ValueError, "original-audio"):
+                build_command("start", config)
+            config["original"] = True
+            cmd = build_command("start", config)
+            self.assertIn("--json-events", cmd)
+            self.assertIn("--confirm-original-audio", cmd)
+            config["inMode"] = "translate"
+            self.assertNotIn("--confirm-original-audio", build_command("start", config))
+    def test_voice_practice_rejects_cloud_and_strict(self):
+        for config, strict in [("cloud.example", False), ("flite-en", True)]:
+            with self.assertRaises(HTTPError) as context:
+                self.request("/api/speak", {"config":config, "language":"en", "text":"Hello", "strict":strict})
+            self.assertEqual(context.exception.code, 400)
+    def test_real_voice_practice(self):
+        if not sys.platform.startswith("linux") or not shutil.which("ffmpeg"):
+            self.skipTest("Flite requires Linux FFmpeg")
+        filters = subprocess.run(["ffmpeg","-filters"],capture_output=True,text=True).stdout
+        if "flite" not in filters:
+            self.skipTest("FFmpeg lacks Flite")
+        with self.request("/api/speak", {"config":"flite-en","language":"en","text":"I have no blockers today."}) as response:
+            self.assertEqual(response.headers.get_content_type(), "audio/wav")
+            with wave.open(io.BytesIO(response.read())) as wav:
+                self.assertEqual(wav.getframerate(),16000)
+                self.assertEqual(wav.getnchannels(),1)
+                self.assertGreater(wav.getnframes(),8000)
+    def test_cloud_requires_consent_and_strict_is_local(self):
+        config = dict(config="cloud.example", mine="es", theirs="en", consent=True,
+                      mic="mic", headphones="out", outMode="translate", inMode="translate")
+        with self.assertRaisesRegex(ValueError, "cloud permission"):
+            build_command("start", config)
+        config.update(cloud=True, strict=True)
+        with self.assertRaisesRegex(ValueError, "Strict isolation"):
+            build_command("start", config)
+
+if __name__ == "__main__":
+    unittest.main()

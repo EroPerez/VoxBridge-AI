@@ -10,12 +10,12 @@ void lifecycle() {
     assert(vb_create(0) == nullptr && vb_create(VB_MAX_QUEUE + 1) == nullptr);
     auto* e = vb_create(2); assert(e);
     auto p = signal(42); vb_frame f{};
-    assert(vb_capture(e, VB_MIC, p.data(), p.size()) == VB_STOPPED);
+    assert(vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size())) == VB_STOPPED);
     assert(vb_start(e) == VB_OK);
-    assert(vb_capture(e, VB_MIC, p.data(), p.size()) == VB_WRONG_MODE);
+    assert(vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size())) == VB_WRONG_MODE);
     assert(vb_set_mode(e, VB_MIC, VB_ORIGINAL) == VB_OK);
-    assert(vb_capture(e, VB_MIC, p.data(), p.size()-1) == VB_INVALID);
-    assert(vb_capture(e, VB_MIC, p.data(), p.size()) == VB_OK);
+    assert(vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size()-1)) == VB_INVALID);
+    assert(vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size())) == VB_OK);
     assert(vb_start(e) == VB_OK);
     assert(vb_render(e, VB_MIC, &f) == VB_OK); assert_signal(f, 42);
     assert(vb_stop(e) == VB_OK);
@@ -28,8 +28,8 @@ void isolation() {
     auto* e = vb_create(2); assert(e); vb_start(e);
     vb_set_mode(e, VB_MIC, VB_ORIGINAL); vb_set_mode(e, VB_REMOTE, VB_ORIGINAL);
     auto mic = signal(111), remote = signal(-222); vb_frame f{};
-    assert(vb_capture(e, VB_MIC, mic.data(), mic.size()) == VB_OK);
-    assert(vb_capture(e, VB_REMOTE, remote.data(), remote.size()) == VB_OK);
+    assert(vb_capture(e, VB_MIC, mic.data(), static_cast<uint32_t>(mic.size())) == VB_OK);
+    assert(vb_capture(e, VB_REMOTE, remote.data(), static_cast<uint32_t>(remote.size())) == VB_OK);
     assert(vb_render(e, VB_REMOTE, &f) == VB_OK); assert_signal(f, -222);
     assert(vb_render(e, VB_MIC, &f) == VB_OK); assert_signal(f, 111);
     assert(vb_take_input(e, VB_MIC, &f) == VB_OK); assert_signal(f, 111);
@@ -41,9 +41,9 @@ void processed_and_switch() {
     auto p=signal(42); vb_frame f{}, out{};
     vb_set_mode(e, VB_MIC, VB_PROCESSED);
     vb_set_mode(e, VB_REMOTE, VB_PROCESSED);
-    vb_capture(e, VB_REMOTE, p.data(), p.size());
+    vb_capture(e, VB_REMOTE, p.data(), static_cast<uint32_t>(p.size()));
     assert(vb_take_input(e, VB_REMOTE, &out) == VB_OK);
-    vb_capture(e, VB_MIC, p.data(), p.size());
+    vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size()));
     assert(vb_render(e, VB_MIC, &out) == VB_EMPTY); assert_signal(out, 0);
     assert(vb_take_input(e, VB_MIC, &f) == VB_OK);
     for(auto& v : f.pcm) v = 99;
@@ -51,10 +51,10 @@ void processed_and_switch() {
     assert(vb_submit_processed(e, VB_MIC, &f) == VB_OK);
     assert(vb_submit_processed(e, VB_MIC, &f) == VB_STALE);
     assert(vb_render(e, VB_MIC, &out) == VB_OK); assert_signal(out, 99);
-    vb_capture(e, VB_MIC, p.data(), p.size());
+    vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size()));
     assert(vb_take_input(e, VB_MIC, &f) == VB_OK);
     vb_set_mode(e, VB_MIC, VB_ORIGINAL);
-    vb_capture(e, VB_MIC, p.data(), p.size());
+    vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size()));
     vb_set_mode(e, VB_MIC, VB_PROCESSED);
     assert(vb_submit_processed(e, VB_MIC, &f) == VB_STALE);
     assert(vb_render(e, VB_MIC, &out) == VB_EMPTY); assert_signal(out, 0);
@@ -65,7 +65,7 @@ void backpressure() {
     vb_frame f{};
     for(int16_t i=1;i<=3;++i) {
         auto p=signal(i);
-        assert(vb_capture(e, VB_MIC, p.data(), p.size()) == (i==3 ? VB_DROPPED : VB_OK));
+        assert(vb_capture(e, VB_MIC, p.data(), static_cast<uint32_t>(p.size())) == (i==3 ? VB_DROPPED : VB_OK));
     }
     assert(vb_render(e, VB_MIC, &f)==VB_OK); assert_signal(f,2);
     assert(vb_render(e, VB_MIC, &f)==VB_OK); assert_signal(f,3);

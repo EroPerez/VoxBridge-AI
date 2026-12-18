@@ -1,0 +1,96 @@
+"""Bounded subprocess worker for live phrase interpretation."""
+import multiprocessing as mp
+import json
+import queue
+import time
+from .pipeline import Route,Segmenter,process
+from .providers import load_providers,ProviderError
+
+MAX_AGE=20
+MAX_QUEUE=4
+
+def worker(config,cloud,routes,requests,results):
+    try:
+        needs=set()
+        for r in routes:
+            if r.mode not in ("original","mute"):
+                needs.add("asr")
+                if r.source!=r.target:needs.add("translator")
+                if r.mode in ("translate","normalize"):needs.add("tts")
+        p=load_providers(config,cloud,needs)
+        results.put(("ready",),timeout=2)
+        while True:
+            job=requests.get()
+            if job is None:break
+            ch,created,pcm=job
+            if time.monotonic()-created>MAX_AGE:raise ProviderError("Speech backlog exceeded deadline")
+            original,translation,audio=process(p,pcm,routes[ch])
+            if time.monotonic()-created>MAX_AGE:raise ProviderError("Inference exceeded deadline")
+            results.put(("speech",ch,created,original,translation,audio),timeout=2)
+    except Exception as exc:
+        # Never put raw audio or provider exception text into diagnostics.
+        try:results.put(("error",type(exc).__name__),timeout=1)
+        except queue.Full:pass
+
+class LiveProcessor:
+    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False):
+        if len(routes)!=2:raise ValueError("Two routes required")
+        self.routes=routes
+        self.segmenters=[Segmenter(threshold),Segmenter(threshold)]
+        self.show_captions=show_captions
+        self.json_events=json_events
+        ctx=mp.get_context("spawn")
+        self.requests=ctx.Queue(MAX_QUEUE)
+        self.results=ctx.Queue(MAX_QUEUE)
+        self.process=ctx.Process(target=worker,args=(str(config),allow_cloud,routes,self.requests,self.results),daemon=True)
+        self.closed=False
+        self.process.start()
+        try:
+            deadline=time.monotonic()+120
+            while True:
+                try:msg=self.results.get(timeout=.25)
+                except queue.Empty:
+                    if not self.process.is_alive() or time.monotonic()>deadline:
+                        raise ProviderError("Inference worker did not initialize")
+                    continue
+                if msg[0]!="ready":raise ProviderError("Inference worker initialization failed; check model paths/dependencies")
+                break
+        except BaseException:
+            self.close()
+            raise
+    def accept(self,ch,frame):
+        route=self.routes[ch]
+        if route.mode not in ("mute","original"):
+            segment=self.segmenters[ch].feed(frame)
+            if segment:
+                try:self.requests.put_nowait((ch,time.monotonic(),segment))
+                except queue.Full:raise ProviderError("Speech queue full; session stopped") from None
+        # A processed route must NEVER emit the unmodified original.
+        return frame if route.mode in ("original","captions") else b""
+    def drain(self):
+        while True:
+            try:msg=self.results.get_nowait()
+            except queue.Empty:break
+            if msg[0]=="error":raise ProviderError("Inference worker failed; session stopped")
+            if msg[0]!="speech":raise ProviderError("Unexpected inference event")
+            _,ch,created,original,translation,audio=msg
+            if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
+            if original and self.show_captions:
+                # Strip terminal control characters from untrusted ASR and translation.
+                safe=lambda s:"".join(c for c in s if c.isprintable() or c==" ")
+                if self.json_events:
+                    print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe(original),"translated":safe(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
+                else:
+                    print(f"[{'YOU' if ch==0 else 'THEM'}] {safe(original)}",flush=True)
+                    if translation!=original:print(f"  → {safe(translation)}",flush=True)
+            if audio:yield ch,audio
+        if not self.process.is_alive():raise ProviderError("Inference worker exited")
+    def close(self):
+        if self.closed:return
+        self.closed=True
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join(3)
+            if self.process.is_alive():self.process.kill();self.process.join(3)
+        self.requests.cancel_join_thread();self.results.cancel_join_thread()
+        self.requests.close();self.results.close()

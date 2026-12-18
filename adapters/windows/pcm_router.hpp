@@ -53,6 +53,11 @@ public:
         if (count>n) std::fill(dest+n,dest+count,0);
         return n;
     }
+    std::size_t available(vb_channel ch) { return state(ch).size; }
+    std::size_t free_samples(vb_channel ch) {
+        const auto& s=state(ch);
+        return capacity-s.size-s.partial_size;
+    }
     void clear(vb_channel ch) {
         auto& s=state(ch);
         s=State{};

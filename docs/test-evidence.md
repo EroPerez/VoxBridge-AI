@@ -17,3 +17,13 @@
 - MSVC/Windows SDK unavailable in local environment; WASAPI source has not been compiled or run. Windows CI job added but not executed.
 - Hardware and driver tests remain pending.
 - Portable PCM router rebuilt and passed AddressSanitizer and UndefinedBehaviorSanitizer; leak checking disabled due to sandbox limitations. Core sanitizer regression also passed.
+
+## 0.2.0 functional CLI, Hex client, and Linux inference integration
+- Executed real FFmpeg/libflite synthesis of "I can prepare the pull request today." Result: 2.485 s mono signed PCM WAV, 16 kHz, verified using ffprobe.
+- 18 Python tests passed: 7 Linux adapter tests, 8 pipeline/privacy/synthesis tests, 3 Hex contract tests.
+- 4 core C++ groups and portable PCM router suite passed.
+- Hex protocol and inference orchestration tests use isolated test doubles; no actual Hex running, installed ASR/translation/Piper/XTTS weights, cloud API credentials or physical audio routes were available here. GUI display unavailable; source is syntax checked. No measured live latency.
+- Explicit model installer and genuine model smoke workflow added. Installer verification fails closed if the bundle is missing; model downloads and smoke execution remain pending.
+- Final local regression: 24 Python tests, 4 core C++ groups and portable PCM router suite passed. Strict namespace negative test confirmed no output when Bubblewrap cannot create the namespace. Manifest tests verify modified weights and traversal are rejected. These do not replace real audio/model/platform acceptance.
+
+- Windows live DLL integration and portable Python routing test added; total 25 Python tests passed. Windows SDK execution remains pending. Earlier GitHub Actions model and audio runs failed without step results; log fetch returned BlobNotFound, so failure cause is unverified.

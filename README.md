@@ -2,9 +2,9 @@
 
 Local-first bidirectional speech assistant for desktop and mobile, independently integrated with [Hex](https://github.com/anomalyco/hex).
 
-## Status: engineering bootstrap (0.1.2-alpha)
+## Status: functional CLI and Linux integration (0.2.0)
 
-The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. No cloud requests, recording, cloning, or inference are implemented in this milestone. Audio capture requires explicit activation, and the engine starts muted.
+The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. The CLI now supports real offline speech synthesis, configurable local ASR/translation/TTS, local Hex phrase transcription, explicit optional cloud inference and an authorized local XTTS adapter. Only built-in English synthesis and portable contracts have been executed here; install models and validate live audio on your machine. Audio capture requires explicit activation. See the [user guide](docs/user-guide.md).
 
 ### Build and test
 
@@ -32,3 +32,13 @@ This checks that the target is private and skips issues with matching stable IDs
 ### Ownership
 
 Private repository; project license not yet selected. External components retain their own licenses. No third-party model weights are bundled.
+
+### VoxBridge Studio
+
+Launch the local control interface with `python -m voxbridge.studio`.
+It connects to the actual live audio and model pipeline, with device discovery,
+route controls, bilingual captions, file processing, Hex, explicit local
+transcript export and local/optional hybrid settings. No web server is exposed
+outside the host. See [the user guide](docs/user-guide.md) and
+[macOS CoreAudio routing](docs/macos-audio.md) for requirements and validation
+limits.

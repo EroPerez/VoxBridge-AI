@@ -172,6 +172,57 @@ private:
     ComPtr<IAudioCaptureClient> capture_client_;
     ComPtr<IAudioRenderClient> render_client_;
 };
+// DLL session owns COM and all audio interfaces on the calling thread.
+class WindowsSession {
+public:
+    WindowsSession(const wchar_t* mic,const wchar_t* call,const wchar_t* send,const wchar_t* headphones) {
+        if(!mic || !call || !send || !headphones || !*mic || !*call || !*send || !*headphones)
+            throw std::invalid_argument("Explicit endpoint IDs required");
+        std::wstring a=call,b=send,c=headphones;
+        if(a==b || a==c || b==c)throw std::invalid_argument("Render endpoints must be distinct");
+        check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,
+                              IID_PPV_ARGS(enumerator_.GetAddressOf())),"MMDeviceEnumerator");
+        endpoints_={select(*enumerator_.Get(),mic,eCapture),select(*enumerator_.Get(),call,eRender),
+                    select(*enumerator_.Get(),send,eRender),select(*enumerator_.Get(),headphones,eRender)};
+        mic_=std::make_unique<AudioStream>(endpoints_[0],true,false);
+        remote_=std::make_unique<AudioStream>(endpoints_[1],true,true);
+        send_=std::make_unique<AudioStream>(endpoints_[2],false,false);
+        headphones_=std::make_unique<AudioStream>(endpoints_[3],false,false);
+        send_->start();headphones_->start();mic_->start();remote_->start();
+        last_mic_=last_remote_=last_check_=Clock::now();
+    }
+    void step() {
+        const auto now=Clock::now();
+        if(now-last_check_>=std::chrono::milliseconds(200)) {
+            for(const auto& endpoint:endpoints_)endpoint.ensure_active();
+            last_check_=now;
+        }
+        if(mic_->capture(capture_,VB_MIC))last_mic_=now;
+        else if(now-last_mic_>=std::chrono::milliseconds(160)){capture_.clear(VB_MIC);last_mic_=now;}
+        if(remote_->capture(capture_,VB_REMOTE))last_remote_=now;
+        else if(now-last_remote_>=std::chrono::milliseconds(160)){capture_.clear(VB_REMOTE);last_remote_=now;}
+        send_->render(playback_,VB_MIC);headphones_->render(playback_,VB_REMOTE);
+    }
+    bool take(vb_channel ch,std::int16_t* output) {
+        if(!output)throw std::invalid_argument("Null capture target");
+        if(capture_.available(ch)<VB_FRAME_SAMPLES)return false;
+        return capture_.pull(ch,output,VB_FRAME_SAMPLES)==VB_FRAME_SAMPLES;
+    }
+    bool submit(vb_channel ch,const std::int16_t* input) {
+        if(!input)throw std::invalid_argument("Null playback input");
+        if(playback_.free_samples(ch)<VB_FRAME_SAMPLES)return false;
+        playback_.ingest(ch,input,VB_FRAME_SAMPLES);
+        return true;
+    }
+    bool unhealthy=false;
+private:
+    ComApartment com_;
+    ComPtr<IMMDeviceEnumerator> enumerator_;
+    std::array<Endpoint,4> endpoints_{};
+    vox::PcmRouter capture_,playback_;
+    std::unique_ptr<AudioStream> mic_,remote_,send_,headphones_;
+    Clock::time_point last_mic_,last_remote_,last_check_;
+};
 void usage() {
     std::wcout<<L"voxbridge-wasapi devices\n"
               <<L"voxbridge-wasapi start --mic ID --call-speaker ID --send ID --headphones ID --confirm-original-audio\n";
@@ -219,6 +270,29 @@ void run(IMMDeviceEnumerator& enumerator,int argc,wchar_t** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     std::wcout<<L"Stopped. Restore original devices in the meeting app.\n";
+}
+}
+extern "C" {
+__declspec(dllexport) void* vb_windows_create(const wchar_t* mic,const wchar_t* call,
+    const wchar_t* send,const wchar_t* headphones) noexcept {
+    try{return new WindowsSession(mic,call,send,headphones);}
+    catch(...){return nullptr;}
+}
+__declspec(dllexport) void vb_windows_destroy(void* handle) noexcept {delete static_cast<WindowsSession*>(handle);}
+__declspec(dllexport) int vb_windows_step(void* handle) noexcept {
+    auto* s=static_cast<WindowsSession*>(handle);
+    if(!s || s->unhealthy)return -1;
+    try{s->step();return 0;}catch(...){s->unhealthy=true;return -1;}
+}
+__declspec(dllexport) int vb_windows_take(void* handle,int channel,std::int16_t* out) noexcept {
+    auto* s=static_cast<WindowsSession*>(handle);
+    if(!s || s->unhealthy || channel<0 || channel>1)return -1;
+    try{return s->take(static_cast<vb_channel>(channel),out)?1:0;}catch(...){s->unhealthy=true;return -1;}
+}
+__declspec(dllexport) int vb_windows_submit(void* handle,int channel,const std::int16_t* in) noexcept {
+    auto* s=static_cast<WindowsSession*>(handle);
+    if(!s || s->unhealthy || channel<0 || channel>1)return -1;
+    try{return s->submit(static_cast<vb_channel>(channel),in)?1:0;}catch(...){s->unhealthy=true;return -1;}
 }
 }
 int wmain(int argc,wchar_t** argv) {
