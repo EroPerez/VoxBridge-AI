@@ -77,6 +77,24 @@ weights or its separate runtime. Cloud is opt-in (--cloud / -Cloud).
 For a build without downloads use --no-dependencies / -NoDependencies
 without any optional flags.
 
+## Model installation returns HTTP 404
+
+The old OPUS English/Spanish archives dated 2020-08-18 were removed upstream.
+Update to a version with the pinned 2021-02-19 model archives and rerun your
+platform installer with the same options. For Linux, for example:
+
+```sh
+git pull --ff-only
+bash scripts/install-linux.sh --models
+```
+
+Add the same optional flags you used previously. There is no need to remove
+a compatible virtual environment or install system packages again. The model
+installer checks archive SHA-256 before conversion, uses the Hugging Face cache
+for recognition and voice files, and publishes the model directory only after
+a successful integrity check. An incomplete first installation can be retried.
+A previously installed model directory is never overwritten.
+
 A successful native import check is not a full end-to-end model test.
 Platform builds, physical audio routing, signed installers and complete model
 inference remain distinct release acceptance gates.
