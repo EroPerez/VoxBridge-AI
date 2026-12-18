@@ -20,14 +20,18 @@ function value(id){return $(id).value;}
 function settings(){return {config:value("config"),mine:value("mine"),theirs:value("theirs"),cloud:$("cloud").checked,strict:$("strict").checked};}
 function confirmCloud(data){return !info?.cloud_configs.includes(data.config) || (data.cloud && confirm("¿Autorizas el procesamiento de voz o texto en el servicio externo configurado?"));}
 async function act(action, data={}){try{showError("");render(await api(action,data));if(["start","file","hex"].includes(action))document.querySelector(".diagnostics").open=true;}catch(e){showError(e.message);}}
+function rawRoute(){return ["original","captions"].some(mode=>[value("outMode"),value("inMode")].includes(mode));}
+function routeConsent(){ $("route-consent").hidden=!rawRoute()||$("original").checked; }
+$("outMode").onchange=$("inMode").onchange=$("original").onchange=routeConsent;
 function routeOptions(){
  const same=value("mine")===value("theirs");
  for(const id of ["outMode","inMode"]){const select=$(id);for(const option of select.options){option.disabled=(same&&option.value==="translate")||(!same&&option.value==="normalize");}if(select.selectedOptions[0].disabled)select.value=same?"normalize":"translate";}
+ routeConsent();
 }
 $("mine").onchange=$("theirs").onchange=routeOptions;
 $("swap").onclick=()=>{const mine=value("mine");$("mine").value=value("theirs");$("theirs").value=mine;routeOptions();};
 $("refresh").onclick=async()=>{try{showError("");const devices=await api("devices");for(const group of ["sources","sinks"]){$(group).replaceChildren(...devices[group].map(d=>{const option=document.createElement("option");option.value=d.id;option.label=d.name;return option;}));}if(!$("mic").value&&devices.sources.length===1)$("mic").value=devices.sources[0].id;if(!$("headphones").value&&devices.sinks.length===1)$("headphones").value=devices.sinks[0].id;}catch(e){showError(e.message);}};
-$("start").onclick=()=>{const data={...settings(),mic:value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(!confirmCloud(data))return;if(!confirm("¿Autorizas capturar los dispositivos seleccionados y has informado a los demás participantes del procesamiento de voz?"))return;data.consent=true;act("start",data);};
+$("start").onclick=()=>{const data={...settings(),mic:value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if(!data.mic.trim()||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!confirmCloud(data))return;if(!confirm("¿Autorizas capturar los dispositivos seleccionados y has informado a los demás participantes del procesamiento de voz?"))return;data.consent=true;act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
 $("file-run").onclick=()=>{const data={...settings(),input:value("file-input"),output:value("file-output")};if(confirmCloud(data))act("file",data);};
 $("hex-run").onclick=()=>act("hex",{input:value("hex-input"),strict:$("strict").checked});
@@ -63,11 +67,19 @@ function render(state){
  const busy=["starting","active","working","stopping"].includes(state.status);
  for(const id of ["start","file-run","hex-run","refresh","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","config","cloud","strict"])$(id).disabled=busy||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
- const fingerprint=state.events.map(e=>e.id).join(",");
+ const active=state.status==="active";
+ $("call-routes").hidden=!active||!state.call_routes;
+ $("call-route-mic").textContent=state.call_routes?.microphone||"";
+ $("call-route-speaker").textContent=state.call_routes?.speaker||"";
+ $("live-levels").hidden=!active;
+ for(const [index,id] of ["mic-level","remote-level"].entries()){
+  const peak=state.levels?.[index]??0;$(id).value=peak;$(id+"-text").textContent=peak>0?"Señal · "+Math.round(100*peak/32768)+" %":"Sin señal";
+ }
+ const fingerprint=state.status+":"+state.events.map(e=>e.id).join(",");
  if(lastState===fingerprint)return;lastState=fingerprint;lastEvents=state.events;
  const captions=state.events.filter(e=>e.kind==="caption");$("export").disabled=!captions.length;
  if(captions.length){$("transcript").replaceChildren(...captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;}));$("transcript").scrollTop=$("transcript").scrollHeight;}
- else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent="La conversación aparecerá aquí";const p=document.createElement("p");p.textContent="Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
+ else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent=state.status==="starting"?"Cargando modelos locales…":active?"Esperando voz":state.status==="error"?"No se pudo mantener la sesión":"La conversación aparecerá aquí";const p=document.createElement("p");p.textContent=state.status==="starting"?"El primer inicio puede tardar unos segundos.":active?($("captions").checked?"Habla y haz una pausa breve. Para oír la traducción en la llamada, conecta los dispositivos virtuales.":"Los subtítulos están desactivados en esta sesión."):state.status==="error"?"Consulta Actividad y diagnóstico para corregir el problema.":"Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
  const metrics=state.events.filter(e=>e.kind==="metrics");
  const latest=metrics.at(-1);$("metric-summary").textContent=latest?("Última frase · "+(latest.latency_ms??0)+" ms desde fin de segmento · ASR "+(latest.asr_ms??0)+" ms · Traducción "+(latest.translation_ms??0)+" ms · TTS "+(latest.tts_ms??0)+" ms"):"Sin mediciones de inferencia.";
  $("logs").textContent=state.events.filter(e=>e.kind==="log").map(e=>e.text).join("\n")||"Sin actividad.";

@@ -2,6 +2,7 @@
 import multiprocessing as mp
 import json
 import queue
+import struct
 import time
 from .pipeline import Route,Segmenter,process
 from .providers import load_providers,ProviderError
@@ -41,6 +42,8 @@ class LiveProcessor:
         self.segmenters=[Segmenter(threshold),Segmenter(threshold)]
         self.show_captions=show_captions
         self.json_events=json_events
+        self.levels=[0,0]
+        self.last_levels=time.monotonic()
         ctx=mp.get_context("spawn")
         self.requests=ctx.Queue(MAX_QUEUE)
         self.results=ctx.Queue(MAX_QUEUE)
@@ -62,6 +65,8 @@ class LiveProcessor:
             raise
     def accept(self,ch,frame):
         route=self.routes[ch]
+        if self.json_events:
+            self.levels[ch]=max(self.levels[ch],max(abs(s) for s in struct.unpack("<320h",frame)))
         if route.mode not in ("mute","original"):
             segment=self.segmenters[ch].feed(frame)
             if segment:
@@ -70,6 +75,11 @@ class LiveProcessor:
         # A processed route must NEVER emit the unmodified original.
         return frame if route.mode in ("original","captions") else b""
     def drain(self):
+        now=time.monotonic()
+        if self.json_events and now-self.last_levels>=0.5:
+            print("VB_EVENT "+json.dumps({"type":"levels","peaks":self.levels}),flush=True)
+            self.levels=[0,0]
+            self.last_levels=now
         while True:
             try:msg=self.results.get_nowait()
             except queue.Empty:break

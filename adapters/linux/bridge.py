@@ -20,6 +20,8 @@ SAMPLES = 320
 FRAME_BYTES = 640
 MAX_PENDING = FRAME_BYTES * 8
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
+# PipeWire also exposes BlueZ hardware names with colon-separated addresses.
+DEVICE_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 
@@ -123,7 +125,7 @@ class Pulse:
         return data
 
     def device(self, kind, name):
-        if not NAME.fullmatch(name) or name.startswith("voxbridge_"):
+        if not DEVICE_NAME.fullmatch(name) or name.startswith(("-", "voxbridge_")):
             raise BridgeError("Select an explicit non-VoxBridge device name")
         found = [x for x in self.listing(kind) if x.get("name") == name]
         if len(found) != 1:
@@ -319,6 +321,9 @@ def run(args):
             time.sleep(.05)
         if stop:return
         print("ACTIVE — "+("phrase interpretation" if processor else "original audio")+", no app recording. Ctrl+C to stop.",flush=True)
+        if args.json_events:
+            print("VB_EVENT "+json.dumps({"type":"call_routes","microphone":outgoing+".monitor",
+                                         "speaker":incoming}),flush=True)
         print(f"Call microphone: {outgoing}.monitor\nCall speaker: {incoming}",flush=True)
         pump(pulse,core,[a,b],[c,d],expected,lambda:stop,processor,echo)
     finally:

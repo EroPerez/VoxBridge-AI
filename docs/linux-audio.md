@@ -16,6 +16,16 @@ python3 adapters/linux/bridge.py start --mic YOUR_MIC_SOURCE --headphones YOUR_H
 
 The start flag explicitly authorizes forwarding your original microphone signal, without translation or recording. Inform the other participants before using the bridge. Do not use this prototype for sensitive calls.
 
+In Studio, select both physical endpoints, choose **Translate and synthesize**
+in both directions, and start a session. The signal meters show input peaks
+(not successful transcription). Speak, pause briefly, and look for the
+original and translated sentence in the transcription panel. If the remote
+meter stays silent, check the call application's audio routing. The session
+panel displays the exact virtual endpoint names, including the microphone
+monitor. Bluetooth sources with colon-separated addresses are supported.
+If you choose original audio or captions, explicitly enable original-audio
+routing permission; it is not granted automatically.
+
 The program creates two session-specific null sinks. In the meeting application, manually select:
 - Microphone: the printed microphone monitor source.
 - Speaker: the printed call_audio sink.
