@@ -233,6 +233,6 @@
       "test egress, latency, accessibility and privacy",
       "document compatibility and known limitations"
     ],
-    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. Platform signing, mobile and hardware acceptance remain open."
+    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. In-process egress contract tests (local processing makes no external connections; cloud rejected before any connection) and static Studio accessibility contracts (named controls/buttons, valid label references, live regions) added. Platform signing, runtime accessibility in browser, mobile and hardware acceptance remain open."
   }
 ]
