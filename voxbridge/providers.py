@@ -54,8 +54,11 @@ def resample(raw,rate):
 def limit_audio(raw,rate):
     return not isinstance(rate,int) or rate<8000 or rate>192000 or len(raw)>rate*2*60
 
+from .python_compat import require_model_python
+
 class Whisper:
     def __init__(self,cfg,base):
+        require_model_python()
         from faster_whisper import WhisperModel
         model=local_path(cfg["model"],base,"dir")
         for f in ("model.bin","config.json","tokenizer.json"):
@@ -71,6 +74,7 @@ class Whisper:
 
 class Marian:
     def __init__(self,cfg,base):
+        require_model_python()
         import ctranslate2
         import sentencepiece as spm
         self.models={}
@@ -101,6 +105,7 @@ class Marian:
 
 class Piper:
     def __init__(self,cfg,base):
+        require_model_python()
         # The upstream package changed its import path; support both documented names.
         try:
             from piper_tts import PiperVoice

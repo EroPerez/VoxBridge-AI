@@ -9,13 +9,36 @@ from pathlib import Path
 import secrets
 import ssl
 import stat
+import re
 import time
 from aiohttp import web,WSMsgType
+from .mobile_inference import MobileInference, parse_phrase, MAX_REQUEST
 
 MAX_ROOMS=100
 ROOM_TTL=20*60
 MAX_MESSAGE=65536
 MAX_MESSAGES=300
+
+def validate_ice_servers(values):
+    if not isinstance(values,list) or len(values)>4:
+        raise ValueError("Invalid ICE server list")
+    result=[]
+    for item in values:
+        if not isinstance(item,dict) or not set(item)<= {"urls","username","credential"}:
+            raise ValueError("Invalid ICE server")
+        urls=item.get("urls")
+        if isinstance(urls,str):urls=[urls]
+        if not isinstance(urls,list) or not 1<=len(urls)<=4 or any(not isinstance(url,str) or len(url)>512 or not re.fullmatch(r"(?:stun|stuns|turn|turns):[^\s]+",url) for url in urls):
+            raise ValueError("Invalid ICE URLs")
+        row={"urls":urls}
+        for key in ("username","credential"):
+            if key in item:
+                if not isinstance(item[key],str) or not 1<=len(item[key])<=512:raise ValueError("Invalid ICE credential")
+                row[key]=item[key]
+        if any(url.startswith(("turn:","turns:")) for url in urls) and not all(k in row for k in ("username","credential")):
+            raise ValueError("TURN credentials required")
+        result.append(row)
+    return result
 
 @dataclass
 class Room:
@@ -23,20 +46,33 @@ class Room:
     expires:float
     sockets:dict=field(default_factory=dict)
     state:str="waiting"
+    consents:dict=field(default_factory=dict)
+    infer_busy:set=field(default_factory=set)
     counts:dict=field(default_factory=lambda:{"caller":0,"callee":0})
 
 class Signaling:
-    def __init__(self,admin,clock=time.monotonic):
+    def __init__(self,admin,clock=time.monotonic,inference=None,ice_servers=None):
         if not isinstance(admin,str) or len(admin)<32:raise ValueError("Admin token must have 32+ characters")
         self.admin=admin
         self.clock=clock
         self.rooms={}
         self.lock=asyncio.Lock()
+        self.inference=inference
+        self.ice_servers=validate_ice_servers(ice_servers or [])
 
     @staticmethod
     def authorized(request,secret):
         actual=request.headers.get("Authorization","").encode()
         return hmac.compare_digest(actual,("Bearer "+secret).encode())
+
+    @staticmethod
+    def peer_authorized(request,secret):
+        if Signaling.authorized(request,secret):
+            return True
+        # Browser WebSocket API cannot set Authorization. The peer token is
+        # carried in a subprotocol, never in the request URL or selected response protocol.
+        protocols=[v.strip() for v in request.headers.get("Sec-WebSocket-Protocol","").split(",")]
+        return "voxbridge.v1" in protocols and any(hmac.compare_digest(v.encode(),("vb."+secret).encode()) for v in protocols)
 
     @staticmethod
     def reply(data,status=200):
@@ -68,19 +104,24 @@ class Signaling:
         role=request.match_info["role"]
         room_id=request.match_info["room"]
         if role not in ("caller","callee"):return self.reply({"error":"Forbidden"},403)
-        socket=web.WebSocketResponse(max_msg_size=MAX_MESSAGE,heartbeat=20,autoping=True,compress=False)
+        socket=web.WebSocketResponse(max_msg_size=MAX_MESSAGE,heartbeat=20,autoping=True,compress=False,protocols=("voxbridge.v1",))
         async with self.lock:
             room=self.rooms.get(room_id)
-            if not room or room.expires<=self.clock() or not self.authorized(request,room.tokens[role]) or role in room.sockets:
+            if not room or room.expires<=self.clock() or not self.peer_authorized(request,room.tokens[role]) or role in room.sockets:
                 return self.reply({"error":"Forbidden"},403)
             await asyncio.wait_for(socket.prepare(request),timeout=5)
             room.sockets[role]=socket
+            room.consents[role]=request.query.get("processing")=="1"
             notify=len(room.sockets)==2
             if notify:room.state="ready"
         try:
             if notify:
                 for peer in ("callee","caller"):
-                    await asyncio.wait_for(room.sockets[peer].send_json({"type":"ready"}),timeout=5)
+                    ready={"type":"ready"}
+                    if self.inference is not None:
+                        ready["processing"]=all(room.consents.get(r) for r in ("caller","callee"))
+                    if self.ice_servers:ready["iceServers"]=self.ice_servers
+                    await asyncio.wait_for(room.sockets[peer].send_json(ready),timeout=5)
             async for msg in socket:
                 if msg.type!=WSMsgType.TEXT:break
                 try:data=json.loads(msg.data)
@@ -118,6 +159,41 @@ class Signaling:
                 await other.close(code=1000,message=b"Peer disconnected")
         return socket
 
+    async def infer(self,request):
+        role=request.match_info["role"]
+        room_id=request.match_info["room"]
+        if self.inference is None:return self.reply({"error":"Private inference not enabled"},503)
+        async with self.lock:
+            room=self.rooms.get(room_id)
+            if not room or role not in room.tokens or not self.authorized(request,room.tokens[role]) or room.expires<=self.clock() or len(room.sockets)!=2 or not all(room.consents.get(r) for r in ("caller","callee")):
+                return self.reply({"error":"Both participants must authorize private inference"},403)
+            if role in room.infer_busy:return self.reply({"error":"One phrase per peer at a time"},429)
+            room.infer_busy.add(role)
+        try:
+            try:route,pcm=parse_phrase(await request.json())
+            except (ValueError,TypeError,KeyError):return self.reply({"error":"Invalid phrase"},400)
+            try:result=await self.inference.run(route,pcm)
+            except Exception:return self.reply({"error":"Private inference failed or exceeded its deadline"},503)
+            async with self.lock:
+                if self.rooms.get(room_id) is not room or room.expires<=self.clock():
+                    return self.reply({"error":"Room ended"},410)
+            return self.reply(result)
+        finally:
+            async with self.lock:room.infer_busy.discard(role)
+
+    async def mobile_asset(self,request):
+        name=request.match_info.get("asset","index.html") or "index.html"
+        assets={"index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
+        if name not in assets:return self.reply({"error":"Not found"},404)
+        path=Path(__file__).parent/"mobile"/name
+        authority=request.host
+        if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,255}",authority):return self.reply({"error":"Invalid host"},400)
+        return web.Response(body=path.read_bytes(),content_type=assets[name],headers={
+            "Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+            "Content-Security-Policy":f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://{authority} ws://{authority}; media-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "Permissions-Policy":"microphone=(self), camera=()"
+        })
+
     async def cleanup(self,app):
         async def sweep():
             while True:
@@ -130,12 +206,14 @@ class Signaling:
         try:await task
         except asyncio.CancelledError:pass
         for room_id in list(self.rooms):await self.remove(room_id)
+        if self.inference is not None:self.inference.close()
 
     def app(self):
-        app=web.Application(client_max_size=MAX_MESSAGE)
+        app=web.Application(client_max_size=MAX_REQUEST)
         app.cleanup_ctx.append(self.cleanup)
         app.add_routes([web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
-                        web.get("/rooms/{room}/{role}",self.connect)])
+                        web.get("/rooms/{room}/{role}",self.connect),web.post("/rooms/{room}/{role}/infer",self.infer),
+                        web.get("/mobile/",self.mobile_asset),web.get("/mobile/{asset}",self.mobile_asset)])
         return app
 
 def main():
@@ -145,6 +223,8 @@ def main():
     parser.add_argument("--admin-token-file",required=True)
     parser.add_argument("--tls-cert")
     parser.add_argument("--tls-key")
+    parser.add_argument("--ice-config",help="Optional trusted STUN/TURN JSON file; no external discovery by default")
+    parser.add_argument("--inference-config",help="Explicit local-only model profile for private mobile processing")
     args=parser.parse_args()
     address=ipaddress.ip_address(args.bind)
     if not 1<=args.port<=65535:parser.error("Invalid port")
@@ -162,5 +242,11 @@ def main():
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version=ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.tls_cert,args.tls_key)
-    web.run_app(Signaling(token).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
+    inference=MobileInference(args.inference_config) if args.inference_config else None
+    ice_servers=[]
+    if args.ice_config:
+        ice_path=Path(args.ice_config)
+        if ice_path.stat().st_size>16384:parser.error("ICE configuration too large")
+        ice_servers=validate_ice_servers(json.loads(ice_path.read_text(encoding="utf-8")))
+    web.run_app(Signaling(token,inference=inference,ice_servers=ice_servers).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
 if __name__=="__main__":main()

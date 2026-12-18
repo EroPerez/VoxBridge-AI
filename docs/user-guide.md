@@ -16,11 +16,12 @@ The WAV output must not already exist. Text passed as command arguments may be v
 
 ## Local AI installation
 
-Set up a Python virtual environment (Python 3.11 or 3.12 recommended) and install:
+Use the [platform installation scripts](install-desktop.md). For manual setup, CPython 3.12 or 3.11 is required (3.13+ unsupported):
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 . .venv/bin/activate
-pip install -r requirements-local.txt
+python -m pip install -r requirements-local.txt
+python scripts/check_model_stack.py
 ```
 Install FFmpeg on PATH. Obtain and verify trusted model weights separately (no automatic download in runtime):
 - Whisper CTranslate2 multilingual model such as Systran/faster-whisper-base; directory contains model.bin, config.json, tokenizer.json.

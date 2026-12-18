@@ -1,0 +1,56 @@
+name: Mobile WebRTC and app shells
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'voxbridge/mobile/**'
+      - 'voxbridge/mobile_inference.py'
+      - 'voxbridge/signaling.py'
+      - 'tests/test_mobile_inference.py'
+      - 'tests/mobile_audio.test.mjs'
+      - 'scripts/mobile_browser_smoke.py'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-media:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libspeexdsp1
+      - run: python -m pip install aiohttp playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: node tests/mobile_audio.test.mjs
+      - run: python -m unittest discover -s tests -p test_mobile_inference.py -v
+      - run: python scripts/mobile_browser_smoke.py
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: gradle -p mobile/android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxbridge-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/*.apk
+  ios-simulator-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd mobile/ios && xcodegen generate
+      - run: xcodebuild -project mobile/ios/VoxBridge.xcodeproj -scheme VoxBridge -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath mobile/ios/build CODE_SIGNING_ALLOWED=NO build

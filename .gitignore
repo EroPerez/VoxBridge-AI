@@ -18,3 +18,11 @@ VoxBridge.cmd
 dist/
 
 signaling-admin.token
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/build/
+mobile/ios/VoxBridge.xcodeproj/
+mobile/ios/build/
+
+mobile-invitations/
+ice-private.json

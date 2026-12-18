@@ -1,0 +1,133 @@
+# VoxBridge Mobile — first end-to-end implementation candidate
+
+The mobile client implements its own two-party WebRTC audio calls with a
+responsive Spanish interface and Android/iOS application hosts using their
+platform WebViews. It is not a third-party call interceptor. The hosts use
+WebRTC/Web Audio provided by the system WebView, not a direct native WebRTC
+SDK. Browser/media and native device acceptance are still required.
+
+## Privacy and processing modes
+
+Raw WebRTC audio is sent peer-to-peer, with no central media relay. By
+default there is no external STUN/TURN server, so direct connection is
+normally tested on the same local network. For other networks the host
+administrator can explicitly configure trusted STUN/TURN services, which
+may expose networking metadata or relay encrypted media.
+
+The optional private inference mode processes speech on **your personal
+VoxBridge desktop/server**, not on the mobile handset. It never uses a hybrid
+cloud profile and does not persist requests or audio. Both peers must
+affirmatively authorize sending phrases of their call to this host, over
+HTTPS; the host administrator must be trusted. This is not a claim of
+end-to-end privacy against the inference host. On-device mobile models
+remain open; without the host the app supports original audio and mute only.
+
+Each peer can independently select outgoing and incoming original,
+captions, translation, normalization, or mute. For outgoing
+translate/normalize/mute, only a Web Audio MediaStreamDestination track is
+attached to the peer connection, never the original microphone track.
+Incoming translate/normalize plays synthesized PCM only; original/captions
+are explicitly selected alternatives. The worklet compacts 16 kHz PCM and
+detects bounded phrases, the local host runs the existing ASR/translation/TTS
+chain in an isolated inference process, and results are returned in memory.
+No raw fallback on overload or inference error; the client closes the call.
+This is consecutive phrase interpretation, not word-by-word simultaneous
+translation. Use headphones and choose the language actually heard from
+the other peer (if their output is already translated, select that language).
+
+## Run on your own desktop
+
+Install the model bundle according to the desktop user guide and the
+optional signaling package:
+
+```sh
+pip install -r requirements-signaling.txt
+umask 077
+python -c 'import secrets; print(secrets.token_urlsafe(48))' > signaling-admin.token
+python -m voxbridge.signaling --bind 0.0.0.0 --port 9443 \
+    --admin-token-file signaling-admin.token \
+    --tls-cert /path/to/trusted-certificate.pem --tls-key /path/to/private-key.pem \
+    --inference-config configs/installed.example.json
+```
+
+Omit --inference-config for original-only peer calls. Use a valid TLS
+certificate for the selected hostname, trusted by both devices; never
+disable certificate verification. Keep the host on a private network
+unless you have reviewed its network exposure. The server requires TLS
+when bound to non-loopback interfaces. Use the same HTTPS origin on both
+phones. Generate one room and two private invitation files:
+
+```sh
+python scripts/create_mobile_room.py --server https://your-host:9443 \
+    --admin-token-file signaling-admin.token --output-dir mobile-invitations
+```
+
+Share caller.json with the caller and callee.json with the callee by a
+trusted channel. Do not share the admin token. Open
+https://your-host:9443/mobile/ on each phone or use an app host. Enter the
+room ID, role and corresponding token, choose audio modes, grant the
+microphone and (if needed) both enable the private-processing consent.
+Room lifetime is 20 minutes including setup; no reconnect and no hidden
+recording. Leaving the room invalidates both credentials.
+
+## Optional ICE configuration
+
+Supply --ice-config /path/to/ice-private.json to use explicit ICE servers
+(the same configuration is sent only to authenticated room participants).
+For example, use the JSON array of RTCIceServer objects containing
+`urls` and, for TURN, `username` and `credential`. Prefer short-lived
+TURN credentials and never commit the file. Default: empty array, no
+third-party ICE discovery.
+
+## Native app hosts — build instructions
+
+### Android (API 26+, compile SDK 35)
+
+Install Java 17, Android SDK platform 35, build tools and Gradle 8.9.
+From the repository root:
+
+```sh
+gradle -p mobile/android assembleDebug
+```
+
+The debug APK is written under mobile/android/app/build/outputs/apk/debug/.
+Install using adb on a trusted device. The host allows HTTPS only, denies
+camera permissions and cross-origin navigation, requests the microphone
+only for the chosen server, and closes the WebView on background/exit.
+Android debug builds are not release-signed.
+
+### iOS (iOS 16+)
+
+On macOS, install Xcode and XcodeGen, then:
+
+```sh
+cd mobile/ios
+xcodegen generate
+open VoxBridge.xcodeproj
+```
+
+Select your development team and device in Xcode. The WKWebView keeps
+website data nonpersistent, prompts only for the chosen HTTPS origin's
+microphone, rejects other origins, stops on background and audio-session
+interruption. No private APIs, CallKit interception, signing identity or
+App Store submission is included.
+
+## Validation
+
+- Local Python tests: real HTTP/WebSocket auth, bilateral consent, request
+  limits, local pipeline contract, no arbitrary signaling relay, real Flite
+  PCM returned over the authenticated endpoint with synthetic ASR/translation.
+- Node tests: actual resampling, PCM framing, segmentation, encode/decode
+  and route isolation decisions.
+- CI: two Chromium peers with synthetic microphones and actual Flite TTS;
+  Android Gradle debug build and unsigned iOS Simulator build. These builds
+  and media tests require platform tooling unavailable in the current
+  execution environment; actual device acceptance remains open.
+- Real ASR/translation/voice clone weights, real microphone permissions,
+  audio interruption and route switching, hardware latency, NAT/TURN,
+  handset-local inference, store signing and accessibility acceptance remain
+  required before production deployment.
+
+Reference API documentation:
+https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection
+https://developer.apple.com/documentation/webkit/wkuidelegate

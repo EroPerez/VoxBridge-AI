@@ -7,6 +7,25 @@ import sys
 import venv
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from voxbridge.python_compat import MESSAGE, supported
+
+def prepare_environment(environment, with_pip):
+    """Never reuse an incompatible venv or silently overwrite its packages."""
+    interpreter=environment/("Scripts/python.exe" if sys.platform=="win32" else "bin/python")
+    if environment.is_symlink():
+        raise RuntimeError("Refusing a symlinked .venv")
+    if environment.exists():
+        try:
+            actual=subprocess.check_output([str(interpreter),"-c",
+                "import sys; print(sys.implementation.name, *sys.version_info[:2])"],text=True,stderr=subprocess.DEVNULL).strip()
+        except (OSError,RuntimeError,subprocess.CalledProcessError):
+            actual="broken"
+        expected=f"cpython {sys.version_info.major} {sys.version_info.minor}"
+        if actual!=expected:
+            raise RuntimeError(f"Existing .venv is {actual}; expected {expected}. Close VoxBridge, rename .venv (e.g. .venv-old), and rerun. Models and configs are not stored in .venv.")
+    venv.EnvBuilder(with_pip=with_pip).create(environment)
+    return interpreter
 
 def run(*cmd):
     print("+",*map(str,cmd),flush=True)
@@ -17,13 +36,14 @@ def main():
     parser.add_argument("--models",action="store_true",help="Explicitly download the local model bundle")
     parser.add_argument("--pronunciation",action="store_true",help="Install optional phoneme ONNX runtime")
     parser.add_argument("--voice-vault",action="store_true",help="Install optional encryption and native keyring")
+    parser.add_argument("--signaling",action="store_true",help="Install optional mobile WebRTC signaling dependency")
     parser.add_argument("--cloud",action="store_true",help="Install optional cloud provider dependency")
     parser.add_argument("--no-dependencies",action="store_true",help="Only build native adapter and create launcher; no pip downloads")
     args=parser.parse_args()
     if not (sys.platform.startswith("linux") or sys.platform in ("win32","darwin")):
         parser.error("Supported desktop systems: Linux, Windows, macOS")
-    if not (3,11)<=sys.version_info[:2]<=(3,12):
-        parser.error("Use Python 3.11 or 3.12 for the model stack")
+    if not supported():
+        parser.error(MESSAGE)
     if not shutil.which("ffmpeg"):
         parser.error("Install FFmpeg first and ensure it is on PATH")
     linux=sys.platform.startswith("linux")
@@ -33,11 +53,10 @@ def main():
             if not shutil.which(tool):parser.error("Install required tool: "+tool)
     if windows and not shutil.which("cl.exe"):
         parser.error("Run from Visual Studio Developer PowerShell (C++ workload/SDK)")
-    if args.no_dependencies and (args.models or args.pronunciation or args.voice_vault or args.cloud):
+    if args.no_dependencies and (args.models or args.pronunciation or args.voice_vault or args.cloud or args.signaling):
         parser.error("Optional installation requires dependencies")
     environment=ROOT/".venv"
-    venv.EnvBuilder(with_pip=not args.no_dependencies).create(environment)
-    interpreter=environment/("Scripts/python.exe" if windows else "bin/python")
+    interpreter=prepare_environment(environment,not args.no_dependencies)
     if not args.no_dependencies:
         req=["requirements-local.txt"]
         if sys.platform=="darwin":req.append("requirements-macos.txt")
@@ -45,9 +64,12 @@ def main():
         if args.pronunciation:req.append("requirements-pronunciation.txt")
         if args.voice_vault:req.append("requirements-voice-vault.txt")
         if args.cloud:req.append("requirements-cloud.txt")
+        if args.signaling:req.append("requirements-signaling.txt")
         run(interpreter,"-m","pip","install",*[item for f in req for item in ("-r",f)])
         run(interpreter,"-m","pip","check")
+        run(interpreter,"scripts/check_model_stack.py")
     if linux:run("make","shared","test","pcm-router-test")
+    if sys.platform=="darwin":run("make","test","pcm-router-test")
     if windows:run("powershell.exe","-NoProfile","-File",ROOT/"adapters/windows/build.ps1","-Test")
     if args.models:
         if not (ROOT/"models").exists():run(interpreter,"scripts/install_models.py","--download")
@@ -66,4 +88,4 @@ def main():
     return 0
 if __name__=="__main__":
     try:sys.exit(main())
-    except (OSError,subprocess.CalledProcessError) as exc:print("Installation failed:",exc,file=sys.stderr);sys.exit(1)
+    except (OSError,RuntimeError,subprocess.CalledProcessError) as exc:print("Installation failed:",exc,file=sys.stderr);sys.exit(1)
