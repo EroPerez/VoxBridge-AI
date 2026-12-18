@@ -56,6 +56,26 @@ def resample(raw,rate):
 def limit_audio(raw,rate):
     return not isinstance(rate,int) or rate<8000 or rate>192000 or len(raw)>rate*2*60
 
+def valid_rate(rate):
+    if isinstance(rate,bool) or not isinstance(rate,(int,float)) or not 0.5<=rate<=2.0:
+        raise ProviderError("Playback rate must be between 0.5 and 2.0")
+    return rate
+
+def speed_audio(raw,rate):
+    """Time-stretch bounded 16 kHz PCM with FFmpeg atempo, preserving pitch."""
+    valid_rate(rate)
+    if not raw or len(raw)%2 or limit_audio(raw,RATE):
+        raise ProviderError("Invalid audio for rate adjustment")
+    if rate==1.0:
+        return raw
+    proc=subprocess.run(["ffmpeg","-nostdin","-v","error","-f","s16le","-ar",str(RATE),
+                         "-ac","1","-i","pipe:0","-filter:a",f"atempo={rate}",
+                         "-f","s16le","pipe:1"],
+                        input=raw,capture_output=True,timeout=30,env=external_env())
+    if proc.returncode or not proc.stdout or len(proc.stdout)>MAX_AUDIO or len(proc.stdout)%2:
+        raise ProviderError("Audio rate adjustment failed")
+    return proc.stdout
+
 from .python_compat import require_model_python
 
 def decoding_beams():
@@ -124,8 +144,9 @@ class Marian:
         return translated
 
 class Piper:
-    def __init__(self,cfg,base):
+    def __init__(self,cfg,base,rate=1.0):
         require_model_python()
+        self.rate=valid_rate(rate)
         # The upstream package changed its import path; support both documented names.
         try:
             from piper_tts import PiperVoice
@@ -137,12 +158,12 @@ class Piper:
             config=local_path(str(model)+".json",base)
             self.voices[lang]=PiperVoice.load(str(model),config_path=str(config),use_cuda=False)
     def speak_stream(self,text,language):
-        """Yield resampled 16 kHz PCM chunks as the local voice synthesizes them."""
+        """Yield resampled, rate-adjusted 16 kHz PCM chunks as the voice synthesizes."""
         if language not in self.voices:raise ProviderError(f"No local voice for {language}")
         total=0
         for chunk in self.voices[language].synthesize(text_limit(text)):
             if chunk.sample_width!=2 or chunk.sample_channels!=1:raise ProviderError("Unsupported Piper format")
-            data=resample(chunk.audio_int16_bytes,chunk.sample_rate)
+            data=speed_audio(resample(chunk.audio_int16_bytes,chunk.sample_rate),self.rate)
             total+=len(data)
             if total>MAX_AUDIO:raise ProviderError("TTS output exceeds limit")
             yield data
@@ -154,6 +175,8 @@ class Piper:
 
 class Flite:
     """Built-in English voice using FFmpeg/libflite; Linux anonymous RAM file."""
+    def __init__(self,rate=1.0):
+        self.rate=valid_rate(rate)
     def speak_stream(self,text,language):
         """Single-shot synthesis exposed as a streaming contract."""
         yield self.speak(text,language)
@@ -171,7 +194,7 @@ class Flite:
                       pass_fds=(fd,),capture_output=True,timeout=30,env=external_env())
             if proc.returncode or not proc.stdout or len(proc.stdout)>MAX_AUDIO:
                 raise ProviderError("Flite synthesis failed or exceeds 60 seconds")
-            return proc.stdout
+            return speed_audio(proc.stdout,self.rate)
         finally:os.close(fd)
 
 class VoiceClone:
@@ -182,6 +205,7 @@ class VoiceClone:
     def __init__(self,cfg,base):
         if cfg.get("consent")!="own_or_authorized_voice":
             raise ProviderError("Voice profile requires explicit consent")
+        self.rate=valid_rate(cfg.get("rate",1.0))
         from TTS.api import TTS
         model=local_path(cfg["model"],base,"dir")
         config=local_path(cfg["config"],base)
@@ -204,7 +228,7 @@ class VoiceClone:
         else:
             audio=self.model.tts(text=text,speaker_wav=str(self.reference),language=language)
         pcm=(np.clip(np.asarray(audio),-1,1)*32767).astype("<i2").tobytes()
-        return resample(pcm,int(self.model.synthesizer.output_sample_rate))
+        return speed_audio(resample(pcm,int(self.model.synthesizer.output_sample_rate)),self.rate)
 
 class Cloud:
     """Explicit OpenAI API processing, no fallback from local. Key read from environment."""
@@ -269,9 +293,9 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
             glossaries=load_glossaries(cfg["glossary"],base)
         result.translator=cloud if cloud and cloud_cfg.get("translation") is True else Marian(cfg.get("translation",{}),base,glossaries)
     if "tts" in needs:
-        voice=cfg.get("tts",{});kind=voice.get("provider","piper")
-        if kind=="flite":result.tts=Flite()
-        elif kind=="piper":result.tts=Piper(voice["voices"],base)
+        voice=cfg.get("tts",{});kind=voice.get("provider","piper");rate=voice.get("rate",1.0)
+        if kind=="flite":result.tts=Flite(rate)
+        elif kind=="piper":result.tts=Piper(voice["voices"],base,rate)
         elif kind=="xtts":result.tts=VoiceClone(voice,base)
         else:raise ProviderError("Unknown TTS provider")
     return result

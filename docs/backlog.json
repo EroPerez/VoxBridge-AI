@@ -133,7 +133,7 @@
       "segment cancellation and independent playback rate",
       "no overdue or stale playback"
     ],
-    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler. Streaming is end-to-end (provider speak_stream contract, worker streams captions ahead of audio, bridges consume incrementally). Stale phrases are canceled mid-synthesis with a visible diagnostic while the session keeps serving newer speech; queue overflows and stale backlog still fail closed. Independent playback-rate control and hardware validation remain open."
+    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler that rejects stale or overdue speech. Streaming is end-to-end (provider speak_stream contract, worker streams captions ahead of audio, bridges consume incrementally). Stale phrases are canceled mid-synthesis with a visible diagnostic while the session keeps serving newer speech; queue overflows and stale backlog still fail closed. Independent playback rate implemented as a bounded 0.5-2.0 pitch-preserving time-stretch (tts.rate config) across all providers. Hardware validation remains open."
   },
   {
     "id": "F4-01",

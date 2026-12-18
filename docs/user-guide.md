@@ -27,6 +27,7 @@ Install FFmpeg on PATH. Obtain and verify trusted model weights separately (no a
 - Whisper CTranslate2 multilingual model such as Systran/faster-whisper-base; directory contains model.bin, config.json, tokenizer.json.
 - Two OPUS-MT Marian models (EN→ES and ES→EN), converted with ct2-opus-mt-converter --model_dir ORIGINAL --output_dir ct2. Retain source.spm and target.spm for each direction.
 - Piper voice ONNX and adjacent ONNX JSON for each desired language, following https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md. Verify model and package licenses before distribution.
+- Optional speech rate: set `"rate"` (0.5–2.0) in the `tts` section of your profile to time-stretch synthesized speech without changing pitch (FFmpeg atempo). Out-of-range values fail closed and the 60-second output bound applies after stretching; it works for Piper, Flite and XTTS alike.
 Copy configs/local.example.json to a new private configuration file and edit the model paths. Paths are relative to the config file, not current directory. Never commit model weights or personal reference audio.
 ```sh
 python3 -m voxbridge translate --config configs/local.example.json --source es --target en --text "Hoy no tengo bloqueos."
