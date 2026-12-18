@@ -118,18 +118,27 @@ class Piper:
             model=local_path(path,base)
             config=local_path(str(model)+".json",base)
             self.voices[lang]=PiperVoice.load(str(model),config_path=str(config),use_cuda=False)
-    def speak(self,text,language):
+    def speak_stream(self,text,language):
+        """Yield resampled 16 kHz PCM chunks as the local voice synthesizes them."""
         if language not in self.voices:raise ProviderError(f"No local voice for {language}")
-        result=bytearray()
+        total=0
         for chunk in self.voices[language].synthesize(text_limit(text)):
             if chunk.sample_width!=2 or chunk.sample_channels!=1:raise ProviderError("Unsupported Piper format")
-            result.extend(resample(chunk.audio_int16_bytes,chunk.sample_rate))
-            if len(result)>MAX_AUDIO:raise ProviderError("TTS output exceeds limit")
+            data=resample(chunk.audio_int16_bytes,chunk.sample_rate)
+            total+=len(data)
+            if total>MAX_AUDIO:raise ProviderError("TTS output exceeds limit")
+            yield data
+    def speak(self,text,language):
+        result=bytearray()
+        for data in self.speak_stream(text,language):result.extend(data)
         if not result:raise ProviderError("No audio synthesized")
         return bytes(result)
 
 class Flite:
     """Built-in English voice using FFmpeg/libflite; Linux anonymous RAM file."""
+    def speak_stream(self,text,language):
+        """Single-shot synthesis exposed as a streaming contract."""
+        yield self.speak(text,language)
     def speak(self,text,language):
         if language!="en":raise ProviderError("Flite provider supports English only")
         if not hasattr(os,"memfd_create"):raise ProviderError("Flite requires Linux memfd")
@@ -149,6 +158,9 @@ class Flite:
 
 class VoiceClone:
     """Explicit local XTTS model and authorized reference WAV; never downloads a model."""
+    def speak_stream(self,text,language):
+        """One-shot XTTS synthesis exposed as a streaming contract."""
+        yield self.speak(text,language)
     def __init__(self,cfg,base):
         if cfg.get("consent")!="own_or_authorized_voice":
             raise ProviderError("Voice profile requires explicit consent")
