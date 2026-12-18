@@ -8,7 +8,12 @@
       "explicit mute/original/processed with epoch rejection",
       "synthetic tests pass"
     ],
-    "notes": "Implemented locally; requires PR review."
+    "done": [
+      "C ABI and independent MIC/REMOTE queues",
+      "explicit mute/original/processed with epoch rejection",
+      "synthetic tests pass"
+    ],
+    "notes": "Published on main in 72d0d761. Core tests verified locally with C++17 and ASan/UBSan (leak checking disabled by sandbox). Hardware integration remains in F1 issues."
   },
   {
     "id": "F1-01",
@@ -47,7 +52,7 @@
       "approved virtual audio endpoint",
       "test device changes and permission denial"
     ],
-    "notes": ""
+    "notes": "macOS CoreAudio adapter implemented via PortAudio/sounddevice with device discovery, four explicitly selected endpoints and virtual call routes; macOS CI build job included. ScreenCaptureKit is intentionally out of scope (see docs/macos-audio.md). Real Mac hardware and permission-denial validation remain open."
   },
   {
     "id": "F1-04",
@@ -87,7 +92,7 @@
       "authenticated loopback and two independent streams",
       "cancellation, partial/final handling and no recording by default"
     ],
-    "notes": ""
+    "notes": "Authenticated loopback Hex adapter implemented with owner-only discovery checks, capability verification, phrase cancellation and final transcripts. Upstream currently allows a single stream, so duplex phrases are serialized; two independent streams, partial revisions and an explicit version pin remain open."
   },
   {
     "id": "F2-02",
@@ -114,7 +119,7 @@
       "glossary and preservation of numbers",
       "translation adequacy benchmark"
     ],
-    "notes": ""
+    "notes": "Local Marian/CTranslate2 EN<->ES translation implemented with bounded segments and number-preservation checks in the benchmark. Glossary support and an adequacy benchmark run against installed real models remain open."
   },
   {
     "id": "F3-02",
@@ -128,7 +133,7 @@
       "segment cancellation and independent playback rate",
       "no overdue or stale playback"
     ],
-    "notes": ""
+    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler that rejects stale or overdue speech. True streaming synthesis delivery, segment cancellation and independent playback rate remain open."
   },
   {
     "id": "F4-01",
@@ -181,7 +186,7 @@
       "local encryption and retention",
       "read-only MCP transcript and meeting import"
     ],
-    "notes": ""
+    "notes": "Opt-in encrypted meeting history implemented: AES-GCM/scrypt transcript sealing with OS keyring or passphrase-file keys, bounded metadata, automatic retention pruning, explicit delete, Studio consent flow with visible recording indicator and meeting import from local ASR. Read-only MCP stdio server exposes meetings_list and meeting_get. Contracts regression tested; real keyring backends and live-recording acceptance on target hosts remain open."
   },
   {
     "id": "F6-01",

@@ -1,0 +1,277 @@
+"""Opt-in encrypted meeting history with retention and read-only export.
+
+Recording is never automatic: a meeting is stored only when the caller passes
+an explicit consent flag. Transcripts are sealed with AES-GCM (scrypt KDF,
+same construction as the voice vault) before touching SQLite; only bounded
+metadata stays readable so listings never expose transcript contents.
+"""
+import argparse
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .runtime import data_root
+
+MAGIC = b"VBHIST01"
+SERVICE = "VoxBridge meeting history"
+MAX_SEGMENTS = 5000
+MAX_TEXT = 4000
+MAX_PASSPHRASE_FILE = 4096
+RETENTION_DAYS = 30
+
+
+def default_db():
+    return data_root() / "history" / "meetings.sqlite"
+
+
+def safe_text(value, limit=MAX_TEXT):
+    if not isinstance(value, str):
+        raise ValueError("Invalid transcript text")
+    return "".join(c for c in value if c.isprintable() or c == " ")[:limit].strip()
+
+
+def seal(payload, passphrase):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from .voice_vault import derive
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(12)
+    header = MAGIC + salt + nonce
+    return header + AESGCM(derive(passphrase, salt)).encrypt(nonce, payload, header)
+
+
+def unseal(data, passphrase):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.exceptions import InvalidTag
+    from .voice_vault import derive
+    if not isinstance(data, (bytes, bytearray)) or len(data) <= len(MAGIC) + 28 or not data.startswith(MAGIC):
+        raise ValueError("Invalid meeting history vault")
+    salt, nonce, header = data[8:24], data[24:36], data[:36]
+    try:
+        return AESGCM(derive(passphrase, salt)).decrypt(nonce, data[36:], header)
+    except InvalidTag:
+        raise ValueError("Meeting history authentication failed") from None
+
+
+def unlock_passphrase(profile=None, file=None):
+    if profile is not None and file is not None:
+        raise ValueError("Choose one history key source")
+    if profile is not None:
+        from .voice_vault import trusted_keyring
+        if not isinstance(profile, str) or not 1 <= len(profile) <= 128 or not all(c.isalnum() or c in "_-" for c in profile):
+            raise ValueError("Invalid history profile identifier")
+        secret = trusted_keyring().get_password(SERVICE, profile)
+        if not secret:
+            raise ValueError("History profile is locked; enroll first: python -m voxbridge.history enroll --keyring-profile " + profile)
+        return secret
+    if file is not None:
+        path = Path(file).expanduser().resolve()
+        if not path.is_file() or path.stat().st_size > MAX_PASSPHRASE_FILE:
+            raise ValueError("Invalid history passphrase file")
+        passphrase = path.read_text(encoding="utf-8").strip()
+    else:
+        raise ValueError("Select a keyring profile or passphrase file; enroll first: python -m voxbridge.history enroll --keyring-profile NAME")
+    if not 12 <= len(passphrase) <= 256:
+        raise ValueError("History passphrase must contain 12-256 characters")
+    return passphrase
+
+
+class HistoryStore:
+    """SQLite-backed encrypted meeting store; transcripts only leave unlocked."""
+
+    def __init__(self, path, passphrase=None, now=None):
+        self.path = Path(path)
+        self.passphrase = passphrase
+        self.now = now or (lambda: datetime.now(timezone.utc))
+        self.lock = threading.RLock()
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fresh = not self.path.exists()
+        self.db = sqlite3.connect(str(self.path), check_same_thread=False)
+        if fresh:
+            os.chmod(self.path, 0o600)
+        self.db.execute("CREATE TABLE IF NOT EXISTS sessions("
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        "created_utc TEXT NOT NULL, ended_utc TEXT,"
+                        "source TEXT NOT NULL, target TEXT NOT NULL,"
+                        "segments INTEGER NOT NULL, expires_utc TEXT NOT NULL,"
+                        "blob BLOB NOT NULL)")
+        self.db.commit()
+        self.prune()
+
+    def close(self):
+        with self.lock:
+            self.db.close()
+
+    def prune(self, now=None):
+        cutoff = (now or self.now()).isoformat()
+        with self.lock:
+            cur = self.db.execute("DELETE FROM sessions WHERE expires_utc < ?", (cutoff,))
+            self.db.commit()
+            return cur.rowcount
+
+    def _require_key(self):
+        if not self.passphrase:
+            raise ValueError("Meeting history is locked; unlock with a keyring profile or passphrase file")
+
+    def add_session(self, source, target, segments, retention_days=RETENTION_DAYS, started=None, ended=None):
+        self._require_key()
+        if source not in ("en", "es") or target not in ("en", "es"):
+            raise ValueError("Only en/es meetings are supported")
+        if not isinstance(retention_days, int) or isinstance(retention_days, bool) or not 1 <= retention_days <= 365:
+            raise ValueError("Retention must be 1-365 days")
+        if not isinstance(segments, list) or len(segments) > MAX_SEGMENTS:
+            raise ValueError("Too many transcript segments")
+        clean = []
+        for item in segments:
+            if not isinstance(item, dict) or item.get("channel") not in (0, 1):
+                raise ValueError("Invalid transcript segment")
+            entry = {"channel": item["channel"],
+                     "original": safe_text(item.get("original", "")),
+                     "translated": safe_text(item.get("translated", ""))}
+            if isinstance(item.get("time"), str):
+                entry["time"] = item["time"][:40]
+            clean.append(entry)
+        started = started or self.now()
+        ended = ended or started
+        expires = started + timedelta(days=retention_days)
+        payload = seal(json.dumps({"segments": clean}, ensure_ascii=False).encode("utf-8"), self.passphrase)
+        with self.lock:
+            cur = self.db.execute("INSERT INTO sessions(created_utc, ended_utc, source, target, segments, expires_utc, blob)"
+                                  " VALUES(?,?,?,?,?,?,?)",
+                                  (started.isoformat(), ended.isoformat(), source, target, len(clean),
+                                   expires.isoformat(), payload))
+            self.db.commit()
+            return cur.lastrowid
+
+    def list_sessions(self):
+        with self.lock:
+            rows = self.db.execute("SELECT id, created_utc, ended_utc, source, target, segments, expires_utc"
+                                   " FROM sessions ORDER BY id").fetchall()
+        return [dict(id=r[0], created=r[1], ended=r[2], source=r[3], target=r[4],
+                     segments=r[5], expires=r[6]) for r in rows]
+
+    def get_session(self, session_id):
+        self._require_key()
+        with self.lock:
+            row = self.db.execute("SELECT created_utc, ended_utc, source, target, segments, expires_utc, blob"
+                                  " FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if row is None:
+            raise ValueError("Meeting not found")
+        segments = json.loads(unseal(row[6], self.passphrase).decode("utf-8"))["segments"]
+        return dict(id=session_id, created=row[0], ended=row[1], source=row[2], target=row[3],
+                    expires=row[5], segments=segments)
+
+    def delete_session(self, session_id):
+        with self.lock:
+            self.db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+            self.db.commit()
+
+
+def enroll(path, profile):
+    from .voice_vault import trusted_keyring
+    if not isinstance(profile, str) or not 1 <= len(profile) <= 128 or not all(c.isalnum() or c in "_-" for c in profile):
+        raise ValueError("Invalid history profile identifier")
+    ring = trusted_keyring()
+    if ring.get_password(SERVICE, profile):
+        raise ValueError("History profile already exists")
+    passphrase = secrets.token_urlsafe(32)
+    HistoryStore(path, passphrase).close()
+    try:
+        ring.set_password(SERVICE, profile, passphrase)
+    except Exception:
+        Path(path).unlink(missing_ok=True)
+        raise
+    print("Encrypted meeting history enrolled; recordings stay opt-in.")
+
+
+def import_meeting(args):
+    from .providers import load_providers, decode_audio
+    source = Path(args.input).expanduser().resolve()
+    if not source.is_file() or source.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("Invalid meeting audio file")
+    needs = ("asr", "translator") if args.target and args.target != args.source else ("asr",)
+    providers = load_providers(args.config, False, needs)
+    text = providers.asr.transcribe(decode_audio(source.read_bytes()), args.source).strip()
+    if not text:
+        raise ValueError("No speech detected in the meeting file")
+    translated = text
+    if args.target and args.target != args.source:
+        translated = providers.translator.translate(text, args.source, args.target)
+    store = HistoryStore(Path(args.db) if args.db else default_db(),
+                         unlock_passphrase(args.keyring_profile, args.passphrase_file))
+    try:
+        session_id = store.add_session(args.source, args.target or args.source,
+                                       [{"channel": 0, "original": text, "translated": translated}],
+                                       retention_days=args.retention_days)
+    finally:
+        store.close()
+    print(json.dumps({"session": session_id, "source": args.source,
+                      "target": args.target or args.source, "retention_days": args.retention_days}))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    def db_arg(p):
+        p.add_argument("--db", help="History database path (default: data root)")
+        return p
+    def key_args(p):
+        p.add_argument("--keyring-profile", help="Native OS vault profile holding the history key")
+        p.add_argument("--passphrase-file", help="File with the history passphrase")
+        return p
+    enroll_p = db_arg(sub.add_parser("enroll"))
+    enroll_p.add_argument("--keyring-profile", required=True)
+    db_arg(sub.add_parser("list"))
+    show_p = key_args(db_arg(sub.add_parser("show")))
+    show_p.add_argument("--session", type=int, required=True)
+    delete_p = db_arg(sub.add_parser("delete"))
+    delete_p.add_argument("--session", type=int, required=True)
+    delete_p.add_argument("--confirm-delete", action="store_true")
+    db_arg(sub.add_parser("prune"))
+    import_p = key_args(db_arg(sub.add_parser("import")))
+    import_p.add_argument("--config", required=True)
+    import_p.add_argument("--input", required=True)
+    import_p.add_argument("--source", choices=("en", "es"), required=True)
+    import_p.add_argument("--target", choices=("en", "es"))
+    import_p.add_argument("--retention-days", type=int, default=RETENTION_DAYS)
+    args = parser.parse_args(argv)
+    path = Path(args.db) if args.db else default_db()
+    try:
+        if args.action == "enroll":
+            enroll(path, args.keyring_profile)
+            return 0
+        if args.action == "import":
+            import_meeting(args)
+            return 0
+        if not path.is_file():
+            raise ValueError("No meeting history yet; enroll first: python -m voxbridge.history enroll --keyring-profile NAME")
+        if args.action == "delete":
+            if not args.confirm_delete:
+                raise ValueError("Explicit delete confirmation required")
+            HistoryStore(path).delete_session(args.session)
+            print("Meeting deleted; any original recordings or backups remain user-managed.")
+            return 0
+        if args.action == "prune":
+            print("Pruned", HistoryStore(path).prune(), "expired meetings.")
+            return 0
+        if args.action == "list":
+            print(json.dumps(HistoryStore(path).list_sessions(), ensure_ascii=False))
+            return 0
+        store = HistoryStore(path, unlock_passphrase(args.keyring_profile, args.passphrase_file))
+        try:
+            print(json.dumps(store.get_session(args.session), ensure_ascii=False))
+        finally:
+            store.close()
+        return 0
+    except (ValueError, OSError, KeyError, RuntimeError) as exc:
+        # CLI failures show configuration guidance, never transcript contents.
+        print("Meeting history:", str(exc) if isinstance(exc, ValueError) else type(exc).__name__, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
