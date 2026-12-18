@@ -1,0 +1,9 @@
+{
+  "en-es": {
+    "machine learning": "aprendizaje automático",
+    "pull request": "solicitud de incorporación"
+  },
+  "es-en": {
+    "aprendizaje automático": "machine learning"
+  }
+}

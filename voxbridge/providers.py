@@ -75,11 +75,12 @@ class Whisper:
         return " ".join(s.text.strip() for s in segments).strip()
 
 class Marian:
-    def __init__(self,cfg,base):
+    def __init__(self,cfg,base,glossaries=None):
         require_model_python()
         import ctranslate2
         import sentencepiece as spm
         self.models={}
+        self.glossaries=glossaries or {}
         for pair,obj in cfg.items():
             if pair not in ("es-en","en-es"): raise ProviderError("Unsupported translation pair")
             model=local_path(obj["model"],base,"dir")
@@ -98,12 +99,24 @@ class Marian:
         pair=source+"-"+target
         if pair not in self.models:raise ProviderError(f"Missing local translation pair {pair}")
         model,src,dst=self.models[pair]
+        glossary=self.glossaries.get(pair)
+        mapping=None
+        if glossary is not None:
+            text,mapping=glossary.apply(text)
         tokens=src.convert_ids_to_tokens(src.encode(text)) if dst is None else src.encode(text,out_type=str)
         if len(tokens)>512:raise ProviderError("Translation input exceeds 512 tokens")
         result=model.translate_batch([tokens],beam_size=2,max_decoding_length=512)
         hypothesis=result[0].hypotheses[0]
-        if dst is None:return text_limit(src.decode(src.convert_tokens_to_ids(hypothesis),skip_special_tokens=True))
-        return text_limit(dst.decode(hypothesis))
+        if dst is None:
+            translated=text_limit(src.decode(src.convert_tokens_to_ids(hypothesis),skip_special_tokens=True))
+        else:
+            translated=text_limit(dst.decode(hypothesis))
+        if mapping is not None:
+            try:
+                translated=glossary.restore(translated,mapping)
+            except ValueError as exc:
+                raise ProviderError("Glossary term lost during translation; phrase rejected") from exc
+        return translated
 
 class Piper:
     def __init__(self,cfg,base):
@@ -233,7 +246,11 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
             elif asr.get("provider","whisper")=="whisper":result.asr=Whisper(asr,base)
             else:raise ProviderError("Unknown ASR provider")
     if "translator" in needs:
-        result.translator=cloud if cloud and cloud_cfg.get("translation") is True else Marian(cfg.get("translation",{}),base)
+        glossaries={}
+        if cfg.get("glossary"):
+            from .glossary import load_glossaries
+            glossaries=load_glossaries(cfg["glossary"],base)
+        result.translator=cloud if cloud and cloud_cfg.get("translation") is True else Marian(cfg.get("translation",{}),base,glossaries)
     if "tts" in needs:
         voice=cfg.get("tts",{});kind=voice.get("provider","piper")
         if kind=="flite":result.tts=Flite()
