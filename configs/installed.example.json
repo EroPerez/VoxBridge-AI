@@ -1,5 +1,6 @@
 {
   "profile": "local",
+  "glossary": "glossary.example.json",
   "asr": {
     "model": "../models/whisper-base",
     "threads": 4

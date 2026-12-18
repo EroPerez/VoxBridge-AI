@@ -33,6 +33,7 @@ python3 -m voxbridge translate --config configs/local.example.json --source es -
 python3 -m voxbridge process --config configs/local.example.json --source es --target en --input example.wav --output translated.wav
 ```
 Set source/target both en for re-synthesis with standardized pronunciation. This is not a phoneme-level assessment and does not guarantee ASR fidelity. File processor bounds audio to 60 seconds; output has a maximum 25 seconds per segment and no overwrites.
+Optional glossary: set a top-level `"glossary"` path in your profile config to a bounded JSON file with per-direction term maps (see `configs/glossary.example.json`). Glossary terms are masked before translation and restored afterwards; restoration is verified and phrases fail closed if the model invents or loses a placeholder. Protection depends on the translation model preserving distinctive placeholder tokens; measure adequacy on your own data before relying on it for critical terminology.
 
 ## Live Linux speech interpretation
 Follow docs/linux-audio.md; compile the shared native library, then run:

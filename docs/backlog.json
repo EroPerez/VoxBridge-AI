@@ -119,7 +119,7 @@
       "glossary and preservation of numbers",
       "translation adequacy benchmark"
     ],
-    "notes": "Local Marian/CTranslate2 EN<->ES translation implemented with bounded segments and number-preservation checks in the benchmark. Glossary support and an adequacy benchmark run against installed real models remain open."
+    "notes": "Local Marian/CTranslate2 EN<->ES translation implemented with bounded segments and number-preservation checks in the benchmark. Optional per-direction glossary with placeholder protection and fail-closed restoration implemented; an adequacy benchmark run against installed real models remains open."
   },
   {
     "id": "F3-02",
