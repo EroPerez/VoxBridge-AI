@@ -9,6 +9,14 @@ import sys
 from .providers import load_config,ProviderError
 
 ROOT=Path(__file__).resolve().parents[1]
+def isolate(child):
+    if not sys.platform.startswith("linux"):
+        raise ProviderError("Strict offline launcher requires Linux")
+    bwrap=shutil.which("bwrap")
+    if not bwrap:raise ProviderError("Install bubblewrap; no unisolated fallback")
+    return [bwrap,"--unshare-net","--die-with-parent","--bind","/","/","--proc","/proc",
+            "--chdir",str(ROOT),"--",*child]
+
 def command(config,action,args):
     if not sys.platform.startswith("linux"):
         raise ProviderError("Strict offline launcher requires Linux")
@@ -21,13 +29,10 @@ def command(config,action,args):
         raise ProviderError("Cloud access and overriding configuration are forbidden")
     if action not in ("speak","translate","process","live"):
         raise ProviderError("Unsupported strict offline operation")
-    bwrap=shutil.which("bwrap")
-    if not bwrap:raise ProviderError("Install bubblewrap; no unisolated fallback")
     child=([sys.executable,str(ROOT/"adapters/linux/bridge.py"),"start"] if action=="live"
            else [sys.executable,"-m","voxbridge",action])
     # Network only: retain caller's existing filesystem rights and local Unix sound socket.
-    return [bwrap,"--unshare-net","--die-with-parent","--bind","/","/","--proc","/proc",
-            "--chdir",str(ROOT),"--",*child,"--config",str(Path(config).resolve()),*args]
+    return isolate([*child,"--config",str(Path(config).resolve()),*args])
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

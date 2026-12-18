@@ -27,6 +27,7 @@ def build_command(action, data):
     if not isinstance(data, dict):
         raise ValueError("Invalid request")
     if action == "hex":
+        if data.get("strict"):raise ValueError("Hex host integration cannot run under strict network isolation")
         return [sys.executable, "-m", "voxbridge", "hex-import", str(Path(data["input"]).expanduser().resolve())]
     config = data.get("config")
     if config not in CONFIGS:
@@ -75,6 +76,11 @@ def build_command(action, data):
             command = [sys.executable, str(ROOT / "adapters/linux/bridge.py"), "start"]
         args += ["--my-language", source, "--their-language", target, "--out-mode", out_mode,
                  "--in-mode", in_mode, "--confirm-processed-audio", "--json-events"]
+        delay = data.get("echoDelay")
+        if delay is not None:
+            if type(delay) is not int or not 0 <= delay <= 400:
+                raise ValueError("Echo delay must be 0–400 ms")
+            args += ["--echo-delay-ms", str(delay)]
         if raw:
             args += ["--confirm-original-audio"]
         if data.get("captions") is True:
@@ -170,6 +176,11 @@ class Session:
                             if event.get("type") == "caption" and event.get("channel") in (0, 1):
                                 self.append("caption", channel=event["channel"], original=str(event["original"])[:4000],
                                             translated=str(event["translated"])[:4000], latency=event.get("latency_ms"))
+                                continue
+                            if event.get("type") == "metrics" and event.get("channel") in (0,1):
+                                keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms")
+                                values={k:event[k] for k in keys if type(event.get(k)) in (int,float) and 0<=event[k]<=120000}
+                                self.append("metrics",channel=event["channel"],**values)
                                 continue
                         except (ValueError, KeyError, TypeError):
                             pass
@@ -286,6 +297,25 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             data = json.loads(self.rfile.read(length))
             action = self.path.removeprefix("/api/")
+            if action == "assess":
+                for key in ("model","reference","attempt"):
+                    if not isinstance(data.get(key),str) or not data[key] or len(data[key])>4096:
+                        raise ValueError("Choose local model and two recording paths")
+                if not self.server.speech_lock.acquire(blocking=False):
+                    raise ValueError("Speech task already running")
+                try:
+                    if self.server.session.child is not None:raise ValueError("Stop the running session first")
+                    cmd=[sys.executable,"-m","voxbridge.pronunciation","--model",data["model"],
+                         "--reference",data["reference"],"--attempt",data["attempt"]]
+                    if data.get("strict"):
+                        from .offline import isolate
+                        cmd=isolate(cmd)
+                    result=subprocess.run(cmd,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+                    if result.returncode:
+                        raise ValueError("Phoneme assessment failed: "+result.stderr.decode("utf-8",errors="replace")[:400])
+                    return self.reply(200,json.loads(result.stdout))
+                finally:
+                    self.server.speech_lock.release()
             if action == "speak":
                 config = data.get("config")
                 if config not in CONFIGS or data.get("language") not in ("en", "es"):
@@ -293,14 +323,16 @@ class Handler(BaseHTTPRequestHandler):
                 cfg, _ = load_config(ROOT / CONFIGS[config])
                 if cfg.get("profile", "local") != "local":
                     raise ValueError("Voice practice requires a local profile")
-                if data.get("strict"):
-                    raise ValueError("Voice practice in strict mode is not available in Studio; use the strict CLI")
                 text = text_limit(data.get("text"))
                 if not self.server.speech_lock.acquire(blocking=False):
                     raise ValueError("Voice synthesis already running")
                 try:
-                    result = subprocess.run([sys.executable, "-m", "voxbridge.speech_preview",
-                                             str(ROOT / CONFIGS[config]), data["language"]],
+                    if self.server.session.child is not None:raise ValueError("Stop the running session first")
+                    cmd=[sys.executable,"-m","voxbridge.speech_preview",str(ROOT / CONFIGS[config]),data["language"]]
+                    if data.get("strict"):
+                        from .offline import isolate
+                        cmd=isolate(cmd)
+                    result = subprocess.run(cmd,
                                             input=text.encode("utf-8"), stdout=subprocess.PIPE,
                                             stderr=subprocess.DEVNULL, cwd=ROOT, timeout=90)
                     if result.returncode or not result.stdout.startswith(b"RIFF") or len(result.stdout) > 2_000_000:
@@ -309,7 +341,10 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     self.server.speech_lock.release()
             if action in ("start", "file", "hex"):
-                self.server.session.start(action, data)
+                if not self.server.speech_lock.acquire(blocking=False):
+                    raise ValueError("Speech task already running")
+                try:self.server.session.start(action, data)
+                finally:self.server.speech_lock.release()
             elif action == "stop":
                 self.server.session.stop()
             elif action == "clear":

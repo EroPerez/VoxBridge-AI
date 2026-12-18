@@ -27,3 +27,24 @@
 - Final local regression: 24 Python tests, 4 core C++ groups and portable PCM router suite passed. Strict namespace negative test confirmed no output when Bubblewrap cannot create the namespace. Manifest tests verify modified weights and traversal are rejected. These do not replace real audio/model/platform acceptance.
 
 - Windows live DLL integration and portable Python routing test added; total 25 Python tests passed. Windows SDK execution remains pending. Earlier GitHub Actions model and audio runs failed without step results; log fetch returned BlobNotFound, so failure cause is unverified.
+
+## Desktop production hardening (2026-12-18)
+- 44 Python tests passed, including real SpeexDSP synthetic echo cancellation,
+  real AES-GCM scrypt roundtrip and authentication failure, Linux memfd
+  decrypted reference, structured phoneme CTC alignment (synthetic logits),
+  bounded playback scheduling and Flask-free Studio HTTP security contracts.
+- 4 native C++ audio-core groups and portable PCM router suite passed.
+- Native SpeexDSP synthetic 500-frame echo test: 52.06 dB echo-return-loss
+  enhancement over the final 100 frames. This is not a hardware result.
+- FFmpeg/Flite synthetic benchmark: six English phrases; median 171.3 ms,
+  interpolated p95 203.6 ms, max 204.9 ms synthesis on this CPU environment.
+  No live end-to-end inference or Ryzen target hardware claim.
+- Repo-local source installer --no-dependencies ran successfully, built/checked
+  native Linux components and launched Studio help in the new Python environment.
+- Isolated PulseAudio smoke attempted; the runtime blocked Unix audio server
+  setup (socket operation not permitted), so real server/device duplex remains
+  unverified. Target-host script and CI job added.
+- ONNX phoneme weights, Whisper, Marian, Piper, XTTS, native credential vaults,
+  Hex and API keys absent here; actual provider acceptance scripts remain to
+  be run on configured target systems. Android/iOS native apps and platform
+  signing are not implemented. Browser smoke remains unverified.

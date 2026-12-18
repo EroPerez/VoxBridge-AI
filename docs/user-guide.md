@@ -120,3 +120,9 @@ passed via stdin, not command-line arguments, and no persistent WAV is
 created by the backend. Installed Piper/authorized XTTS profiles can be
 selected for other supported voices. This is pronunciation reference
 synthesis, not scoring or phoneme-level error detection.
+
+## Production hardening and installation
+
+See [production-readiness.md](production-readiness.md) for the source
+installer, optional native acoustic echo cancellation, phoneme comparison,
+encrypted voice enrollment, benchmarks and actual host acceptance commands.

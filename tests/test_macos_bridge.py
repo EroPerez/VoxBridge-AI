@@ -36,7 +36,7 @@ class MacBridgeTest(unittest.TestCase):
         outputs[1].write.assert_called_once_with(original)
     def test_capture_overflow_stops(self):
         source=Mock(active=True,read_available=320*9)
-        processor=Mock()
+        processor=Mock(routes=[Route("es","en","translate"),Route("en","es","captions")])
         with self.assertRaisesRegex(RuntimeError,"overflow"):
             bridge.loop([source,source],[],processor)
         processor.accept.assert_not_called()
