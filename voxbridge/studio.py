@@ -141,6 +141,29 @@ def list_devices():
     return devices
 
 
+# Only known lifecycle codes can become structured child diagnostics.
+ENGINE_DIAGNOSTICS = {
+    "engine_loading": ("info", "engine", "Loading inference providers"),
+    "engine_ready": ("success", "engine", "Inference providers initialized"),
+}
+
+
+def classify_log(line):
+    """Classify legacy adapter stdout without interpreting arbitrary text as HTML."""
+    if line.startswith("ACTIVE"):
+        return "success", "audio", "capture_active"
+    if line.startswith("Call microphone:"):
+        return "info", "routing", "route_microphone"
+    if line.startswith("Call speaker:"):
+        return "info", "routing", "route_speaker"
+    lower=line.lower()
+    if lower.startswith(("voxbridge:", "error:", "traceback", "fatal", "exception")):
+        return "error", "runtime", None
+    if lower.startswith(("warning", "cleanup warning", "warn:", "deprecationwarning")):
+        return "warning", "runtime", None
+    return "info", "runtime", None
+
+
 class Session:
     def __init__(self):
         self.lock = threading.RLock()
@@ -163,6 +186,10 @@ class Session:
     def append(self, kind, **fields):
         self.sequence += 1
         self.events.append({"id": self.sequence, "kind": kind, "time": datetime.now(timezone.utc).isoformat(), **fields})
+
+    def log(self, text, level="info", component="session", code=None, sensitive=False, **fields):
+        self.append("log", text=text, level=level, component=component,
+                    code=code, sensitive=sensitive, **fields)
 
     def snapshot(self):
         with self.lock:
@@ -234,18 +261,28 @@ class Session:
             endpoint_keys = ("headphones",) if self.session_mode=="listen" else (("mic","headphones","call-speaker","send") if sys.platform in ("win32","darwin") else ("mic","headphones"))
             self.endpoints = ({key:data[key] for key in endpoint_keys} if action=="start" else {})
             self.started = time.monotonic()
+            self.log("Operation started",code="session_start")
             threading.Thread(target=self.read, args=(self.child,), daemon=True).start()
 
     def read(self, child):
         try:
             for line in child.stdout:
                 line = line.strip()[:16000]
+                if not line:continue
                 with self.lock:
                     if line.startswith("ACTIVE") and self.status == "starting":
                         self.status = "active"
                     if line.startswith("VB_EVENT "):
                         try:
                             event = json.loads(line[9:])
+                            if not isinstance(event,dict):
+                                continue
+                            if event.get("type") == "diagnostic":
+                                code=event.get("code")
+                                if isinstance(code,str) and code in ENGINE_DIAGNOSTICS:
+                                    level,component,message=ENGINE_DIAGNOSTICS[code]
+                                    self.log(message,level,component,code)
+                                continue
                             if event.get("type") == "levels":
                                 peaks=event.get("peaks")
                                 if isinstance(peaks,list) and len(peaks)==2 and all(type(p) is int and 0<=p<=32768 for p in peaks):
@@ -273,8 +310,16 @@ class Session:
                                 self.append("metrics",channel=event["channel"],**values)
                                 continue
                         except (ValueError, KeyError, TypeError):
-                            pass
-                    self.append("log", text=line)
+                            self.log("Invalid structured event", "warning", "runtime", "invalid_event")
+                        # Never leak malformed structured events (potentially containing speech) into logs.
+                        continue
+                    if self.operation in ("file","hex"):
+                        # These CLI operations can emit the user's complete transcription.
+                        level,component,_=classify_log(line)
+                        self.log(line,level,component if level in ("warning","error") else "result",sensitive=True)
+                    else:
+                        level,component,code=classify_log(line)
+                        self.log(line,level,component,code)
         finally:
             child.stdout.close()
             code = child.wait()
@@ -283,7 +328,8 @@ class Session:
                 self.child = None
                 self.started = None
                 self.status = "idle" if code == 0 else "error"
-                self.append("log", text=f"Operation finished (exit {code}). Audio capture off.")
+                self.log(f"Operation finished (exit {code}). Audio capture off.",
+                         "success" if code==0 else "error", code="session_finished", exit_code=code)
 
     def stop(self):
         with self.lock:
@@ -291,6 +337,7 @@ class Session:
             if child is None or child.poll() is not None:
                 return
             self.status = "stopping"
+            self.log("Stop requested",code="stop_requested")
             try:
                 child.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
             except OSError:
@@ -313,12 +360,16 @@ class Session:
     def watchdog(self):
         with self.lock:
             if self.child and self.operation == "start" and self.status != "stopping" and time.monotonic() - self.last_contact > 30:
-                self.append("log", text="Studio disconnected for 30 seconds; stopping live audio.")
+                self.log("Studio disconnected for 30 seconds; stopping live audio.", "warning", code="watchdog")
                 self.stop()
 
     def clear(self):
         with self.lock:
-            self.events.clear()
+            self.events=deque((event for event in self.events if event["kind"]!="caption"),maxlen=500)
+
+    def clear_diagnostics(self):
+        with self.lock:
+            self.events=deque((event for event in self.events if event["kind"]=="caption"),maxlen=500)
 
 
 class Server(ThreadingHTTPServer):
@@ -440,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.session.stop()
             elif action == "clear":
                 self.server.session.clear()
+            elif action == "clear-diagnostics":
+                self.server.session.clear_diagnostics()
             else:
                 return self.reply(404, {"error": "Not found"})
             self.reply(200, self.server.session.snapshot())

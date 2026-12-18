@@ -90,6 +90,57 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(len([e for e in session.events if e["kind"]=="caption"]),1)
         self.assertIsNone(session.snapshot()["call_routes"])
         self.assertIsNone(session.snapshot()["levels"])
+    def test_structured_diagnostics_and_independent_clear(self):
+        session=Session()
+        session.operation="start"
+        session.status="starting"
+        class Child:
+            stdout=io.StringIO("\n".join([
+                'VB_EVENT {"type":"diagnostic","code":"engine_loading"}',
+                'VB_EVENT {"type":"diagnostic","code":"engine_ready"}',
+                'ACTIVE — phrase interpretation',
+                'Call speaker: voxbridge_test_call_audio',
+                'Cleanup warning: test warning',
+                'VoxBridge: device unavailable',
+                'VB_EVENT {"type":"caption","channel":0,"original":"private","translated":"privado"}',
+                'VB_EVENT {"type":"metrics","channel":0,"asr_ms":24,"latency_ms":55}',
+                'VB_EVENT {"type":"caption","channel":1,"original":"private broken event"}',
+            ]))
+            def wait(self):return 1
+        session.read(Child())
+        logs=[e for e in session.events if e["kind"]=="log"]
+        self.assertEqual([e["code"] for e in logs[:4]],
+                         ["engine_loading","engine_ready","capture_active","route_speaker"])
+        self.assertEqual([e["level"] for e in logs[:6]],
+                         ["info","success","success","info","warning","error"])
+        self.assertEqual(logs[-1]["exit_code"],1)
+        self.assertNotIn("private broken event",json.dumps(logs))
+        self.assertEqual(session.status,"error")
+        session.clear_diagnostics()
+        self.assertEqual([e["kind"] for e in session.events],["caption"])
+        session.log("Keep this log")
+        session.clear()
+        self.assertEqual([e["kind"] for e in session.events],["log"])
+
+    def test_file_result_is_marked_private(self):
+        session=Session()
+        session.operation="file"
+        class Child:
+            stdout=io.StringIO('{"original":"private","translated":"privado"}')
+            def wait(self):return 0
+        session.read(Child())
+        events=session.snapshot()["events"]
+        self.assertTrue(events[0]["sensitive"])
+        self.assertEqual(events[0]["component"],"result")
+        self.assertFalse(events[-1]["sensitive"])
+
+    def test_clear_diagnostics_endpoint_preserves_captions(self):
+        with self.server.session.lock:
+            self.server.session.log("test")
+            self.server.session.append("caption",channel=0,original="Hola",translated="Hello")
+        with self.request("/api/clear-diagnostics",{}) as response:
+            self.assertEqual([e["kind"] for e in json.load(response)["events"]],["caption"])
+
     def test_content_session_is_explicit_and_never_opens_mic(self):
         data=dict(config="installed.example",mine="es",theirs="en",consent=True,
                   sessionMode="listen",outMode="translate",inMode="translate",

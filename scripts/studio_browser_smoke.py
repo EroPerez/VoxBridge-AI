@@ -31,22 +31,96 @@ def main():
             desktop.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
             desktop.wait_for_function("document.querySelector('#mic').options.length===3")
             assert desktop.locator("#mic").input_value()=="alsa_input.test"
-            assert desktop.locator("#mic option").nth(1).inner_text().startswith("Micrófono integrado")
-            desktop.locator("#mic").select_option("bluez_input.00:11:22:33:44:55")
+            assert desktop.locator("#mic-current").inner_text()=="Micrófono integrado"
+            desktop.locator("#mic-trigger").click()
+            assert desktop.locator("#mic-options").is_visible()
+            desktop.locator("#mic-options").get_by_role("option").nth(1).click()
+            assert desktop.locator("#mic").input_value()=="bluez_input.00:11:22:33:44:55"
+            assert desktop.locator("#mic-current").inner_text()=="Auriculares"
+            desktop.locator("#mic-trigger").click()
+            desktop.keyboard.press("Home")
+            desktop.keyboard.press("Enter")
+            assert desktop.locator("#mic").input_value()=="alsa_input.test"
+            desktop.locator("#mic-trigger").click()
+            desktop.locator("#mic-options").get_by_role("option").nth(1).click()
             assert "Silenciado" in desktop.locator("#mic-detail").inner_text()
             desktop.locator("#refresh").click()
             desktop.wait_for_function("!document.querySelector('#refresh').disabled")
             assert desktop.locator("#mic").input_value()=="bluez_input.00:11:22:33:44:55"
-            desktop.locator("#session-mode").select_option("listen")
+            desktop.locator('.mode-card[data-mode="listen"]').click()
             assert not desktop.locator("#mic-controls").is_visible()
             assert desktop.locator("#listen-help").is_visible()
-            desktop.locator("#session-mode").select_option("call")
+            assert desktop.locator('.mode-card[data-mode="listen"]').get_attribute("aria-pressed")=="true"
+            desktop.locator('.mode-card[data-mode="call"]').click()
             assert desktop.locator("#mic-controls").is_visible()
             assert desktop.locator("#inMode").input_value() == "translate"
             desktop.locator("#inMode").select_option("captions")
             assert desktop.locator("#route-consent").is_visible()
             desktop.locator("#inMode").select_option("translate")
             assert not desktop.locator("#route-consent").is_visible()
+            # Cancel, Escape and explicit consent use an in-app modal. Intercept
+            # start requests to verify the consent payload without opening hardware.
+            requested=[]
+            def intercept_start(route):
+                requested.append(route.request.post_data_json)
+                route.fulfill(json=server.session.snapshot())
+            desktop.route("**/api/start",intercept_start)
+            desktop.locator("#start").click()
+            dialog=desktop.locator("#consent-dialog")
+            dialog.wait_for(state="visible")
+            assert dialog.get_by_role("heading",name="Autorizar sesión de voz").is_visible()
+            assert desktop.locator("#consent-accept").is_disabled()
+            assert desktop.locator("#consent-cancel").evaluate("(e)=>document.activeElement===e")
+            desktop.locator("#consent-cancel").click()
+            dialog.wait_for(state="hidden")
+            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            assert not requested
+            assert desktop.locator("#start").evaluate("(e)=>document.activeElement===e")
+            desktop.locator("#start").click()
+            dialog.wait_for(state="visible")
+            desktop.keyboard.press("Escape")
+            dialog.wait_for(state="hidden")
+            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            assert not requested
+            desktop.locator("#start").click()
+            dialog.wait_for(state="visible")
+            desktop.locator("#consent-check-0").check()
+            assert desktop.locator("#consent-accept").is_enabled()
+            with desktop.expect_response("**/api/start"):
+                desktop.locator("#consent-accept").click()
+            dialog.wait_for(state="hidden")
+            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            assert len(requested)==1 and requested[0]["consent"] is True
+            desktop.locator('.mode-card[data-mode="listen"]').click()
+            desktop.locator("#start").click()
+            dialog.wait_for(state="visible")
+            assert dialog.get_by_role("heading",name="Autorizar contenido multimedia").is_visible()
+            assert "sin micrófono" in desktop.locator("#consent-summary").inner_text()
+            assert desktop.locator("#consent-summary").get_by_text("Micrófono",exact=True).count()==0
+            desktop.locator("#consent-close").click()
+            dialog.wait_for(state="hidden")
+            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            desktop.locator('.mode-card[data-mode="call"]').click()
+            desktop.locator('[data-tab="settings"]').click()
+            desktop.locator("#config").select_option("cloud.example")
+            desktop.locator("#cloud").check()
+            desktop.locator('[data-tab="live"]').click()
+            desktop.locator("#start").click()
+            dialog.wait_for(state="visible")
+            assert desktop.locator("#consent-privacy-title").inner_text()=="Procesamiento híbrido"
+            desktop.locator("#consent-check-0").check()
+            assert desktop.locator("#consent-accept").is_disabled()
+            desktop.locator("#consent-check-1").check()
+            assert desktop.locator("#consent-accept").is_enabled()
+            desktop.locator("#consent-cancel").click()
+            dialog.wait_for(state="hidden")
+            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            assert len(requested)==1
+            desktop.locator('[data-tab="settings"]').click()
+            desktop.locator("#config").select_option("installed.example")
+            desktop.locator("#cloud").uncheck()
+            desktop.locator('[data-tab="live"]').click()
+            desktop.unroute("**/api/start",intercept_start)
             # Inject session events into the server to exercise the real UI render path,
             # without claiming that browser automation has a physical microphone.
             prefix="voxbridge_"+"a"*32
@@ -55,9 +129,31 @@ def main():
                 server.session.levels=[4096,0]
                 server.session.call_routes={"microphone":prefix+"_microphone.monitor","speaker":prefix+"_call_audio"}
                 server.session.append("caption",channel=0,original="Hola",translated="Hello")
+                server.session.log("Models ready","success","engine","engine_ready")
+                server.session.log("Test device warning","warning","runtime")
+                server.session.append("metrics",channel=0,latency_ms=150,asr_ms=90,translation_ms=30)
             desktop.locator("#call-routes").wait_for(state="visible")
             assert desktop.locator("#call-route-mic").inner_text()==prefix+"_microphone.monitor"
             assert desktop.locator("#mic-level").evaluate("(m)=>m.value")==4096
+            assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()
+            desktop.locator("#export").click()
+            dialog.wait_for(state="visible")
+            assert dialog.get_by_role("heading",name="Guardar transcripción").is_visible()
+            desktop.locator("#consent-cancel").click()
+            dialog.wait_for(state="hidden")
+            desktop.locator(".diagnostics summary").click()
+            assert desktop.locator("#metric-latency").inner_text()=="150 ms"
+            assert desktop.locator("#metric-tts").inner_text()=="—"
+            assert desktop.locator("#logs").get_by_text("Modelos de IA inicializados").is_visible()
+            desktop.locator("#log-filter").select_option("warning")
+            assert desktop.locator("#logs").get_by_text("Test device warning").is_visible()
+            assert not desktop.locator("#logs").get_by_text("Modelos de IA inicializados").is_visible()
+            desktop.locator("#log-search").fill("not present")
+            assert desktop.locator("#logs").get_by_text("Ningún evento coincide con el filtro.").is_visible()
+            desktop.locator("#log-search").fill("")
+            desktop.locator("#log-filter").select_option("all")
+            desktop.locator("#log-clear").click()
+            desktop.wait_for_function("document.querySelector('#log-clear').disabled")
             assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()
             with server.session.lock:
                 server.session.status="idle"
