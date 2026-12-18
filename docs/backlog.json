@@ -172,7 +172,7 @@
       "verify model hashes/licenses",
       "no automatic cloud fallback, opt-in hybrid"
     ],
-    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Namespace unavailable here; local dependencies and OS policies require target-host validation."
+    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Model manifests now require hash-verified license provenance records (LICENSE/model-card artifacts with upstream URLs) covering every staged component; bundles installed before this check must be reinstalled. Namespace unavailable here; local dependencies and OS policies require target-host validation."
   },
   {
     "id": "F5-02",

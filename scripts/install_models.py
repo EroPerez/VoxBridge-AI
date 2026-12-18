@@ -34,7 +34,36 @@ HF_REVISIONS = {
     "Systran/faster-whisper-base": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
     "rhasspy/piper-voices": "f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7",
 }
+VOICES = (("en/en_US/lessac/medium", "en_US-lessac-medium"),
+          ("es/es_ES/sharvard/medium", "es_ES-sharvard-medium"))
 MAX_ARCHIVE = 2 * 1024**3
+
+
+def license_records(stage):
+    """Record upstream license provenance from the artifacts actually staged."""
+    def present(*names):
+        return [n for n in names if (stage / n).is_file()]
+    records = []
+    whisper = present("whisper-base/LICENSE", "whisper-base/README.md")
+    if whisper:
+        records.append({"component": "whisper-base",
+                        "source": "https://huggingface.co/Systran/faster-whisper-base",
+                        "artifacts": whisper, "components": ["whisper-base"]})
+    for pair, (url, _) in OPUS_MODELS.items():
+        found = present(f"{pair}/LICENSE", f"{pair}/README.md")
+        if found:
+            records.append({"component": pair, "source": url,
+                            "artifacts": found, "components": [pair]})
+    cards = present(*[f"{name}.MODEL_CARD" for _, name in VOICES])
+    voice_files = present(*[f"{name}.{suffix}" for _, name in VOICES
+                            for suffix in ("onnx", "onnx.json")])
+    if cards or voice_files:
+        records.append({"component": "piper-voices",
+                        "source": "https://huggingface.co/rhasspy/piper-voices",
+                        "artifacts": cards, "components": voice_files})
+    if not records:
+        raise RuntimeError("No license artifacts found in the staged bundle")
+    return records
 
 
 def download_archive(pair, url, expected, archive):
@@ -84,7 +113,7 @@ def install(destination):
         records.update(HF_REVISIONS)
         repo="Systran/faster-whisper-base"
         print(f"Downloading speech recognition: {repo}",flush=True)
-        patterns=["config.json","model.bin","tokenizer.json","vocabulary.*","preprocessor_config.json","README.md"]
+        patterns=["config.json","model.bin","tokenizer.json","vocabulary.*","preprocessor_config.json","README.md","LICENSE"]
         # Use the standard Hugging Face cache, so a failed later stage does not
         # force a second transfer of Whisper. Copy files, not cache symlinks.
         snapshot=Path(snapshot_download(repo_id=repo,revision=HF_REVISIONS[repo],
@@ -110,7 +139,7 @@ def install(destination):
                 if (source/name).is_file():shutil.copyfile(source/name,target/name)
             shutil.rmtree(source);archive.unlink()
         repo="rhasspy/piper-voices";rev=HF_REVISIONS[repo]
-        for prefix,name in (("en/en_US/lessac/medium","en_US-lessac-medium"),("es/es_ES/sharvard/medium","es_ES-sharvard-medium")):
+        for prefix,name in VOICES:
             print(f"Downloading voice: {name}",flush=True)
             for suffix in (".onnx",".onnx.json"):
                 downloaded=hf_hub_download(repo_id=repo,revision=rev,filename=prefix+"/"+name+suffix,token=False)
@@ -120,7 +149,8 @@ def install(destination):
         for cache in stage.rglob(".cache"):
             if cache.is_dir():shutil.rmtree(cache)
         files={p.relative_to(stage).as_posix():sha256(p) for p in sorted(stage.rglob("*")) if p.is_file()}
-        (stage/"manifest.json").write_text(json.dumps({"repositories":records,"files":files},indent=2)+"\n")
+        (stage/"manifest.json").write_text(json.dumps({"repositories":records,"files":files,
+                                                       "licenses":license_records(stage)},indent=2)+"\n")
         verify_manifest(stage)
         stage.rename(destination)
 def main():
