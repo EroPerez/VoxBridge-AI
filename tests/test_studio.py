@@ -90,6 +90,23 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(len([e for e in session.events if e["kind"]=="caption"]),1)
         self.assertIsNone(session.snapshot()["call_routes"])
         self.assertIsNone(session.snapshot()["levels"])
+    def test_content_session_is_explicit_and_never_opens_mic(self):
+        data=dict(config="installed.example",mine="es",theirs="en",consent=True,
+                  sessionMode="listen",outMode="translate",inMode="translate",
+                  mic="must-not-open",headphones="physical",echoDelay=60,captions=True)
+        with patch("voxbridge.studio.LIVE_SUPPORTED",True),patch("voxbridge.studio.sys.platform","linux"):
+            cmd=build_command("start",data)
+            self.assertIn("--listen-only",cmd)
+            self.assertNotIn("--mic",cmd)
+            self.assertNotIn("--echo-delay-ms",cmd)
+            self.assertEqual(cmd[cmd.index("--out-mode")+1],"mute")
+            data["inMode"]="captions"
+            with self.assertRaisesRegex(ValueError,"original-audio"):
+                build_command("start",data)
+        with patch("voxbridge.studio.LIVE_SUPPORTED",True),patch("voxbridge.studio.sys.platform","win32"):
+            with self.assertRaisesRegex(ValueError,"requires Linux"):
+                build_command("start",data)
+
     def test_voice_practice_rejects_cloud_and_strict(self):
         with patch("voxbridge.offline.shutil.which",return_value=None):
             for config, strict in [("cloud.example", False), ("flite-en", True)]:

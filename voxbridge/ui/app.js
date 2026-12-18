@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const token = location.hash.slice(1) || sessionStorage.getItem("voxbridge-token") || "";
 if (location.hash) { sessionStorage.setItem("voxbridge-token", token); history.replaceState(null, "", "/"); }
 const names = {live:["Conversación en vivo","Habla con naturalidad, sin barreras de idioma."],practice:["Practicar pronunciación","Escucha una voz local y practica tus frases."],files:["Archivos de audio","Traduce y sintetiza audio desde tu equipo."],hex:["Integración Hex","Conecta tu motor de reconocimiento local."],settings:["Configuración","Controla los modelos y la privacidad."]};
-let info = null, lastEvents = [], lastState = null, polling = false;
+let info = null, lastEvents = [], lastState = null, polling = false, sessionBusy=false, activeEndpoints={};
 function showError(message) { $("error").textContent=message; $("error").hidden=!message; }
 async function api(path, body) {
  const opts = {headers:{"X-VoxBridge-Token":token}};
@@ -20,18 +20,63 @@ function value(id){return $(id).value;}
 function settings(){return {config:value("config"),mine:value("mine"),theirs:value("theirs"),cloud:$("cloud").checked,strict:$("strict").checked};}
 function confirmCloud(data){return !info?.cloud_configs.includes(data.config) || (data.cloud && confirm("¿Autorizas el procesamiento de voz o texto en el servicio externo configurado?"));}
 async function act(action, data={}){try{showError("");render(await api(action,data));if(["start","file","hex"].includes(action))document.querySelector(".diagnostics").open=true;}catch(e){showError(e.message);}}
-function rawRoute(){return ["original","captions"].some(mode=>[value("outMode"),value("inMode")].includes(mode));}
+function listening(){return value("session-mode")==="listen";}
+function rawRoute(){return ["original","captions"].some(mode=>(listening()?[value("inMode")]:[value("outMode"),value("inMode")]).includes(mode));}
+function modeUI(){
+ const media=listening();
+ $("listen-help").hidden=!media;$("outgoing-mode").hidden=media;$("mic-controls").hidden=media;
+ $("mine-title").textContent=media?"Tu idioma":"Tu voz";$("mine-subtitle").textContent=media?"Escuchar en":"Salida a la llamada";
+ $("theirs-title").textContent=media?"Contenido":"Interlocutor";$("theirs-subtitle").textContent=media?"Audio de la aplicación":"Entrada de la llamada";
+ $("theirs-label").textContent=media?"Idioma del contenido":"Su idioma";
+ $("remote-level-label").textContent=media?"Señal del contenido":"Señal del interlocutor";$("mic-meter-group").hidden=media;
+ $("echo-controls").hidden=!$("echo-enabled").checked;
+ routeOptions();
+}
+$("session-mode").onchange=modeUI;
+$("echo-enabled").onchange=()=>{$("echo-controls").hidden=!$("echo-enabled").checked;};
 function routeConsent(){ $("route-consent").hidden=!rawRoute()||$("original").checked; }
 $("outMode").onchange=$("inMode").onchange=$("original").onchange=routeConsent;
 function routeOptions(){
  const same=value("mine")===value("theirs");
- for(const id of ["outMode","inMode"]){const select=$(id);for(const option of select.options){option.disabled=(same&&option.value==="translate")||(!same&&option.value==="normalize");}if(select.selectedOptions[0].disabled)select.value=same?"normalize":"translate";}
+ for(const id of ["outMode","inMode"]){const select=$(id);for(const option of select.options){option.disabled=(same&&option.value==="translate")||(!same&&option.value==="normalize")||(id==="inMode"&&listening()&&["original","mute"].includes(option.value));}if(select.selectedOptions[0].disabled)select.value=same?"normalize":"translate";}
  routeConsent();
 }
 $("mine").onchange=$("theirs").onchange=routeOptions;
 $("swap").onclick=()=>{const mine=value("mine");$("mine").value=value("theirs");$("theirs").value=mine;routeOptions();};
-$("refresh").onclick=async()=>{try{showError("");const devices=await api("devices");for(const group of ["sources","sinks"]){$(group).replaceChildren(...devices[group].map(d=>{const option=document.createElement("option");option.value=d.id;option.label=d.name;return option;}));}if(!$("mic").value&&devices.sources.length===1)$("mic").value=devices.sources[0].id;if(!$("headphones").value&&devices.sinks.length===1)$("headphones").value=devices.sinks[0].id;}catch(e){showError(e.message);}};
-$("start").onclick=()=>{const data={...settings(),mic:value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if(!data.mic.trim()||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!confirmCloud(data))return;if(!confirm("¿Autorizas capturar los dispositivos seleccionados y has informado a los demás participantes del procesamiento de voz?"))return;data.consent=true;act("start",data);};
+let discovering=false;
+let available={sources:[],sinks:[]};
+function deviceDetails(){
+ for(const [id,group] of [["mic","sources"],["headphones","sinks"]]){
+  const d=available[group].find(x=>String(x.id)===value(id));const target=$(id+"-detail");
+  const parts=d?[d.kind==="bluetooth"?"Bluetooth":null,d.default?"Predeterminado del sistema":null,d.muted?"Silenciado":null,({RUNNING:"En uso",IDLE:"Disponible",SUSPENDED:"En reposo · disponible"})[d.state]||null].filter(Boolean):[];
+  target.textContent=parts.join(" · ");target.classList.toggle("muted-device",!!d?.muted);
+  target.title=d?String(d.id):"";
+ }
+}
+function populate(id,devices,auto=false){
+ const select=$(id),previous=activeEndpoints[id]||select.value;
+ const first=new Option(id==="mic"?"Selecciona un micrófono":id==="headphones"?"Selecciona una salida":"Selecciona una ruta virtual","");
+ first.disabled=true;
+ const names=devices.map(d=>String(d.name||d.id));
+ const options=devices.map((d,i)=>new Option(names[i]+(d.kind==="bluetooth"?" · Bluetooth":"")+(d.default?" · Predeterminado":"")+(d.muted?" · Silenciado":"")+(names.filter(n=>n===names[i]).length>1?" · "+d.id:""),String(d.id)));
+ select.replaceChildren(first,...options);
+ const next=devices.find(d=>String(d.id)===previous)||(!previous&&!sessionBusy&&auto?(devices.find(d=>d.default)||(devices.length===1?devices[0]:null)):null);
+ select.value=next?String(next.id):"";
+}
+async function refreshDevices(){
+ if(discovering)return;discovering=true;$("refresh").disabled=true;$("device-status").textContent="Detectando dispositivos de audio…";
+ try{
+  const devices=await api("devices");available=devices;
+  populate("mic",devices.sources,true);populate("headphones",devices.sinks,true);
+  populate("call-speaker",info?.platform==="darwin"?devices.sources:devices.sinks);populate("send",devices.sinks);
+  $("device-status").textContent=devices.sources.length+" entradas · "+devices.sinks.length+" salidas disponibles";
+  deviceDetails();
+ }catch(e){$("device-status").textContent="No se pudieron detectar los dispositivos: "+e.message;}
+ finally{discovering=false;$("refresh").disabled=sessionBusy;}
+}
+$("refresh").onclick=refreshDevices;
+$("mic").onchange=$("headphones").onchange=deviceDetails;
+$("start").onclick=()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!confirmCloud(data))return;if(!confirm(listening()?"¿Autorizas procesar el audio de la aplicación que conectes a VoxBridge? No se abrirá el micrófono.":"¿Autorizas capturar los dispositivos seleccionados y has informado a los demás participantes del procesamiento de voz?"))return;data.consent=true;act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
 $("file-run").onclick=()=>{const data={...settings(),input:value("file-input"),output:value("file-output")};if(confirmCloud(data))act("file",data);};
 $("hex-run").onclick=()=>act("hex",{input:value("hex-input"),strict:$("strict").checked});
@@ -64,11 +109,19 @@ function render(state){
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
  $("status-text").textContent=states[state.status]||state.status;$("status-dot").className=state.status==="active"?"online":state.status==="error"?"failed":state.status==="idle"?"":"busy";
  const elapsed=state.elapsed;$("elapsed").textContent=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
- const busy=["starting","active","working","stopping"].includes(state.status);
- for(const id of ["start","file-run","hex-run","refresh","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","config","cloud","strict"])$(id).disabled=busy||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
+ const busy=["starting","active","working","stopping"].includes(state.status);sessionBusy=busy;
+ activeEndpoints=state.endpoints||{};
+ if(busy&&state.operation==="start"&&state.session_mode&&value("session-mode")!==state.session_mode){$("session-mode").value=state.session_mode;modeUI();}
+ if(busy&&state.operation==="start"){for(const [id,selected] of Object.entries(activeEndpoints)){if(selected&&$(id)&&Array.from($(id).options).some(o=>o.value===selected))$(id).value=selected;}deviceDetails();}
+ for(const id of ["start","file-run","hex-run","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","config","cloud","strict"])$(id).disabled=busy||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
  const active=state.status==="active";
  $("call-routes").hidden=!active||!state.call_routes;
+ const media=!!state.call_routes?.listen_only;
+ $("call-route-mic-group").hidden=media;
+ $("call-route-title").textContent=media?"Conecta el reproductor o navegador":"Conecta tu aplicación de llamadas";
+ $("call-route-help").textContent=media?"Reproduce el contenido y selecciona esta salida para esa aplicación en el mezclador de sonido de Linux (pavucontrol). No cambies la salida predeterminada del sistema.":"En Teams, Meet, Zoom u otra aplicación, elige estos dispositivos. No cambies los dispositivos predeterminados del sistema.";
+ $("call-route-speaker-label").textContent=media?"Salida del reproductor":"Altavoz de la llamada";
  $("call-route-mic").textContent=state.call_routes?.microphone||"";
  $("call-route-speaker").textContent=state.call_routes?.speaker||"";
  $("live-levels").hidden=!active;
@@ -78,11 +131,11 @@ function render(state){
  const fingerprint=state.status+":"+state.events.map(e=>e.id).join(",");
  if(lastState===fingerprint)return;lastState=fingerprint;lastEvents=state.events;
  const captions=state.events.filter(e=>e.kind==="caption");$("export").disabled=!captions.length;
- if(captions.length){$("transcript").replaceChildren(...captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;}));$("transcript").scrollTop=$("transcript").scrollHeight;}
- else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent=state.status==="starting"?"Cargando modelos locales…":active?"Esperando voz":state.status==="error"?"No se pudo mantener la sesión":"La conversación aparecerá aquí";const p=document.createElement("p");p.textContent=state.status==="starting"?"El primer inicio puede tardar unos segundos.":active?($("captions").checked?"Habla y haz una pausa breve. Para oír la traducción en la llamada, conecta los dispositivos virtuales.":"Los subtítulos están desactivados en esta sesión."):state.status==="error"?"Consulta Actividad y diagnóstico para corregir el problema.":"Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
+ if(captions.length){$("transcript").replaceChildren(...captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;}));$("transcript").scrollTop=$("transcript").scrollHeight;}
+ else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent=state.status==="starting"?"Cargando modelos locales…":active?"Esperando voz":state.status==="error"?"No se pudo mantener la sesión":"La conversación aparecerá aquí";const p=document.createElement("p");p.textContent=state.status==="starting"?"El primer inicio puede tardar unos segundos.":active?($("captions").checked?(listening()?"Reproduce contenido y conéctalo a la salida virtual. Los subtítulos aparecen por frases.":"Habla y haz una pausa breve. Para oír la traducción en la llamada, conecta los dispositivos virtuales."):"Los subtítulos están desactivados en esta sesión."):state.status==="error"?"Consulta Actividad y diagnóstico para corregir el problema.":"Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
  const metrics=state.events.filter(e=>e.kind==="metrics");
  const latest=metrics.at(-1);$("metric-summary").textContent=latest?("Última frase · "+(latest.latency_ms??0)+" ms desde fin de segmento · ASR "+(latest.asr_ms??0)+" ms · Traducción "+(latest.translation_ms??0)+" ms · TTS "+(latest.tts_ms??0)+" ms"):"Sin mediciones de inferencia.";
  $("logs").textContent=state.events.filter(e=>e.kind==="log").map(e=>e.text).join("\n")||"Sin actividad.";
 }
 async function poll(){if(polling)return;polling=true;try{render(await api("status"));}catch(e){showError("Conexión local no disponible: "+e.message);}finally{polling=false;}}
-(async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){$("call-speaker").setAttribute("list","sources");document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));$("practice-config").replaceChildren(...info.configs.filter(x=>!info.cloud_configs.includes(x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));if(info.platform.startsWith("linux")&&info.configs.includes("flite-en"))$("practice-config").value="flite-en";else if(info.configs.includes("installed.example"))$("practice-config").value="installed.example";if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");await poll();setInterval(poll,700);}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
+(async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));$("practice-config").replaceChildren(...info.configs.filter(x=>!info.cloud_configs.includes(x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));if(info.platform.startsWith("linux")&&info.configs.includes("flite-en"))$("practice-config").value="flite-en";else if(info.configs.includes("installed.example"))$("practice-config").value="installed.example";if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

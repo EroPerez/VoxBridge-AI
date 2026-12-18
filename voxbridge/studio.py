@@ -56,13 +56,20 @@ def build_command(action, data):
     elif action == "start":
         if not LIVE_SUPPORTED or data.get("consent") is not True:
             raise ValueError("Unsupported platform or capture permission missing")
-        out_mode, in_mode = data.get("outMode"), data.get("inMode")
+        listen = data.get("sessionMode","call") == "listen"
+        if data.get("sessionMode","call") not in ("call","listen"):
+            raise ValueError("Invalid session mode")
+        if listen and not sys.platform.startswith("linux"):
+            raise ValueError("Content listening mode currently requires Linux")
+        out_mode, in_mode = ("mute" if listen else data.get("outMode")), data.get("inMode")
+        if listen and in_mode not in ("translate","captions","normalize"):
+            raise ValueError("Select translation or captions for content")
         Route(source, target, out_mode)
         Route(target, source, in_mode)
         raw = bool({"original", "captions"} & {out_mode, in_mode})
         if raw and data.get("original") is not True:
             raise ValueError("Explicit original-audio routing permission required")
-        keys = ["mic", "headphones"]
+        keys = ["headphones"] if listen else ["mic", "headphones"]
         if sys.platform in ("win32", "darwin"):
             keys += ["call-speaker", "send"]
         args = []
@@ -79,7 +86,8 @@ def build_command(action, data):
             command = child_command("adapters.linux.bridge", "start")
         args += ["--my-language", source, "--their-language", target, "--out-mode", out_mode,
                  "--in-mode", in_mode, "--confirm-processed-audio", "--json-events"]
-        delay = data.get("echoDelay")
+        if listen:args += ["--listen-only"]
+        delay = None if listen else data.get("echoDelay")
         if delay is not None:
             if type(delay) is not int or not 0 <= delay <= 400:
                 raise ValueError("Echo delay must be 0–400 ms")
@@ -106,10 +114,12 @@ def list_devices():
             raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
         return json.loads(result.stdout)
     cmd = (child_command("voxbridge.windows_devices") if sys.platform == "win32"
-           else child_command("adapters.linux.bridge", "devices"))
+           else child_command("adapters.linux.bridge", "devices", "--json-devices"))
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=12)
     if result.returncode:
         raise ValueError("Device discovery failed. Check native adapter, audio service and dependencies.")
+    if sys.platform.startswith("linux"):
+        return json.loads(result.stdout)
     devices = {"sources": [], "sinks": []}
     group = None
     label = ""
@@ -141,6 +151,8 @@ class Session:
         self.sequence = 0
         self.call_routes = None
         self.levels = None
+        self.session_mode = "call"
+        self.endpoints = {}
         self.last_contact = time.monotonic()
 
     def append(self, kind, **fields):
@@ -151,6 +163,7 @@ class Session:
         with self.lock:
             return dict(status=self.status, operation=self.operation, events=list(self.events),
                         call_routes=self.call_routes if self.status == "active" else None,
+                        session_mode=self.session_mode, endpoints=self.endpoints if self.status in ("starting","active","stopping") else {},
                         levels=self.levels if self.status == "active" else None,
                         elapsed=int(time.monotonic() - self.started) if self.started is not None else 0)
 
@@ -169,6 +182,9 @@ class Session:
                                           creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
             self.status = "starting" if action == "start" else "working"
             self.operation = action
+            self.session_mode = data.get("sessionMode","call") if action=="start" else "call"
+            endpoint_keys = ("headphones",) if self.session_mode=="listen" else (("mic","headphones","call-speaker","send") if sys.platform in ("win32","darwin") else ("mic","headphones"))
+            self.endpoints = ({key:data[key] for key in endpoint_keys} if action=="start" else {})
             self.started = time.monotonic()
             threading.Thread(target=self.read, args=(self.child,), daemon=True).start()
 
@@ -190,8 +206,9 @@ class Session:
                             if event.get("type") == "call_routes":
                                 microphone,speaker=event.get("microphone"),event.get("speaker")
                                 if (isinstance(speaker,str) and re.fullmatch(r"voxbridge_[0-9a-f]{32}_call_audio",speaker)
-                                    and isinstance(microphone,str) and microphone==speaker.removesuffix("_call_audio")+"_microphone.monitor"):
-                                    self.call_routes={"microphone":microphone,"speaker":speaker}
+                                    and ((event.get("listen_only") is True and microphone is None)
+                                         or (isinstance(microphone,str) and microphone==speaker.removesuffix("_call_audio")+"_microphone.monitor"))):
+                                    self.call_routes={"microphone":microphone,"speaker":speaker,"listen_only":event.get("listen_only") is True}
                                 continue
                             if event.get("type") == "caption" and event.get("channel") in (0, 1):
                                 self.append("caption", channel=event["channel"], original=str(event["original"])[:4000],

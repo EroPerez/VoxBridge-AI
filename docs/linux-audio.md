@@ -47,3 +47,25 @@ Stop with Ctrl+C. The program stops the child streams and unloads session-owned 
 ## Known limitations
 
 No real audio devices or sound server were available to this development environment. The seven Python tests use the real compiled PCM core and simulated server metadata, not live audio. The adapter periodically verifies selected endpoints and stops on a mismatch, but cannot atomically prevent server-side stream relocation in the interval before detection (especially after hotplug). Pulse subprocess buffers also limit deterministic mute latency. A native stream adapter that prevents automatic relocation, robust callbacks, timestamp/drift handling, echo cancellation, and hardware validation remain release gates. The desktop pipeline and Studio implement translation, Hex and optional cloning; no privacy-certified call path or hardware acceptance is claimed.
+
+
+## Listen to YouTube, a browser or local media
+
+1. In Studio select **Escuchar contenido**. Choose the content language and
+   the language you want to hear, plus a physical output.
+2. Select **Traducir y sintetizar** for generated translated speech, or
+   **Original + subtítulos** to hear the media unchanged with translated text
+   (explicit original-audio permission required).
+3. Start the session. No physical microphone or outgoing call sink is opened.
+4. Start playback and, in your desktop's per-application audio mixer (e.g.
+   pavucontrol, Playback tab), choose the displayed session-specific
+   `voxbridge_…_call_audio` output for the player/browser stream only.
+5. Hear the translated phrases through your physical output and view
+   the subtitles. Stop the session and restore the player's previous output.
+
+The per-application mixer is controlled by the user; VoxBridge does not
+move unrelated streams or change the default output. It does not download
+media from websites. Speech recognition can be less accurate for sung
+lyrics or audio mixed with music; translation mode emits synthesized
+speech rather than a remixed song. Only English and Spanish are supported
+by the installed local translation bundle. This dedicated mode is Linux-only.
