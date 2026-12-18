@@ -17,7 +17,7 @@ class Desktop:
         self.config=tk.StringVar(value=str(ROOT/"configs/local.example.json"))
         self.mine=tk.StringVar(value="es");self.theirs=tk.StringVar(value="en")
         self.out_mode=tk.StringVar(value="translate");self.in_mode=tk.StringVar(value="captions")
-        self.mic=tk.StringVar();self.headphones=tk.StringVar()
+        self.mic=tk.StringVar();self.headphones=tk.StringVar();self.call_speaker=tk.StringVar();self.send=tk.StringVar()
         self.status=tk.StringVar(value="Ready — audio capture is off")
         self.cloud=tk.BooleanVar(value=False);self.captions=tk.BooleanVar(value=True)
         self.original=tk.BooleanVar(value=False)
@@ -41,14 +41,16 @@ class Desktop:
             f=ttk.Frame(rows);f.grid(row=0,column=col,sticky="ew",padx=(0,8))
             rows.columnconfigure(col,weight=1);ttk.Label(f,text=name).pack(anchor="w")
             ttk.Combobox(f,textvariable=var,values=values,state="readonly",width=14).pack(fill="x")
-        audio=ttk.LabelFrame(outer,text="Linux live calls",padding=8);audio.pack(fill="x",pady=8)
-        for label,var in (("Microphone source",self.mic),("Headphones sink",self.headphones)):
+        audio=ttk.LabelFrame(outer,text="Live calls (Linux / Windows)",padding=8);audio.pack(fill="x",pady=8)
+        fields=[("Microphone source",self.mic),("Headphones sink",self.headphones)]
+        if sys.platform=="win32":fields.extend([("Call speaker ID",self.call_speaker),("Virtual send ID",self.send)])
+        for label,var in fields:
             r=ttk.Frame(audio);r.pack(fill="x",pady=2);ttk.Label(r,text=label,width=19).pack(side="left")
             ttk.Entry(r,textvariable=var).pack(side="left",fill="x",expand=True)
         ttk.Checkbutton(audio,text="Permit original audio on original/captions routes",variable=self.original).pack(anchor="w")
         ttk.Checkbutton(audio,text="Show ephemeral bilingual captions in this window",variable=self.captions).pack(anchor="w")
         buttons=ttk.Frame(audio);buttons.pack(fill="x",pady=4)
-        state="normal" if sys.platform.startswith("linux") else "disabled"
+        state="normal" if sys.platform.startswith("linux") or sys.platform=="win32" else "disabled"
         ttk.Button(buttons,text="List devices",command=self.devices,state=state).pack(side="left")
         ttk.Button(buttons,text="Start live",command=self.start,state=state).pack(side="left",padx=8)
         ttk.Button(buttons,text="Stop",command=self.stop).pack(side="left")
@@ -91,13 +93,20 @@ class Desktop:
                 self.events.put(("done",code))
         threading.Thread(target=reader,daemon=True).start()
     def devices(self):
-        self.launch(["adapters/linux/bridge.py","devices"],"Device list")
+        if sys.platform=="win32":
+            # Use Python bridge's native executable via a safe fixed script/argument list.
+            self.launch(["-m","voxbridge.windows_devices"],"Device list")
+        else:self.launch(["adapters/linux/bridge.py","devices"],"Device list")
     def start(self):
         try:
             if not self.mic.get() or not self.headphones.get():raise ValueError("Enter the explicit device IDs")
             if not messagebox.askyesno("Start live","Capture selected audio and process it only for this session? Notify other participants and select the printed virtual devices in the call app."):
                 return
-            args=["adapters/linux/bridge.py","start","--mic",self.mic.get(),"--headphones",self.headphones.get(),
+            if sys.platform=="win32":
+                if not self.call_speaker.get() or not self.send.get():raise ValueError("Enter both distinct Windows virtual render endpoint IDs")
+                adapter=["adapters/windows/bridge.py","--call-speaker",self.call_speaker.get(),"--send",self.send.get()]
+            else:adapter=["adapters/linux/bridge.py","start"]
+            args=[*adapter,"--mic",self.mic.get(),"--headphones",self.headphones.get(),
                   "--my-language",self.mine.get(),"--their-language",self.theirs.get(),
                   "--out-mode",self.out_mode.get(),"--in-mode",self.in_mode.get(),"--confirm-processed-audio",*self.command()]
             if self.original.get():args.append("--confirm-original-audio")

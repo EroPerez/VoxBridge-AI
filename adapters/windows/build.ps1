@@ -12,6 +12,8 @@ try {
     $Common = @('/nologo', '/std:c++17', '/EHsc', '/W4', '/WX', '/utf-8', $Inc, $RouterInc)
     & cl.exe @Common native/audio-core/src/vox_audio.cpp adapters/windows/wasapi_bridge.cpp /Fe:build/voxbridge-wasapi.exe /Fo:build/ /link ole32.lib uuid.lib propsys.lib
     if ($LASTEXITCODE -ne 0) { throw 'WASAPI compilation failed' }
+    & cl.exe @Common /LD native/audio-core/src/vox_audio.cpp adapters/windows/wasapi_bridge.cpp /Fe:build/voxbridge-wasapi.dll /Fo:build/ /link ole32.lib uuid.lib propsys.lib
+    if ($LASTEXITCODE -ne 0) { throw 'WASAPI DLL compilation failed' }
     if ($Test) {
         & cl.exe @Common native/audio-core/src/vox_audio.cpp native/audio-core/tests/test_pcm_router.cpp /Fe:build/pcm-router-test.exe /Fo:build/
         if ($LASTEXITCODE -ne 0) { throw 'PCM test compilation failed' }
