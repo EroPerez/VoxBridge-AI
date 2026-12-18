@@ -77,8 +77,13 @@ class Marian:
         for pair,obj in cfg.items():
             if pair not in ("es-en","en-es"): raise ProviderError("Unsupported translation pair")
             model=local_path(obj["model"],base,"dir")
-            src=spm.SentencePieceProcessor(model_file=str(local_path(obj["source_spm"],base)))
-            dst=spm.SentencePieceProcessor(model_file=str(local_path(obj["target_spm"],base)))
+            if obj.get("tokenizer"):
+                from transformers import AutoTokenizer
+                src=AutoTokenizer.from_pretrained(str(local_path(obj["tokenizer"],base,"dir")),local_files_only=True,trust_remote_code=False)
+                dst=None
+            else:
+                src=spm.SentencePieceProcessor(model_file=str(local_path(obj["source_spm"],base)))
+                dst=spm.SentencePieceProcessor(model_file=str(local_path(obj["target_spm"],base)))
             self.models[pair]=(ctranslate2.Translator(str(model),device="cpu",compute_type="int8",
                                     intra_threads=4),src,dst)
     def translate(self,text,source,target):
@@ -87,10 +92,12 @@ class Marian:
         pair=source+"-"+target
         if pair not in self.models:raise ProviderError(f"Missing local translation pair {pair}")
         model,src,dst=self.models[pair]
-        tokens=src.encode(text,out_type=str)
+        tokens=src.convert_ids_to_tokens(src.encode(text)) if dst is None else src.encode(text,out_type=str)
         if len(tokens)>512:raise ProviderError("Translation input exceeds 512 tokens")
         result=model.translate_batch([tokens],beam_size=2,max_decoding_length=512)
-        return text_limit(dst.decode(result[0].hypotheses[0]))
+        hypothesis=result[0].hypotheses[0]
+        if dst is None:return text_limit(src.decode(src.convert_tokens_to_ids(hypothesis),skip_special_tokens=True))
+        return text_limit(dst.decode(hypothesis))
 
 class Piper:
     def __init__(self,cfg,base):

@@ -1,0 +1,19 @@
+name: Real local model integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements-local.txt -r requirements-model-install.txt
+      - run: python scripts/install_models.py --download
+      - run: python scripts/install_models.py --verify
+      - run: python scripts/model_smoke.py

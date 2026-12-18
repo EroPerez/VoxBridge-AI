@@ -23,3 +23,4 @@
 - 18 Python tests passed: 7 Linux adapter tests, 8 pipeline/privacy/synthesis tests, 3 Hex contract tests.
 - 4 core C++ groups and portable PCM router suite passed.
 - Hex protocol and inference orchestration tests use isolated test doubles; no actual Hex running, installed ASR/translation/Piper/XTTS weights, cloud API credentials or physical audio routes were available here. GUI display unavailable; source is syntax checked. No measured live latency.
+- Explicit model installer and genuine model smoke workflow added. Installer verification fails closed if the bundle is missing; model downloads and smoke execution remain pending.

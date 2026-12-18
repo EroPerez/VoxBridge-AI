@@ -64,3 +64,13 @@ References:
 - https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md
 - https://github.com/anomalyco/hex/blob/dev/docs/streams.md
 - https://github.com/idiap/coqui-ai-TTS
+
+### Explicit model bundle installer
+For easier initial setup, use the separate download command (requires Internet and sufficient disk/RAM):
+```sh
+pip install -r requirements-local.txt -r requirements-model-install.txt
+python scripts/install_models.py --download
+python scripts/install_models.py --verify
+python scripts/model_smoke.py
+```
+Then use configs/installed.example.json. The installer resolves and records upstream commit SHAs, only accepts safetensors for pre-conversion Marian weights, and records SHA-256 checksums for the installed bundle. Existing model folders are not overwritten. The verification manifest establishes local consistency, not an independently signed upstream trust guarantee. The optional GitHub workflow "Real local model integration" executes this smoke test with synthetic audio; it must be dispatched explicitly as it downloads model files and heavy dependencies. Neither download nor the genuine model smoke test could be executed in this restricted environment.

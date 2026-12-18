@@ -1,0 +1,4 @@
+huggingface_hub>=0.28,<2
+transformers>=4.50,<5
+torch>=2.6,<3
+sacremoses>=0.1,<1
