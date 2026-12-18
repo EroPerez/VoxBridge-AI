@@ -68,19 +68,33 @@ def license_records(stage):
 
 def download_archive(pair, url, expected, archive):
     print(f"Downloading translation {pair}: {url}", flush=True)
+    if archive.is_symlink():
+        raise ValueError("Invalid archive cache")
+    offset = archive.stat().st_size if archive.exists() else 0
+    if offset and sha256(archive) == expected:
+        return
+    request = urllib.request.Request(url, headers={"Range": f"bytes={offset}-"}) if offset else url
     try:
-        with urllib.request.urlopen(url,timeout=60) as response,archive.open("xb") as out:
-            final=urllib.parse.urlparse(response.geturl())
-            if final.scheme!="https" or final.hostname!="object.pouta.csc.fi":
+        with urllib.request.urlopen(request, timeout=60) as response:
+            final = urllib.parse.urlparse(response.geturl())
+            if final.scheme != "https" or final.hostname != "object.pouta.csc.fi":
                 raise RuntimeError("Unexpected OPUS download destination")
-            total=0
-            while chunk:=response.read(1024*1024):
-                total+=len(chunk)
-                if total>MAX_ARCHIVE:raise RuntimeError("OPUS archive exceeds limit")
-                out.write(chunk)
+            resume = offset and getattr(response, "status", 200) == 206
+            if resume and not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
+                raise RuntimeError("Invalid OPUS resume offset")
+            total = offset if resume else 0
+            with archive.open("ab" if resume else "wb") as out:
+                while chunk := response.read(1024*1024):
+                    total += len(chunk)
+                    if total > MAX_ARCHIVE:
+                        raise RuntimeError("OPUS archive exceeds limit")
+                    out.write(chunk)
+                    if total % (8*1024**2) < len(chunk):
+                        print(f"Downloading {pair} · {total//1048576} MiB", flush=True)
     except (OSError, urllib.error.URLError) as exc:
         raise RuntimeError(f"Translation {pair} download failed at {url}: {exc}") from exc
     if sha256(archive)!=expected:
+        archive.unlink()
         raise RuntimeError(f"Translation {pair} archive SHA-256 mismatch; refusing conversion")
     print(f"Translation {pair}: archive SHA-256 verified", flush=True)
 
@@ -99,53 +113,81 @@ def extract_archive(archive, source):
 
 
 
-def install(destination):
-    require_model_python()
-    from huggingface_hub import snapshot_download,hf_hub_download
+def fetch_whisper(stage, records):
+    from huggingface_hub import snapshot_download
+    repo="Systran/faster-whisper-base"
+    print(f"Downloading speech recognition: {repo}",flush=True)
+    patterns=["config.json","model.bin","tokenizer.json","vocabulary.*","preprocessor_config.json","README.md","LICENSE"]
+    # Use the standard Hugging Face cache, so a failed later stage does not
+    # force a second transfer of Whisper. Copy files, not cache symlinks.
+    snapshot=Path(snapshot_download(repo_id=repo,revision=HF_REVISIONS[repo],
+        allow_patterns=patterns,token=False))
+    whisper=stage/"whisper-base";whisper.mkdir()
+    for pattern in patterns:
+        for path in snapshot.glob(pattern):
+            if path.is_file():shutil.copyfile(path,whisper/path.name)
+    for name in ("config.json","model.bin","tokenizer.json","vocabulary.txt"):
+        if not (whisper/name).is_file():raise RuntimeError(f"Whisper snapshot missing {name}")
+    records[repo] = HF_REVISIONS[repo]
+
+
+def fetch_pair(stage, records, pair, cache=None):
+    url, expected = OPUS_MODELS[pair]
     converter=Path(sysconfig.get_path("scripts"))/("ct2-opus-mt-converter.exe" if sys.platform=="win32" else "ct2-opus-mt-converter")
     if not frozen() and not converter.is_file():raise RuntimeError("CTranslate2 converter missing in the active Python environment; install requirements-local.txt")
     convert=command("ctranslate2.converters.opus_mt") if frozen() else [str(converter)]
-    if destination.exists():raise RuntimeError("Destination exists; verify it or choose a separate empty location")
-    destination.parent.mkdir(parents=True,exist_ok=True)
-    records={}
-    with tempfile.TemporaryDirectory(prefix="vox-models-",dir=destination.parent) as temp:
-        stage=Path(temp)/"models";stage.mkdir()
-        records.update(HF_REVISIONS)
-        repo="Systran/faster-whisper-base"
-        print(f"Downloading speech recognition: {repo}",flush=True)
-        patterns=["config.json","model.bin","tokenizer.json","vocabulary.*","preprocessor_config.json","README.md","LICENSE"]
-        # Use the standard Hugging Face cache, so a failed later stage does not
-        # force a second transfer of Whisper. Copy files, not cache symlinks.
-        snapshot=Path(snapshot_download(repo_id=repo,revision=HF_REVISIONS[repo],
-            allow_patterns=patterns,token=False))
-        whisper=stage/"whisper-base";whisper.mkdir()
-        for pattern in patterns:
-            for path in snapshot.glob(pattern):
-                if path.is_file():shutil.copyfile(path,whisper/path.name)
-        for name in ("config.json","model.bin","tokenizer.json","vocabulary.txt"):
-            if not (whisper/name).is_file():raise RuntimeError(f"Whisper snapshot missing {name}")
-        for pair,(url,expected) in OPUS_MODELS.items():
-            target=stage/pair; target.mkdir()
-            source=target/"source";source.mkdir()
-            archive=target/"original.zip"
-            download_archive(pair,url,expected,archive)
-            records[url]=expected
-            extract_archive(archive,source)
-            print(f"Converting translation {pair} to CTranslate2 INT8",flush=True)
-            subprocess.run([*convert,"--model_dir",str(source),"--output_dir",
-                           str(target/"ct2"),"--quantization","int8"],check=True,timeout=600)
-            for f in ("source.spm","target.spm"):shutil.copyfile(source/f,target/f)
-            for name in ("LICENSE","README.md"):
-                if (source/name).is_file():shutil.copyfile(source/name,target/name)
-            shutil.rmtree(source);archive.unlink()
-        repo="rhasspy/piper-voices";rev=HF_REVISIONS[repo]
-        for prefix,name in VOICES:
-            print(f"Downloading voice: {name}",flush=True)
-            for suffix in (".onnx",".onnx.json"):
-                downloaded=hf_hub_download(repo_id=repo,revision=rev,filename=prefix+"/"+name+suffix,token=False)
-                shutil.copyfile(downloaded,stage/(name+suffix))
-            card=hf_hub_download(repo_id=repo,revision=rev,filename=prefix+"/MODEL_CARD",token=False)
-            shutil.copyfile(card,stage/(name+".MODEL_CARD"))
+    target=stage/pair; target.mkdir()
+    source=target/"source";source.mkdir()
+    archive = cache / (expected + ".part") if cache else target / "original.zip"
+    download_archive(pair,url,expected,archive)
+    records[url]=expected
+    extract_archive(archive,source)
+    print(f"Converting translation {pair} to CTranslate2 INT8",flush=True)
+    subprocess.run([*convert,"--model_dir",str(source),"--output_dir",
+                   str(target/"ct2"),"--quantization","int8"],check=True,timeout=600)
+    for f in ("source.spm","target.spm"):shutil.copyfile(source/f,target/f)
+    for name in ("LICENSE","README.md"):
+        if (source/name).is_file():shutil.copyfile(source/name,target/name)
+    shutil.rmtree(source);archive.unlink()
+    for filename in ("model.bin", "config.json", "shared_vocabulary.json"):
+        if not (target / "ct2" / filename).is_file():
+            raise RuntimeError("Incomplete CTranslate2 output")
+
+
+def fetch_voice(stage, records, name):
+    from huggingface_hub import hf_hub_download
+    prefix = next(prefix for prefix, voice in VOICES if name == voice)
+    repo = "rhasspy/piper-voices"
+    rev = records[repo] = HF_REVISIONS[repo]
+    print(f"Downloading voice: {name}",flush=True)
+    for suffix in (".onnx",".onnx.json"):
+        downloaded=hf_hub_download(repo_id=repo,revision=rev,filename=prefix+"/"+name+suffix,token=False)
+        shutil.copyfile(downloaded,stage/(name+suffix))
+    card=hf_hub_download(repo_id=repo,revision=rev,filename=prefix+"/MODEL_CARD",token=False)
+    shutil.copyfile(card,stage/(name+".MODEL_CARD"))
+
+
+def fetch(stage, records, component, cache=None):
+    require_model_python()
+    if component == "whisper-base":
+        fetch_whisper(stage, records)
+    elif component in OPUS_MODELS:
+        fetch_pair(stage, records, component, cache)
+    else:
+        fetch_voice(stage, records, component)
+
+
+def install(destination):
+    require_model_python()
+    if destination.exists():
+        raise RuntimeError("Destination exists; verify it or choose a separate empty location")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    records = {}
+    with tempfile.TemporaryDirectory(prefix="vox-models-", dir=destination.parent) as temp:
+        stage = Path(temp) / "models"
+        stage.mkdir()
+        for component in COMPONENTS:
+            fetch(stage, records, component)
         for cache in stage.rglob(".cache"):
             if cache.is_dir():shutil.rmtree(cache)
         files={p.relative_to(stage).as_posix():sha256(p) for p in sorted(stage.rglob("*")) if p.is_file()}
@@ -153,15 +195,137 @@ def install(destination):
                                                        "licenses":license_records(stage)},indent=2)+"\n")
         verify_manifest(stage)
         stage.rename(destination)
+
+COMPONENTS = ("whisper-base", *OPUS_MODELS, *(name for _, name in VOICES))
+
+
+def belongs(name, component):
+    return name.startswith(component + "/") if component in ("whisper-base", *OPUS_MODELS) else name in {
+        component + suffix for suffix in (".onnx", ".onnx.json", ".MODEL_CARD")}
+
+
+def change_bundle(root, action, component=None, source=None):
+    """Stage only managed files, verify existing hashes, publish manifest last."""
+    if action not in ("add", "remove", "upgrade", "import"):
+        raise ValueError("Invalid bundle operation")
+    if action != "upgrade" and component not in COMPONENTS:
+        raise ValueError("Unknown component")
+    if root.is_symlink():
+        raise ValueError("Refusing linked model directory")
+    root.mkdir(exist_ok=True, parents=True)
+    lock = root / ".install-lock"
+    lock.mkdir()
+    try:
+        with tempfile.TemporaryDirectory(dir=root.parent, prefix="vb-stage-") as temp:
+            stage = Path(temp) / "new"
+            stage.mkdir()
+            manifest = root / "manifest.json"
+            old = {"files": {}, "repositories": {}}
+            if manifest.exists():
+                if manifest.is_symlink() or manifest.stat().st_size > 4*1024**2:
+                    raise ValueError("Invalid manifest")
+                old = json.loads(manifest.read_text(encoding="utf-8"))
+                if "licenses" in old:
+                    verify_manifest(root)
+                else:
+                    # Legacy manifests may gain license metadata only after every
+                    # recorded hash has passed and its evidence is already present.
+                    from voxbridge.manifest import verify_files
+                    verify_files(root, old)
+            if any(not any(belongs(name, c) for c in COMPONENTS) for name in old["files"]):
+                raise ValueError("Bundle contains custom files. Manage them separately.")
+            if action == "upgrade" and not old["files"]:
+                raise ValueError("No installed manifest")
+            selected = [n for n in old["files"] if component and belongs(n, component)]
+            if action == "remove" and not selected:
+                raise ValueError("Model is not managed")
+            if action in ("add", "import") and selected:
+                raise ValueError("Component already installed")
+            records = dict(old.get("repositories", {}))
+            def copy(src, name):
+                file = src / name
+                if file.is_symlink() or not file.resolve().is_relative_to(src.resolve()):
+                    raise ValueError("Invalid managed file")
+                out = stage / name
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, out)
+            for name in old["files"]:
+                if action != "remove" or name not in selected:
+                    copy(root, name)
+            if action == "add":
+                fetch(stage, records, component, root)
+            if action == "import":
+                imported = verify_manifest(source)
+                names = [name for name in imported["files"] if belongs(name, component)]
+                if not names:
+                    raise ValueError("Component missing from source bundle")
+                for name in names:
+                    copy(source, name)
+                    if sha256(stage / name) != imported["files"][name]:
+                        raise ValueError("Imported model changed during copy")
+                records.update(imported.get("repositories", {}))
+            if action in ("add", "import"):
+                if component == "whisper-base":
+                    required = ["whisper-base/" + f for f in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")]
+                elif component in OPUS_MODELS:
+                    required = [component + "/" + f for f in ("source.spm", "target.spm", "ct2/model.bin", "ct2/config.json", "ct2/shared_vocabulary.json")]
+                else:
+                    required = [component + suffix for suffix in (".onnx", ".onnx.json", ".MODEL_CARD")]
+                if any(not (stage / n).is_file() for n in required):
+                    raise ValueError("Incomplete component")
+            print("Verifying bundle", flush=True)
+            files = {f.relative_to(stage).as_posix(): sha256(f) for f in stage.rglob("*") if f.is_file()}
+            for name, digest in old["files"].items():
+                if name in files and files[name] != digest:
+                    raise ValueError("Existing model changed during update")
+            new = stage / "manifest.json"
+            if files:
+                new.write_text(json.dumps(dict(files=files, repositories=records,
+                                               licenses=license_records(stage)), indent=2), encoding="utf-8")
+                verify_manifest(stage)
+            added = files.keys() - old["files"].keys()
+            removed = old["files"].keys() - files.keys()
+            backup = Path(temp) / "backup"
+            moved = []
+            try:
+                for name in sorted(added | removed):
+                    target = root / name
+                    if not target.resolve().is_relative_to(root.resolve()) or target.is_symlink():
+                        raise ValueError("Invalid destination")
+                    if name in added and target.exists():
+                        raise ValueError("Unmanaged model file already exists")
+                    src, dst = (stage / name, target) if name in added else (target, backup / name)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    src.rename(dst)
+                    moved.append((dst, src))
+                if files:
+                    new.replace(manifest)
+                else:
+                    manifest.unlink()
+            except BaseException:
+                for src, dst in reversed(moved):
+                    src.rename(dst)
+                raise
+    finally:
+        lock.rmdir()
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--destination",type=Path,default=data_root()/"models")
     mode=parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--download",action="store_true",help="Explicitly download models from Hugging Face")
     mode.add_argument("--verify",action="store_true",help="Verify all manifest hashes")
-    args=parser.parse_args();dest=args.destination.resolve()
+    mode.add_argument("--component-action", choices=("add","remove","upgrade","import"))
+    parser.add_argument("--component", choices=COMPONENTS)
+    parser.add_argument("--source", type=Path)
+    args=parser.parse_args();dest=args.destination.absolute()
     try:
         if args.download:install(dest)
+        elif args.component_action:
+            if args.component_action == "import" and not args.source:
+                raise ValueError("Choose a verified source bundle")
+            change_bundle(dest,args.component_action,args.component,args.source)
         else:verify_manifest(dest)
         print("Model files verified:",dest)
     except (RuntimeError,OSError,ImportError,ValueError,subprocess.SubprocessError) as exc:

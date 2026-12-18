@@ -2,9 +2,9 @@
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VoxBridge Studio</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
 <body><div class="shell">
 <aside class="sidebar"><div class="brand"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div><div>voxbridge<span>STUDIO</span></div></div><div class="nav-caption">ESPACIO DE TRABAJO</div>
-<nav><button class="nav active" data-tab="live"><span>◉</span> Conversación en vivo</button><button class="nav" data-tab="practice"><span>♫</span> Practicar pronunciación</button><button class="nav" data-tab="files"><span>▤</span> Archivos de audio</button><button class="nav" data-tab="hex"><span>⬡</span> Integración Hex</button><button class="nav" data-tab="settings"><span>⚙</span> Configuración</button></nav>
+<nav><button class="nav active" data-tab="live"><span>◉</span> Conversación en vivo</button><button class="nav" data-tab="practice"><span>♫</span> Practicar pronunciación</button><button class="nav" data-tab="files"><span>▤</span> Archivos de audio</button><button class="nav" data-tab="models"><span>◈</span> Model Studio</button><button class="nav" data-tab="hex"><span>⬡</span> Integración Hex</button><button class="nav" data-tab="settings"><span>⚙</span> Configuración</button></nav>
 <div class="side-bottom"><div class="privacy"><div class="privacy-icon">◆</div><div><strong>Privacidad primero</strong><small>Sin grabación automática</small></div></div><p>VoxBridge AI · Studio</p></div></aside>
-<main><header><div><div class="eyebrow">TU ESPACIO DE VOZ</div><h1 id="page-title">Conversación en vivo</h1><p id="page-description">Habla con naturalidad, sin barreras de idioma.</p></div><div class="header-status"><div class="status-pill"><span id="status-dot"></span><span id="status-text">Sin sesión</span></div><span id="rec-dot" class="rec-indicator" role="status" hidden>● GRABANDO</span><button id="global-stop" class="danger" hidden>■ Detener</button><div class="avatar">VB</div></div></header>
+<main><header><div><div class="eyebrow">TU ESPACIO DE VOZ</div><h1 id="page-title">Conversación en vivo</h1><p id="page-description">Habla con naturalidad, sin barreras de idioma.</p></div><div class="header-status"><div class="status-pill"><span id="status-dot"></span><span id="status-text">Sin sesión</span></div><span id="rec-dot" class="rec-indicator" role="status" hidden>● GRABANDO</span><button id="global-stop" class="danger" hidden>■ Detener</button><select id="theme" aria-label="Tema"><option value="dark">☾ Oscuro</option><option value="light">☀ Claro</option><option value="system">◐ Sistema</option></select></div></header>
 <div id="error" class="error" role="alert" hidden></div>
 <section id="live" class="page">
 <div class="hero"><div><div class="hero-label"><span class="mini-dot"></span> INTÉRPRETE BIDIRECCIONAL</div><h2>Tu voz, en otro idioma.</h2><p>Elige tus idiomas y conecta tus dispositivos de audio.</p></div><div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="timer"><span>TIEMPO DE SESIÓN</span><strong id="elapsed">00:00</strong></div></div>
@@ -18,7 +18,42 @@
 <section id="practice" class="page" hidden><article class="card workspace"><h3>Escucha la pronunciación estándar</h3><p>Escribe una frase para escucharla con una voz sintetizada localmente. Esto no evalúa tus fonemas ni corrige la gramática.</p><label for="practice-text">Texto a pronunciar</label><textarea id="practice-text" maxlength="4000" rows="4" placeholder="I have no blockers today."></textarea><label for="practice-language">Idioma</label><select id="practice-language"><option value="en">English</option><option value="es">Español</option></select><label for="practice-config">Perfil de voz local</label><select id="practice-config"></select><button class="primary" id="practice-run">Generar pronunciación</button><audio id="practice-audio" controls hidden></audio></article><article class="card workspace"><h3>Comparación fonética</h3><p>Compara una grabación de referencia con tu intento de la misma frase. Utiliza un modelo fonético ONNX instalado localmente.</p><label for="phone-model">Carpeta del modelo fonético verificado</label><input id="phone-model" placeholder="models/phonemes"><label for="phone-reference">Audio de referencia</label><input id="phone-reference" placeholder="Ruta a grabación de referencia"><label for="phone-attempt">Tu grabación</label><input id="phone-attempt" placeholder="Ruta a tu grabación"><button id="phone-run" class="primary">Comparar pronunciación</button><div id="phone-result" aria-live="polite"></div></article></section>
 <section id="files" class="page" hidden><article class="card workspace"><h3>Procesar un archivo local</h3><p>Traduce y sintetiza un archivo de hasta 60 segundos. Usa los idiomas elegidos en la conversación.</p><label for="file-input">Ruta del archivo de audio</label><input id="file-input" placeholder="/home/usuario/audio.wav"><label for="file-output">Ruta de salida WAV (nueva)</label><input id="file-output" placeholder="/home/usuario/traducido.wav"><button class="primary" id="file-run">Procesar archivo</button></article></section>
 <section id="hex" class="page" hidden><article class="card workspace"><h3>Hex · transcripción local</h3><p>Importa un archivo de audio con Hex instalado. Para usar Hex como motor de reconocimiento en vivo selecciona el perfil Hex en Configuración.</p><label for="hex-input">Ruta del archivo de audio</label><input id="hex-input" placeholder="/home/usuario/reunion.wav"><button class="primary" id="hex-run">Transcribir con Hex</button></article></section>
-<section id="settings" class="page" hidden><article class="card workspace"><h3>Procesamiento e inteligencia artificial</h3><p>Selecciona un perfil de modelo instalado. Edita sus rutas en la carpeta configs del repositorio.</p><label for="config">Perfil de modelos</label><select id="config"><option value="installed.example">installed.example</option></select><label class="check"><input id="cloud" type="checkbox"> Autorizar procesamiento externo para perfil híbrido</label><label class="check"><input id="strict" type="checkbox"> Aislamiento de red estricto (Linux, sin Hex)</label><p class="notice">No se descargan modelos durante una sesión. La clonación requiere el perfil XTTS y una muestra de voz propia o autorizada.</p></article></section>
+<section id="models" class="page" hidden>
+<article class="card model-panel">
+<div class="studio-row"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<div><h3>Model Studio</h3><p>VoxBridge AI · Gestión de modelos</p></div>
+<span id="model-privacy" class="tag"></span></div>
+<label for="model-use">Aplicar a</label>
+<select id="model-use"><option value="call">Llamadas</option><option value="listen">Contenido multimedia</option><option value="file">Archivos de audio</option></select>
+<h4>Perfil de rendimiento</h4>
+<div class="performance">
+<button data-preset="fast"><span>ϟ</span>Rápido</button>
+<button data-preset="balanced"><span>☷</span>Equilibrado</button>
+<button data-preset="quality"><span>✧</span>Calidad</button></div>
+<p id="preset-details"></p>
+<div class="stages" role="group" aria-label="Etapa del procesamiento">
+<button data-stage="engine">Transcripción</button><button data-stage="translation">Traducción</button><button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button></div>
+<div class="studio-row"><h3 id="stage-heading"></h3><small id="model-count"></small></div>
+<p>Elige un motor para esta etapa. Se conservan las demás selecciones.</p>
+<div id="model-cards"></div>
+<details class="model-details" open><summary>Configuración del perfil</summary><p id="model-chain"></p>
+<button id="discover-hex" class="secondary">Consultar modelos de Hex</button>
+<div id="hex-catalog" role="status"></div></details>
+<p id="model-save" role="status"></p>
+<details class="model-details" id="library">
+<summary>Modelos locales · descargas y verificación</summary>
+<p id="hardware"></p>
+<p>OPUS-MT se convierte a INT8 al descargarlo. Para importar, selecciona una carpeta de VoxBridge de confianza con su manifiesto.</p>
+<label for="bundle-path">Carpeta de origen para importar</label>
+<input id="bundle-path" placeholder="Ruta local de la carpeta de modelos">
+<div id="bundle-items"></div>
+<div class="studio-row"><button class="secondary" data-operation="verify">Verificar archivos</button>
+<button class="secondary" data-operation="upgrade" hidden>Actualizar manifiesto</button>
+<button class="secondary" data-operation="benchmark">Probar paquete local EN ↔ ES</button></div>
+<p id="job-message" role="status"></p>
+</details>
+</article></section>
+<section id="settings" class="page" hidden><article class="card workspace"><h3>Procesamiento e inteligencia artificial</h3><p>El perfil corresponde al modo de conversación seleccionado. Gestiona los demás usos en Model Studio.</p><label for="config">Perfil de modelos</label><select id="config"><option value="installed.example">installed.example</option></select><label class="check"><input id="cloud" type="checkbox"> Autorizar procesamiento externo para perfil híbrido</label><label class="check"><input id="strict" type="checkbox"> Aislamiento de red estricto (Linux, sin Hex)</label><p class="notice">No se descargan modelos durante una sesión. La clonación requiere el perfil XTTS y una muestra de voz propia o autorizada.</p></article></section>
 <details class="diagnostics"><summary><span class="diag-heading"><strong>Actividad y diagnóstico</strong><small id="diag-summary">Sin actividad</small></span><span class="diag-summary-right"><span id="diag-state" class="diag-state" data-status="idle">Sin sesión</span><span id="platform" class="diag-platform">Local</span></span></summary>
 <div class="diag-content">
   <div id="diag-error" class="error" role="status" hidden></div>

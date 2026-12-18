@@ -28,3 +28,5 @@ mobile-invitations/
 ice-private.json
 
 /release-assets/
+/.studio-preferences.json
+/configs/*.session

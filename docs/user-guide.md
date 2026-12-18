@@ -183,3 +183,29 @@ also use the same confirmation dialog.
 The conversation and content modes are presented as selectable cards. The
 physical microphone and headphone pickers show device names and status inside
 the selected card, with keyboard-accessible lists (arrow keys, Enter and Escape).
+
+### Model Studio
+
+* Elige llamadas, contenido o archivos. Elige por separado transcripción,
+  traducción y voz. La clonación reemplaza la voz y sigue exigiendo
+  un perfil XTTS autorizado. El selector de Configuración restablece las
+  tres etapas juntas para el modo activo.
+* Rápido, equilibrado y calidad ajustan la búsqueda de Whisper y OPUS-MT
+  a 1/1, 1/2 y 4/4 candidatos respectivamente. Elige claro, oscuro o sistema
+  en la cabecera. Los permisos de nube y grabación no se guardan.
+* Abre **Modelos locales** para instalar Whisper Base, cada dirección
+  OPUS-MT o cada voz Piper. La conversión de OPUS a INT8 se ejecuta tras
+  validar la descarga. Si se corta, vuelve a pulsar Descargar. Se pide
+  reanudar al servidor de OPUS y se utiliza la caché de Hugging Face.
+  La instalación desde código requiere las dependencias de
+  requirements-local.txt y requirements-model-install.txt en Python 3.11/3.12.
+* Para importar desde otro equipo indica la carpeta de un paquete VoxBridge
+  de confianza con manifest.json y elige Importar para cada componente.
+  Los hashes detectan cambios pero no autentican al autor del paquete.
+  Actualizar manifiesto añade los registros de licencia a paquetes antiguos
+  después de comprobar los hashes. Conserva una copia antes de eliminar modelos.
+* Verificar comprueba los archivos registrados. Probar paquete local usa
+  installed.example, una frase sintética y el ajuste de rendimiento elegido.
+  No mide la calidad de la traducción ni utiliza el micrófono. Durante una
+  operación no se puede iniciar una sesión. El procesamiento de Hex depende
+  del modelo activo en la aplicación Hex y de su API local de streaming.

@@ -2,9 +2,12 @@
 from pathlib import Path
 import sys
 import threading
+import tempfile
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from voxbridge.studio import Server
+from voxbridge.model_studio import preferences
 from playwright.sync_api import sync_playwright
 from unittest.mock import patch
 
@@ -17,6 +20,10 @@ def main():
     # requiring an audio server on the CI runner.
     devices=patch("voxbridge.studio.list_devices",return_value=fixture)
     devices.start()
+    storage = tempfile.TemporaryDirectory()
+    temporary = patch("voxbridge.studio.preferences",
+                      side_effect=lambda root, configs, *args: preferences(Path(storage.name), configs, *args))
+    temporary.start()
     server = Server()
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
@@ -177,9 +184,40 @@ def main():
             mobile.goto(url)
             mobile.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            mobile.locator('[data-tab="models"]').click()
+            assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            desktop.set_viewport_size({"width":1366,"height":768})
+            assert desktop.locator("#start").bounding_box()["y"] < 730
+            desktop.locator('[data-tab="models"]').click()
+            desktop.locator("#model-use").select_option("listen")
+            desktop.locator("[data-preset=quality]").click()
+            desktop.locator("#model-cards button").filter(has_text="hex.example").click()
+            desktop.locator("[data-stage=translation]").click()
+            desktop.locator("#model-cards button").filter(has_text="cloud.example").click()
+            assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
+            desktop.locator("[data-stage=voice]").click()
+            assert desktop.locator("#model-cards button[aria-pressed=true]").count()==1
+            desktop.locator("#library summary").click()
+            assert desktop.locator("#bundle-items > div").count()==5
+            desktop.locator("#theme").select_option("light")
+            desktop.wait_for_function("document.querySelector('#model-save').textContent.includes('guardadas') && document.documentElement.dataset.theme==='light'")
+            desktop.evaluate("() => saving")
+            desktop.reload()
+            desktop.wait_for_function("document.documentElement.dataset.theme==='light'")
+            assert desktop.locator("#config").input_value()=="installed.example"
+            desktop.locator("[data-mode=listen]").click()
+            assert desktop.locator("#config").input_value()=="hex.example"
+            desktop.locator('[data-tab="models"]').click()
+            assert desktop.locator("[data-preset=quality]").get_attribute("aria-pressed")=="true"
+            assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
+            assert "Hex" in desktop.locator("#model-chain").inner_text()
+            desktop.locator("[data-stage=translation]").click()
+            assert "cloud.example" in desktop.locator("#model-cards button[aria-pressed=true]").inner_text()
             assert not errors, errors
             browser.close()
     finally:
+        temporary.stop()
+        storage.cleanup()
         devices.stop()
         server.shutdown()
         server.server_close()

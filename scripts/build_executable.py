@@ -30,7 +30,7 @@ def main():
         cmd += ["--add-data", f"{trust_policy}:."]
     for module in sorted(MODULES | {"voxbridge.__main__"}):
         cmd += ["--hidden-import", module]
-    for package in ("faster_whisper", "ctranslate2", "sentencepiece", "piper",
+    for package in ("faster_whisper", "ctranslate2", "sentencepiece", "piper", "piper_tts",
                     "onnxruntime", "huggingface_hub", "keyring", "openai", "aiohttp"):
         cmd += ["--collect-all", package]
     for package in ("numpy", "faster-whisper", "ctranslate2", "sentencepiece",
@@ -48,6 +48,10 @@ def main():
     cmd += [str(ROOT / "scripts/desktop_entry.py")]
     (ROOT / "build").mkdir(exist_ok=True)
     subprocess.run(cmd, cwd=ROOT, check=True)
+    contents = target / "VoxBridge" / "_internal"
+    if not any((contents / package / "espeak-ng-data" / "phontab").is_file()
+               for package in ("piper_tts", "piper")):
+        raise RuntimeError("Frozen Piper is missing espeak-ng-data/phontab")
 
 
 if __name__ == "__main__":
