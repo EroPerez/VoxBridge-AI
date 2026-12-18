@@ -4,7 +4,7 @@ import json
 import queue
 import struct
 import time
-from .pipeline import Route,Segmenter,process
+from .pipeline import Route,Segmenter,process_stream
 from .providers import load_providers,ProviderError
 
 MAX_AGE=20
@@ -26,10 +26,17 @@ def worker(config,cloud,routes,requests,results):
             ch,created,pcm=job
             if time.monotonic()-created>MAX_AGE:raise ProviderError("Speech backlog exceeded deadline")
             metrics={"queue_ms":round((time.monotonic()-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
-            original,translation,audio=process(p,pcm,routes[ch],metrics)
-            metrics["output_ms"]=round(len(audio)/32,1)
+            total=0
+            for original,translation,chunk in process_stream(p,pcm,routes[ch],metrics):
+                if chunk is None:
+                    # Text travels ahead of audio so captions render during synthesis.
+                    results.put(("text",ch,created,original,translation,dict(metrics)),timeout=2)
+                elif chunk:
+                    total+=len(chunk)
+                    results.put(("chunk",ch,created,chunk),timeout=2)
             if time.monotonic()-created>MAX_AGE:raise ProviderError("Inference exceeded deadline")
-            results.put(("speech",ch,created,original,translation,audio,metrics),timeout=2)
+            metrics["output_ms"]=round(total/32,1)
+            results.put(("done",ch,created,dict(metrics)),timeout=2)
     except Exception as exc:
         # Never put raw audio or provider exception text into diagnostics.
         try:results.put(("error",type(exc).__name__),timeout=1)
@@ -87,21 +94,28 @@ class LiveProcessor:
         while True:
             try:msg=self.results.get_nowait()
             except queue.Empty:break
-            if msg[0]=="error":raise ProviderError("Inference worker failed; session stopped")
-            if msg[0]!="speech":raise ProviderError("Unexpected inference event")
-            _,ch,created,original,translation,audio,metrics=msg
-            if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
-            if self.json_events:
-                print("VB_EVENT "+json.dumps({"type":"metrics","channel":ch,"latency_ms":round((time.monotonic()-created)*1000),**metrics}),flush=True)
-            if original and self.show_captions:
-                # Strip terminal control characters from untrusted ASR and translation.
-                safe=lambda s:"".join(c for c in s if c.isprintable() or c==" ")
+            kind=msg[0]
+            if kind=="error":raise ProviderError("Inference worker failed; session stopped")
+            if kind=="text":
+                _,ch,created,original,translation,_metrics=msg
+                if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
+                if original and self.show_captions:
+                    # Strip terminal control characters from untrusted ASR and translation.
+                    safe=lambda s:"".join(c for c in s if c.isprintable() or c==" ")
+                    if self.json_events:
+                        print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe(original),"translated":safe(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
+                    else:
+                        print(f"[{'YOU' if ch==0 else 'THEM'}] {safe(original)}",flush=True)
+                        if translation!=original:print(f"  → {safe(translation)}",flush=True)
+            elif kind=="chunk":
+                _,ch,created,data=msg
+                if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
+                yield ch,data
+            elif kind=="done":
+                _,ch,created,metrics=msg
                 if self.json_events:
-                    print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe(original),"translated":safe(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
-                else:
-                    print(f"[{'YOU' if ch==0 else 'THEM'}] {safe(original)}",flush=True)
-                    if translation!=original:print(f"  → {safe(translation)}",flush=True)
-            if audio:yield ch,audio
+                    print("VB_EVENT "+json.dumps({"type":"metrics","channel":ch,"latency_ms":round((time.monotonic()-created)*1000),**metrics}),flush=True)
+            else:raise ProviderError("Unexpected inference event")
         if not self.process.is_alive():raise ProviderError("Inference worker exited")
     def close(self):
         if self.closed:return

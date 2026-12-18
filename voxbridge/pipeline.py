@@ -72,3 +72,47 @@ def process(providers,pcm,route,metrics=None):
         metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
         if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
     return text,translated,audio
+
+def process_stream(providers,pcm,route,metrics=None):
+    """Stream phrase interpretation as (original, translation, chunk) tuples.
+
+    ``chunk`` is None once the text is ready (captions can render before any
+    audio), then one synthesized PCM piece at a time as the local voice
+    produces it. Providers without a streaming contract fall back to a single
+    whole-audio chunk. Mirrors process() bounds: odd-sized or oversized audio
+    and empty TTS output fail closed.
+    """
+    metrics = {} if metrics is None else metrics
+    if route.mode in ("original","mute"):return
+    before=time.perf_counter()
+    text=providers.asr.transcribe(pcm,route.source).strip()
+    metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
+    if not text:return
+    translated=text
+    if route.target!=route.source:
+        before=time.perf_counter()
+        translated=providers.translator.translate(text,route.source,route.target)
+        metrics["translation_ms"]=round((time.perf_counter()-before)*1000,1)
+    if route.mode not in ("translate","normalize"):
+        yield text,translated,None
+        return
+    stream=getattr(providers.tts,"speak_stream",None)
+    if stream is None:
+        yield text,translated,None
+        before=time.perf_counter()
+        audio=providers.tts.speak(translated,route.target)
+        metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
+        if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
+        yield text,translated,audio
+        return
+    yield text,translated,None
+    total=0
+    before=time.perf_counter()
+    for data in stream(translated,route.target):
+        if not data:continue
+        if len(data)%2:raise ProviderError("Invalid TTS audio size")
+        total+=len(data)
+        if total>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
+        metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
+        yield text,translated,data
+    if not total:raise ProviderError("Invalid TTS audio size")
