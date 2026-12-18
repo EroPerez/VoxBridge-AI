@@ -2,15 +2,61 @@ import {route, requiresInference, originalAudio, toBase64, decodePCM} from "./au
 const $=id=>document.getElementById(id);
 let call=null;
 const value=id=>$(id).value;
-function status(text){$("status").textContent=text;}
+function status(text){
+  const element=$("status");element.textContent=text;
+  element.dataset.state=text==="En llamada"?"active":text==="Sin conexión"?"idle":"waiting";
+}
+const languages={es:"Español",en:"English"};
+const modes={original:"Original",translate:"Traducción",normalize:"Pronunciación",captions:"Transcripción",mute:"Silencio"};
+function showSession(visible){
+  $("setup").hidden=visible;$("hero").hidden=visible;$("session").hidden=!visible;
+  $("mobile-app").dataset.view=visible?"call":"setup";
+  if(!visible){$("engine-status").hidden=true;drawWave();}
+}
+function setMuted(muted){const button=$("mute");$("mute-label").textContent=muted?"Activar":"Silenciar";button.setAttribute("aria-pressed",String(muted));button.setAttribute("aria-label",muted?"Activar micrófono":"Silenciar micrófono");}
+function syncFlags(){
+  for(const key of ["mine","theirs"])$(key+"-flag").dataset.language=value(key);
+}
+function syncModes(){for(const key of ["out","in"]){const select=$(key);$(key+"-value").textContent=select.selectedOptions[0].textContent;}}
+function revealToken(show){
+  $("token").type=show?"text":"password";
+  $("reveal-token").setAttribute("aria-pressed",String(show));
+  $("reveal-token").setAttribute("aria-label",show?"Ocultar clave privada":"Mostrar clave privada");
+}
+function drawWave(){
+  const canvas=$("wave-art"),width=canvas.clientWidth,height=canvas.clientHeight;
+  if(!width||!height)return;
+  const scale=Math.min(window.devicePixelRatio||1,3);
+  canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+  const ctx=canvas.getContext("2d");if(!ctx)return;
+  ctx.scale(scale,scale);
+  const gradient=ctx.createLinearGradient(0,0,width,0);
+  gradient.addColorStop(0,"#0075ff15");gradient.addColorStop(.21,"#007bffa0");
+  gradient.addColorStop(.48,"#0dacffdd");gradient.addColorStop(.76,"#18b8ffbd");
+  gradient.addColorStop(1,"#008aff15");
+  for(let n=0;n<28;n++){
+    const t=n/27;ctx.beginPath();
+    for(let x=0;x<=width;x+=2){
+      const u=x/width;
+      const center=height*(.48+.21*Math.sin(u*Math.PI*3.1+1.9));
+      const envelope=Math.sin(Math.PI*u)*(.32+.68*Math.sin(Math.PI*u*.68));
+      const y=center+height*(t-.5)*.8*envelope*Math.sin(u*Math.PI*2.6+.2);
+      if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.lineWidth=.85;ctx.strokeStyle=gradient;ctx.stroke();
+  }
+}
+
+
 function error(text){$("error").textContent=text;$("error").hidden=!text;}
 function appendCaption(channel, original, translated){
   if(!original)return;
   $("empty")?.remove();
-  const row=document.createElement("article");row.className="utterance";
-  const label=document.createElement("strong");label.textContent=channel==="out"?"TÚ":"INTERLOCUTOR";
+  const row=document.createElement("article");row.className="utterance";row.dataset.channel=channel;
+  const label=document.createElement("strong");
+  const icon=document.createElement("span");icon.className="symbol "+(channel==="out"?"mic":"person");icon.setAttribute("aria-hidden","true");label.append(icon, (channel==="out"?"TÚ":"INTERLOCUTOR")+" · "+(channel==="out"?call?.out.source:call?.in.source)?.toUpperCase());
   const text=document.createElement("p");text.textContent=original;
-  const target=document.createElement("span");target.textContent=translated===original?"":translated;
+  const target=document.createElement("span");target.className="translation";target.textContent=translated===original?"":translated;
   row.append(label,text,target);$("captions").append(row);
   while($("captions").children.length>100)$("captions").firstElementChild.remove();
   $("captions").scrollTop=$("captions").scrollHeight;
@@ -68,6 +114,7 @@ class Call {
     if(data.type==="ready"){
       if((requiresInference(this.out)||requiresInference(this.in))&&!data.processing)throw Error("El servidor local o la autorización de ambos participantes no está disponible");
       this.inferenceAllowed=data.processing===true;
+      $("engine-status").hidden=!(this.inferenceAllowed&&(requiresInference(this.out)||requiresInference(this.in)));
       if(Array.isArray(data.iceServers))this.pc.setConfiguration({iceServers:data.iceServers});
       if(requiresInference(this.out)&&!this.muted)this.capture(this.mic,this.out,"out");
       if(this.role==="caller"){await this.pc.setLocalDescription(await this.pc.createOffer());this.ensure();this.publishSDP("offer");}
@@ -133,7 +180,7 @@ class Call {
       for(const entry of this.captures.filter(e=>e.channel==="out")){entry.node.port.postMessage("stop");entry.source.disconnect();entry.node.disconnect();entry.silence.disconnect();}
       this.captures=this.captures.filter(e=>e.channel!=="out");
     }else if(requiresInference(this.out)&&this.inferenceAllowed)this.capture(this.mic,this.out,"out");
-    $("mute").textContent=this.muted?"Activar micrófono":"Silenciar micrófono";
+    setMuted(this.muted);
   }
   fail(e){if(this.closed)return;error(e?.message||"Error de llamada");this.close();}
   close(){
@@ -145,9 +192,17 @@ class Call {
     this.mic?.getTracks().forEach(t=>t.stop());this.sendDest?.stream.getTracks().forEach(t=>t.stop());this.remoteTrack?.stop();
     if(this.ws?.readyState===WebSocket.OPEN){try{this.ws.send(JSON.stringify({type:"end"}));}catch{}}
     this.ws?.close();this.pc?.close();if(this.ctx?.state!=="closed")this.ctx?.close().catch(()=>{});
-    this.token="";if(call===this)call=null;status("Sin conexión");$("setup").hidden=false;$("session").hidden=true;$("join").disabled=false;
+    this.token="";if(call===this)call=null;status("Sin conexión");showSession(false);$("join").disabled=false;
   }
 }
+$("swap").onclick=()=>{
+  const mine=value("mine");$("mine").value=value("theirs");$("theirs").value=mine;syncFlags();
+};
+$("mine").onchange=syncFlags;$("theirs").onchange=syncFlags;
+$("reveal-token").onclick=()=>revealToken($("token").type==="password");
+$("token").onblur=e=>{if(e.relatedTarget!==$("reveal-token"))revealToken(false);};
+$("reveal-token").onblur=e=>{if(e.relatedTarget!==$("token"))revealToken(false);};
+$("out").onchange=syncModes;$("in").onchange=syncModes;syncFlags();syncModes();drawWave();window.addEventListener("resize",drawWave);
 $("join").onclick=async()=>{
   if(call)return;error("");
   try{
@@ -156,14 +211,14 @@ $("join").onclick=async()=>{
     if(!/^[A-Za-z0-9_-]{20,100}$/.test(room)||!/^[A-Za-z0-9_-]{30,100}$/.test(token))throw Error("Comprueba las credenciales de sala");
     const out=route(mine,theirs,value("out")),incoming=route(theirs,mine,value("in"));
     if((requiresInference(out)||requiresInference(incoming))&&!$("processing").checked)throw Error("Autoriza expresamente el motor privado");
-    $("setup").hidden=true;$("session").hidden=false;$("join").disabled=true;$("token").value="";
+    showSession(true);$("join").disabled=true;$("token").value="";revealToken(false);
     $("captions").replaceChildren();const initial=document.createElement("p");initial.id="empty";initial.textContent="Las transcripciones aparecerán aquí.";$("captions").append(initial);
-    $("mute").textContent="Silenciar micrófono";$("route-summary").textContent=mine.toUpperCase()+" → "+theirs.toUpperCase()+" · "+out.mode+" / "+incoming.mode;
+    setMuted(false);$("time").textContent="00:00";$("route-mine").textContent=languages[mine];$("route-theirs").textContent=languages[theirs];$("route-mine-flag").dataset.language=mine;$("route-theirs-flag").dataset.language=theirs;$("route-detail").textContent="Tu voz: "+modes[out.mode]+" · Su voz: "+modes[incoming.mode];
     status("Iniciando");const current=new Call({room,token,role,out,in:incoming,consentProcessing:$("processing").checked});call=current;
     try{await current.start();}catch(e){current.fail(e);}
   }catch(e){error(e.message);}
 };
 $("end").onclick=()=>call?.close();
 $("mute").onclick=()=>{try{call?.toggleMute();}catch(e){call?.fail(e);}};
-document.addEventListener("visibilitychange",()=>{if(document.hidden)call?.close();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){revealToken(false);call?.close();}});
 window.addEventListener("pagehide",()=>call?.close());

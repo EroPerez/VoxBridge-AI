@@ -1,12 +1,100 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>VoxBridge · Llamada privada</title><link rel="stylesheet" href="/mobile/style.css"><script type="module" src="/mobile/app.js"></script></head>
-<body><main><header><div class="brand">◉ voxbridge <small>MOBILE</small></div><div class="pill" id="status" role="status">Sin conexión</div></header>
-<section class="hero"><h1>Llamada privada</h1><p>Habla con otro participante de VoxBridge. La conexión de voz es WebRTC; el motor de IA opcional trabaja en tu servidor personal, no en la nube pública.</p></section>
-<section class="panel" id="setup"><h2>Unirse a una sala</h2><label for="room">ID de sala</label><input id="room" autocomplete="off" spellcheck="false"><label for="role">Tu rol</label><select id="role"><option value="caller">Emisor</option><option value="callee">Receptor</option></select><label for="token">Clave privada de participante</label><input id="token" type="password" autocomplete="off">
-<div class="grid"><div><label for="mine">Tu idioma</label><select id="mine"><option value="es">Español</option><option value="en">English</option></select></div><div><label for="theirs">Su idioma</label><select id="theirs"><option value="en">English</option><option value="es">Español</option></select></div></div>
-<label for="out">Tu audio saliente</label><select id="out"><option value="original">Audio original</option><option value="translate">Traducción sintetizada</option><option value="normalize">Pronunciación estándar</option><option value="captions">Original + transcripción</option><option value="mute">Silencio</option></select>
-<label for="in">Audio entrante</label><select id="in"><option value="original">Audio original</option><option value="captions">Original + transcripción traducida</option><option value="translate">Traducción sintetizada</option><option value="normalize">Pronunciación estándar</option><option value="mute">Silencio</option></select>
-<label class="check"><input id="consent" type="checkbox"> Autorizo usar mi micrófono para esta llamada.</label>
-<label class="check"><input id="processing" type="checkbox"> Ambos podemos enviar frases de esta llamada al motor local del servidor personal. Requiere autorización de los dos.</label>
-<button id="join" class="primary">Unirse a la llamada</button></section>
-<section class="panel" id="session" hidden><div class="top"><h2>Conversación</h2><span id="time">00:00</span></div><p id="route-summary"></p><p class="notice">Usa auriculares. Si cierras o cambias de aplicación, la llamada se detendrá.</p><div id="captions" aria-live="polite"><p id="empty">Las transcripciones aparecerán aquí.</p></div><div class="buttons"><button id="mute" class="secondary">Silenciar micrófono</button><button id="end" class="danger">Finalizar</button></div></section>
-<p id="error" role="alert" hidden></p><footer>Sin historial automático · las credenciales se mantienen en memoria</footer></main></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#061226">
+  <title>VoxBridge · Llamada privada</title>
+  <link rel="stylesheet" href="/mobile/style.css">
+  <script type="module" src="/mobile/app.js"></script>
+</head>
+<body>
+<main id="mobile-app" data-view="setup">
+  <header class="app-header">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>VoxBridge</span></div>
+    <div class="pill" id="status" role="status" data-state="idle">Sin conexión</div>
+  </header>
+
+  <section class="hero" id="hero">
+    <h1>Habla sin <span>barreras</span></h1>
+    <p>Tu voz, en cualquier idioma</p>
+    <canvas id="wave-art" aria-hidden="true"></canvas>
+  </section>
+
+  <section id="setup">
+    <div class="panel room-card">
+      <h2>Unirse a una sala</h2>
+      <label class="sr-only" for="room">ID de sala</label>
+      <div class="field"><span class="symbol hash" aria-hidden="true">#</span><input id="room" autocomplete="off" spellcheck="false" placeholder="ID de sala"></div>
+      <label class="sr-only" for="token">Clave privada de participante</label>
+      <div class="field"><span class="symbol lock" aria-hidden="true"></span><input id="token" type="password" autocomplete="off" placeholder="Clave privada"><button id="reveal-token" class="icon-button" type="button" aria-label="Mostrar clave privada" aria-pressed="false"><span class="symbol eye" aria-hidden="true"></span></button></div>
+      <label class="sr-only" for="role">Tu rol</label>
+      <div class="field"><span class="symbol person" aria-hidden="true"></span><select id="role"><option value="caller">Emisor</option><option value="callee">Receptor</option></select></div>
+    </div>
+
+    <section class="language-section" aria-label="Idiomas y audio">
+      <h2>Idiomas</h2>
+      <div class="languages">
+        <div class="language-card">
+          <label class="sr-only" for="mine">Tu idioma</label>
+          <div class="language-field"><span id="mine-flag" class="flag" data-language="es" aria-hidden="true"></span><select id="mine"><option value="es">Español</option><option value="en">English</option></select></div>
+          <div class="mode-field"><label for="out"><span class="symbol mic" aria-hidden="true"></span>Tu voz</label>
+            <div class="mode-select"><span class="mode-value" id="out-value" aria-hidden="true">Audio original</span><select id="out">
+              <option value="original">Audio original</option>
+              <option value="translate">Traducción sintetizada</option>
+              <option value="normalize">Pronunciación estándar</option>
+              <option value="captions">Original + transcripción</option>
+              <option value="mute">Silencio</option>
+            </select></div>
+          </div>
+        </div>
+        <button id="swap" class="swap" type="button" aria-label="Intercambiar idiomas" title="Intercambiar idiomas">⇄</button>
+        <div class="language-card">
+          <label class="sr-only" for="theirs">Su idioma</label>
+          <div class="language-field"><span id="theirs-flag" class="flag" data-language="en" aria-hidden="true"></span><select id="theirs"><option value="en">English</option><option value="es">Español</option></select></div>
+          <div class="mode-field"><label for="in"><span class="symbol caption" aria-hidden="true"></span>Su voz</label>
+            <div class="mode-select"><span class="mode-value" id="in-value" aria-hidden="true">Audio original</span><select id="in">
+              <option value="original">Audio original</option>
+              <option value="captions">Transcripción traducida</option>
+              <option value="translate">Traducción sintetizada</option>
+              <option value="normalize">Pronunciación estándar</option>
+              <option value="mute">Silencio</option>
+            </select></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="privacy-card">
+      <div class="privacy-header"><span class="symbol lock" aria-hidden="true"></span><h2>Permisos de la llamada</h2></div>
+      <label class="check"><input id="consent" type="checkbox"><span>Autorizo usar mi micrófono para esta llamada.</span></label>
+      <label class="check"><input id="processing" type="checkbox"><span>Autorizo procesar frases en el servidor personal. Requiere permiso de ambos.</span></label>
+    </div>
+    <button id="join" class="primary" type="button"><span class="symbol phone" aria-hidden="true"></span>Unirse a la llamada</button>
+  </section>
+
+  <section id="session" hidden>
+    <div class="call-title"><h1>Conversación</h1><span id="time">00:00</span></div>
+    <div class="call-art" aria-hidden="true"><span class="orbit"><span class="orbit-inner"><i></i><i></i><i></i><i></i><i></i></span></span></div>
+    <div class="route-card">
+      <div class="route-languages" id="route-summary"><span id="route-mine-flag" class="flag" aria-hidden="true"></span><span id="route-mine"></span><span aria-hidden="true">→</span><span id="route-theirs-flag" class="flag" aria-hidden="true"></span><span id="route-theirs"></span></div>
+      <div class="engine-status" id="engine-status" hidden><span class="symbol lock" aria-hidden="true"></span> Motor privado</div>
+    </div>
+    <p id="route-detail"></p>
+    <section class="transcript-panel" aria-label="Transcripción bilingüe">
+      <h2 class="sr-only">Conversación bilingüe</h2>
+      <div id="captions" aria-live="polite"><p id="empty">Las transcripciones aparecerán aquí.</p></div>
+    </section>
+    <div class="call-actions">
+      <p class="notice">Usa auriculares. Salir de la app finaliza la llamada.</p>
+      <div class="buttons">
+        <button id="mute" class="secondary" type="button" aria-pressed="false"><span class="symbol mic" aria-hidden="true"></span><span id="mute-label">Silenciar</span></button>
+        <button id="end" class="danger" type="button"><span class="symbol phone hangup" aria-hidden="true"></span>Finalizar</button>
+      </div>
+    </div>
+  </section>
+  <p id="error" role="alert" hidden></p>
+  <footer><span class="symbol lock" aria-hidden="true"></span> Sin historial automático · credenciales en memoria</footer>
+</main>
+</body>
+</html>

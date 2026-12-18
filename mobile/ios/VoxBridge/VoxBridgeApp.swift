@@ -15,14 +15,15 @@ struct LauncherView: View {
     @State private var origin: URL?
     @State private var message = ""
 
+    private let navy = Color(red: 6/255, green: 18/255, blue: 38/255)
+    private let blue = Color(red: 3/255, green: 112/255, blue: 249/255)
     var body: some View {
-        VStack {
+        VStack(spacing: 0) {
             if let origin {
                 HStack {
-                    Text("VoxBridge").font(.headline)
                     Spacer()
-                    Button("Cerrar") { self.origin = nil }
-                }.padding(.horizontal)
+                    Button("Cerrar servidor") { self.origin = nil }.font(.caption).foregroundStyle(Color(red: 0.62, green: 0.78, blue: 1))
+                }.padding(.horizontal).padding(.vertical, 4)
                 CallWebView(origin: origin)
             } else {
                 VStack(alignment: .leading, spacing: 20) {
@@ -31,8 +32,8 @@ struct LauncherView: View {
                         .foregroundStyle(.secondary)
                     TextField("https://voxbridge.example:9443", text: $address)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.URL).textFieldStyle(.roundedBorder)
-                    Button("Conectar") {
+                        .keyboardType(.URL).padding(14).background(Color(red: 0.075, green: 0.16, blue: 0.27), in: RoundedRectangle(cornerRadius: 10))
+                    Button {
                         guard let components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
                               components.scheme == "https", components.host != nil,
                               components.user == nil, components.password == nil,
@@ -43,12 +44,14 @@ struct LauncherView: View {
                             return
                         }
                         message = ""; origin = url
-                    }.buttonStyle(.borderedProminent)
+                    } label: {
+                        Text("Conectar").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 54)
+                    }.buttonStyle(.borderedProminent).tint(blue).clipShape(RoundedRectangle(cornerRadius: 12))
                     if !message.isEmpty { Text(message).foregroundStyle(.red) }
                     Spacer()
                 }.padding(24)
             }
-        }.preferredColorScheme(.dark)
+        }.background(navy.ignoresSafeArea()).preferredColorScheme(.dark)
             .onChange(of: scenePhase) { phase in
                 // Do not continue capturing a call in the background.
                 if phase == .background { origin = nil }
@@ -93,6 +96,9 @@ struct CallWebView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
         let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = UIColor(red: 6/255, green: 18/255, blue: 38/255, alpha: 1)
+        view.scrollView.backgroundColor = view.backgroundColor
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.load(URLRequest(url: origin.appendingPathComponent("mobile", isDirectory: true)))
