@@ -32,12 +32,14 @@ def wav_bytes(pcm):
         w.setnchannels(1);w.setsampwidth(2);w.setframerate(RATE);w.writeframes(pcm)
     return output.getvalue()
 
+from .runtime import external_env
+
 def decode_audio(data):
     """Decode bounded input using local FFmpeg pipe, no external URL/protocol."""
     if len(data)>64*1024*1024: raise ProviderError("Input exceeds 64 MiB")
     r=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","pipe",
                       "-i","pipe:0","-vn","-t","61","-ar",str(RATE),"-ac","1","-f","s16le","pipe:1"],
-                     input=data,capture_output=True,timeout=60)
+                     input=data,capture_output=True,timeout=60,env=external_env())
     if r.returncode or not r.stdout or len(r.stdout)>MAX_AUDIO or len(r.stdout)%2:
         raise ProviderError("Audio decode failed or exceeds 60 seconds")
     return r.stdout
@@ -47,7 +49,7 @@ def resample(raw,rate):
     if rate==RATE: return raw
     proc=subprocess.run(["ffmpeg","-nostdin","-v","error","-f","s16le","-ar",str(rate),
                          "-ac","1","-i","pipe:0","-ar",str(RATE),"-f","s16le","pipe:1"],
-                        input=raw,capture_output=True,timeout=30)
+                        input=raw,capture_output=True,timeout=30,env=external_env())
     if proc.returncode or not proc.stdout or len(proc.stdout)>MAX_AUDIO: raise ProviderError("Audio resampling failed")
     return proc.stdout
 
@@ -139,7 +141,7 @@ class Flite:
             proc=subprocess.run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",
                       f"flite=textfile=/proc/self/fd/{fd}:voice=slt","-t","61",
                       "-ar",str(RATE),"-ac","1","-f","s16le","pipe:1"],
-                      pass_fds=(fd,),capture_output=True,timeout=30)
+                      pass_fds=(fd,),capture_output=True,timeout=30,env=external_env())
             if proc.returncode or not proc.stdout or len(proc.stdout)>MAX_AUDIO:
                 raise ProviderError("Flite synthesis failed or exceeds 60 seconds")
             return proc.stdout
@@ -243,6 +245,6 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
 def hex_transcribe(path):
     path=Path(path).resolve()
     if not path.is_file() or not shutil.which("hex"):raise ProviderError("Hex executable or audio file unavailable")
-    r=subprocess.run(["hex","transcribe",str(path)],capture_output=True,text=True,timeout=180)
+    r=subprocess.run(["hex","transcribe",str(path)],capture_output=True,text=True,timeout=180,env=external_env())
     if r.returncode:raise ProviderError("Hex transcription failed")
     return r.stdout.strip()

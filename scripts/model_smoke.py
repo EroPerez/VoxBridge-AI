@@ -5,7 +5,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from voxbridge.providers import load_providers
 from voxbridge.pipeline import process,Route
 
-ROOT=Path(__file__).resolve().parents[1]
+from voxbridge.runtime import data_root
+ROOT=data_root()
 def main():
     p=load_providers(ROOT/"configs/installed.example.json")
     # Spoken input is synthesized locally, with no user data or secrets.

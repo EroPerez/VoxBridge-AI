@@ -26,3 +26,5 @@ mobile/ios/build/
 
 mobile-invitations/
 ice-private.json
+
+/release-assets/

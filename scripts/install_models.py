@@ -19,12 +19,14 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from voxbridge.manifest import sha256, verify_manifest
 from voxbridge.python_compat import require_model_python
+from voxbridge.runtime import data_root, frozen, command
 
 def install(destination):
     require_model_python()
     from huggingface_hub import HfApi,snapshot_download,hf_hub_download
     converter=Path(sysconfig.get_path("scripts"))/("ct2-opus-mt-converter.exe" if sys.platform=="win32" else "ct2-opus-mt-converter")
-    if not converter.is_file():raise RuntimeError("CTranslate2 converter missing in the active Python environment; install requirements-local.txt")
+    if not frozen() and not converter.is_file():raise RuntimeError("CTranslate2 converter missing in the active Python environment; install requirements-local.txt")
+    convert=command("ctranslate2.converters.opus_mt") if frozen() else [str(converter)]
     api=HfApi(token=False)
     if destination.exists():raise RuntimeError("Destination exists; verify it or choose a separate empty location")
     destination.parent.mkdir(parents=True,exist_ok=True)
@@ -62,7 +64,7 @@ def install(destination):
                     total+=item.file_size
                     if total>2*1024**3:raise RuntimeError("OPUS extracted files exceed limit")
                     with z.open(item) as src,(source/name).open("xb") as dst:shutil.copyfileobj(src,dst)
-            subprocess.run([str(converter),"--model_dir",str(source),"--output_dir",
+            subprocess.run([*convert,"--model_dir",str(source),"--output_dir",
                            str(target/"ct2"),"--quantization","int8"],check=True,timeout=600)
             for f in ("source.spm","target.spm"):shutil.copyfile(source/f,target/f)
             shutil.rmtree(source);archive.unlink()
@@ -81,7 +83,7 @@ def install(destination):
         stage.rename(destination)
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--destination",type=Path,default=ROOT/"models")
+    parser.add_argument("--destination",type=Path,default=data_root()/"models")
     mode=parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--download",action="store_true",help="Explicitly download models from Hugging Face")
     mode.add_argument("--verify",action="store_true",help="Verify all manifest hashes")

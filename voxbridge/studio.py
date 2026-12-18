@@ -17,7 +17,9 @@ import webbrowser
 from .pipeline import Route
 from .providers import load_config, text_limit
 
-ROOT = Path(__file__).resolve().parents[1]
+from .runtime import command as child_command, data_root
+
+ROOT = data_root()
 ASSETS = Path(__file__).parent / "ui"
 CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
 LIVE_SUPPORTED = sys.platform.startswith("linux") or sys.platform in ("win32", "darwin")
@@ -28,7 +30,7 @@ def build_command(action, data):
         raise ValueError("Invalid request")
     if action == "hex":
         if data.get("strict"):raise ValueError("Hex host integration cannot run under strict network isolation")
-        return [sys.executable, "-m", "voxbridge", "hex-import", str(Path(data["input"]).expanduser().resolve())]
+        return child_command("voxbridge", "hex-import", Path(data["input"]).expanduser().resolve())
     config = data.get("config")
     if config not in CONFIGS:
         raise ValueError("Select a configuration")
@@ -48,7 +50,7 @@ def build_command(action, data):
         if not src.is_file() or dst.exists() or dst.suffix.lower() != ".wav":
             raise ValueError("Select an existing input and a new WAV output")
         args = ["--source", source, "--target", target, "--input", str(src), "--output", str(dst)]
-        command = [sys.executable, "-m", "voxbridge", "process"]
+        command = child_command("voxbridge", "process")
         strict_action = "process"
     elif action == "start":
         if not LIVE_SUPPORTED or data.get("consent") is not True:
@@ -69,11 +71,11 @@ def build_command(action, data):
                 raise ValueError("Select all required audio endpoints")
             args += ["--" + key, value]
         if sys.platform == "win32":
-            command = [sys.executable, str(ROOT / "adapters/windows/bridge.py")]
+            command = child_command("adapters.windows.bridge")
         elif sys.platform == "darwin":
-            command = [sys.executable, str(ROOT / "adapters/macos/bridge.py"), "start"]
+            command = child_command("adapters.macos.bridge", "start")
         else:
-            command = [sys.executable, str(ROOT / "adapters/linux/bridge.py"), "start"]
+            command = child_command("adapters.linux.bridge", "start")
         args += ["--my-language", source, "--their-language", target, "--out-mode", out_mode,
                  "--in-mode", in_mode, "--confirm-processed-audio", "--json-events"]
         delay = data.get("echoDelay")
@@ -98,12 +100,12 @@ def list_devices():
     if not LIVE_SUPPORTED:
         return {"sources": [], "sinks": []}
     if sys.platform == "darwin":
-        result = subprocess.run([sys.executable, str(ROOT / "adapters/macos/bridge.py"), "devices"], capture_output=True, text=True, timeout=12)
+        result = subprocess.run(child_command("adapters.macos.bridge", "devices"), capture_output=True, text=True, timeout=12)
         if result.returncode:
             raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
         return json.loads(result.stdout)
-    cmd = ([sys.executable, "-m", "voxbridge.windows_devices"] if sys.platform == "win32"
-           else [sys.executable, str(ROOT / "adapters/linux/bridge.py"), "devices"])
+    cmd = (child_command("voxbridge.windows_devices") if sys.platform == "win32"
+           else child_command("adapters.linux.bridge", "devices"))
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=12)
     if result.returncode:
         raise ValueError("Device discovery failed. Check native adapter, audio service and dependencies.")
@@ -305,8 +307,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Speech task already running")
                 try:
                     if self.server.session.child is not None:raise ValueError("Stop the running session first")
-                    cmd=[sys.executable,"-m","voxbridge.pronunciation","--model",data["model"],
-                         "--reference",data["reference"],"--attempt",data["attempt"]]
+                    cmd=child_command("voxbridge.pronunciation","--model",data["model"],
+                         "--reference",data["reference"],"--attempt",data["attempt"])
                     if data.get("strict"):
                         from .offline import isolate
                         cmd=isolate(cmd)
@@ -328,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Voice synthesis already running")
                 try:
                     if self.server.session.child is not None:raise ValueError("Stop the running session first")
-                    cmd=[sys.executable,"-m","voxbridge.speech_preview",str(ROOT / CONFIGS[config]),data["language"]]
+                    cmd=child_command("voxbridge.speech_preview",ROOT / CONFIGS[config],data["language"])
                     if data.get("strict"):
                         from .offline import isolate
                         cmd=isolate(cmd)

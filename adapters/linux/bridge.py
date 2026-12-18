@@ -23,6 +23,8 @@ NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 
+from voxbridge.runtime import resources, external_env
+
 class BridgeError(RuntimeError):
     pass
 
@@ -109,7 +111,7 @@ class Pulse:
 
     def command(self, *args):
         r = subprocess.run(["pactl", "--server", self.server, *args],
-                           capture_output=True,text=True,timeout=3,check=False)
+                           capture_output=True,text=True,timeout=3,check=False,env=external_env())
         if r.returncode:
             raise BridgeError(f"pactl {args[0]} failed: {r.stderr.strip()[:300]}")
         return r.stdout
@@ -157,7 +159,7 @@ class Pulse:
                "--client-name=VoxBridge","--stream-name="+name]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if capture else subprocess.PIPE,
                              stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                             stderr=None,bufsize=0,start_new_session=True)
+                             stderr=None,bufsize=0,start_new_session=True,env=external_env())
         self.children.append(p)
         return p, name
 
@@ -349,7 +351,7 @@ def main():
     parser.add_argument("--vad-threshold",type=int,default=350)
     parser.add_argument("--show-captions",action="store_true")
     parser.add_argument("--json-events",action="store_true")
-    parser.add_argument("--library",type=Path,default=ROOT/"build/libvox_audio.so")
+    parser.add_argument("--library",type=Path,default=resources()/"build/libvox_audio.so")
     try:
         run(parser.parse_args())
         return 0
