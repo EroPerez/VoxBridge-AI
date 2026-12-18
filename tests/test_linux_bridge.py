@@ -92,7 +92,7 @@ class LinuxBridgeTests(unittest.TestCase):
         with patch.object(bridge,"Pulse",return_value=pulse),patch.object(bridge,"local_server"), \
              patch.object(bridge,"Core"),patch("voxbridge.live.LiveProcessor"),patch.object(bridge,"pump") as pump:
             bridge.run(args)
-        pulse.device.assert_called_once_with("sinks","physical")
+        self.assertEqual([call.args for call in pulse.device.call_args_list],[("sinks","physical")]*2)
         pulse.virtual_sink.assert_called_once_with("call_audio")
         self.assertEqual(pulse.spawn.call_args_list[0].args,(True,"voxbridge_session_call_audio.monitor","capture_remote"))
         self.assertEqual(pulse.spawn.call_args_list[1].args,(False,"physical","listen_remote"))
@@ -146,7 +146,11 @@ class LinuxBridgeTests(unittest.TestCase):
         p.data["source-outputs"]=[{"source":4,"properties":{"media.name":"capture"}}]
         self.assertTrue(p.validate_routes(expected))
         p.data["source-outputs"][0]["source"]=5
-        with self.assertRaises(bridge.BridgeError): p.validate_routes(expected)
+        with self.assertRaisesRegex(bridge.BridgeError,"capture moved from source #4 to #5"): p.validate_routes(expected)
+        p.data["source-outputs"][0]["source"]="4"
+        self.assertTrue(p.validate_routes(expected))
+        p.data["source-outputs"]=[]
+        with self.assertRaisesRegex(bridge.BridgeError,"capture disappeared"):p.validate_routes(expected)
     def test_cleanup_only_owned_module(self):
         p=FakePulse()
         n=p.virtual_sink("microphone")
@@ -158,6 +162,29 @@ class LinuxBridgeTests(unittest.TestCase):
         q.data["modules"]=[{"index":12,"name":"module-null-sink","argument":"sink_name=unrelated"}]
         with patch("sys.stderr"): q.close()
         self.assertNotIn(("unload-module","12"),q.calls)
+    def test_cleanup_normalized_arguments_and_owner(self):
+        for argument in ('sink_name="voxbridge_test_microphone"', ""):
+            p=FakePulse()
+            name=p.virtual_sink("microphone")
+            p.data["modules"]=[{"index":"12","name":"module-null-sink","argument":argument}]
+            p.data["sinks"]=[{"name":name,"owner_module":12}]
+            p.close()
+            self.assertIn(("unload-module","12"),p.calls)
+        q=FakePulse();q.virtual_sink("microphone")
+        q.data["modules"]=[{"index":12,"name":"module-null-sink","argument":"sink_name=other"}]
+        q.data["sinks"]=[{"name":"voxbridge_test_microphone","owner_module":12}]
+        with patch("sys.stderr"):q.close()
+        self.assertNotIn(("unload-module","12"),q.calls)
+
+    def test_spawn_disables_automatic_target_relocation(self):
+        p=FakePulse();p.server="unix:/test"
+        with patch.object(bridge.subprocess,"Popen") as start:
+            p.spawn(False,"physical","listen_remote")
+        cmd=start.call_args.args[0]
+        self.assertIn("--device=physical",cmd)
+        for flag in ("node.dont-reconnect","node.dont-fallback","node.dont-move"):
+            self.assertIn("--property="+flag+"=true",cmd)
+
     def test_no_remote_server_fallback(self):
         with patch.dict(os.environ,{"PULSE_SERVER":"tcp:example.com"}):
             with patch.object(Path,"stat",side_effect=FileNotFoundError):

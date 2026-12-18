@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import selectors
+import shlex
 import shutil
 import signal
 import stat
@@ -181,7 +182,12 @@ class Pulse:
         cmd = ["parec" if capture else "pacat", "--server="+self.server,
                "--device="+device, "--raw", "--format=s16ne", "--rate=16000",
                "--channels=1","--latency-msec=40","--process-time-msec=20",
-               "--client-name=VoxBridge","--stream-name="+name]
+               "--client-name=VoxBridge","--stream-name="+name,
+               # PipeWire/WirePlumber must not move this private stream or fall
+               # back to a different source/sink when the selected target vanishes.
+               "--property=node.dont-reconnect=true",
+               "--property=node.dont-fallback=true",
+               "--property=node.dont-move=true"]
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if capture else subprocess.PIPE,
                              stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                              stderr=None,bufsize=0,start_new_session=True,env=external_env())
@@ -192,12 +198,37 @@ class Pulse:
         for kind, field, routes in expected:
             streams = self.listing(kind)
             for name, idx in routes.items():
+                role=name.removeprefix(self.prefix+"_")
                 hits = [s for s in streams if s.get("properties",{}).get("media.name")==name]
                 if not hits and allow_missing:
                     return False
-                if len(hits)!=1 or hits[0].get(field)!=idx:
-                    raise BridgeError("Audio stream disappeared or changed endpoint; stopped")
+                if not hits:
+                    raise BridgeError(f"Audio route {role} disappeared (expected {field} #{idx}); stopped. Reconnect/select the device and restart.")
+                if len(hits)!=1:
+                    raise BridgeError(f"Audio route {role} is ambiguous; stopped.")
+                actual=hits[0].get(field)
+                # pactl versions can represent indices as JSON numbers or strings.
+                if str(actual)!=str(idx):
+                    raise BridgeError(f"Audio route {role} moved from {field} #{idx} to #{actual}; stopped. Select the intended device and restart.")
         return True
+
+    @staticmethod
+    def owns_module(module, idx, arg, sinks):
+        if str(module.get("index"))!=str(idx) or module.get("name")!="module-null-sink":
+            return False
+        # The exact generated sink name plus its module index is required.
+        name=arg.removeprefix("sink_name=")
+        try:
+            tokens=shlex.split(str(module.get("argument","")))
+        except ValueError:
+            tokens=[]
+        names=[token.split("=",1)[1] for token in tokens if token.startswith("sink_name=")]
+        if names:
+            return names==[name]
+        # Some PipeWire versions return empty/normalized module argument text.
+        # Only accept a unique exact sink whose owner_module is the returned ID.
+        matches=[sink for sink in sinks if sink.get("name")==name and str(sink.get("owner_module"))==str(idx)]
+        return len(matches)==1
 
     def close(self):
         errors = []
@@ -215,11 +246,13 @@ class Pulse:
                     if f: f.close()
         for idx,arg in reversed(self.modules):
             try:
-                matches = [m for m in self.listing("modules") if m.get("index")==idx
-                           and m.get("name")=="module-null-sink"
-                           and arg in str(m.get("argument","")).split()]
-                if matches: self.command("unload-module",str(idx))
-                else: errors.append(f"Module {idx} no longer matches ownership; left untouched")
+                candidates=[m for m in self.listing("modules") if str(m.get("index"))==str(idx)]
+                if not candidates:
+                    continue # the audio server already removed it
+                sinks=self.listing("sinks")
+                if len(candidates)==1 and self.owns_module(candidates[0],idx,arg,sinks):
+                    self.command("unload-module",str(idx))
+                else:errors.append(f"Module {idx} no longer matches ownership; left untouched")
             except (BridgeError, OSError, subprocess.SubprocessError, ValueError) as exc:
                 errors.append(str(exc))
         self.modules.clear(); self.children.clear()
@@ -333,6 +366,10 @@ def run(args):
             from voxbridge.echo import AcousticFilter
             echo=AcousticFilter(args.echo_delay_ms)
         if stop:return
+        # Device IDs can change while heavyweight models initialize. Resolve
+        # the same explicit hardware name again before opening any stream.
+        mic=None if listen else pulse.device("sources",args.mic)
+        headphones=pulse.device("sinks",args.headphones)
         outgoing=None if listen else pulse.virtual_sink("microphone")
         incoming=pulse.virtual_sink("call_audio")
         out_idx=None if listen else pulse.index("sinks",outgoing)
