@@ -15,7 +15,7 @@ import time
 import webbrowser
 
 from .pipeline import Route
-from .providers import load_config
+from .providers import load_config, text_limit
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = Path(__file__).parent / "ui"
@@ -226,6 +226,7 @@ class Server(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.session = Session()
+        self.speech_lock = threading.Lock()
         self.closed_event = threading.Event()
         def monitor():
             while not self.closed_event.wait(1):
@@ -249,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(content)
     def host_ok(self):
@@ -285,6 +286,28 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             data = json.loads(self.rfile.read(length))
             action = self.path.removeprefix("/api/")
+            if action == "speak":
+                config = data.get("config")
+                if config not in CONFIGS or data.get("language") not in ("en", "es"):
+                    raise ValueError("Select a local voice profile and language")
+                cfg, _ = load_config(ROOT / CONFIGS[config])
+                if cfg.get("profile", "local") != "local":
+                    raise ValueError("Voice practice requires a local profile")
+                if data.get("strict"):
+                    raise ValueError("Voice practice in strict mode is not available in Studio; use the strict CLI")
+                text = text_limit(data.get("text"))
+                if not self.server.speech_lock.acquire(blocking=False):
+                    raise ValueError("Voice synthesis already running")
+                try:
+                    result = subprocess.run([sys.executable, "-m", "voxbridge.speech_preview",
+                                             str(ROOT / CONFIGS[config]), data["language"]],
+                                            input=text.encode("utf-8"), stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, cwd=ROOT, timeout=90)
+                    if result.returncode or not result.stdout.startswith(b"RIFF") or len(result.stdout) > 2_000_000:
+                        raise ValueError("Speech preview failed; check model paths and dependencies")
+                    return self.reply(200, result.stdout, "audio/wav")
+                finally:
+                    self.server.speech_lock.release()
             if action in ("start", "file", "hex"):
                 self.server.session.start(action, data)
             elif action == "stop":
@@ -294,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply(404, {"error": "Not found"})
             self.reply(200, self.server.session.snapshot())
-        except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
             self.reply(400, {"error": str(exc)})
 
 

@@ -110,3 +110,13 @@ No actual browser/GUI rendering was possible in the restricted build
 environment. The HTTP API, authorization, command construction and routing
 contracts are regression tested. The visual preview is a design rendition,
 not a captured screenshot.
+
+### Pronunciation practice without a downloaded AI model (Linux)
+
+Open Studio's **Practicar pronunciación** screen and select the `flite-en`
+profile. With FFmpeg built with Flite, enter an English phrase; the local
+backend returns a WAV that can be played directly in the browser. Text is
+passed via stdin, not command-line arguments, and no persistent WAV is
+created by the backend. Installed Piper/authorized XTTS profiles can be
+selected for other supported voices. This is pronunciation reference
+synthesis, not scoring or phoneme-level error detection.

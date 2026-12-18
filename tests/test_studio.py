@@ -1,4 +1,9 @@
 import json
+import shutil
+import subprocess
+import sys
+import wave
+import io
 import threading
 import unittest
 from urllib.request import Request, urlopen
@@ -64,6 +69,23 @@ class StudioTest(unittest.TestCase):
             self.assertIn("--confirm-original-audio", cmd)
             config["inMode"] = "translate"
             self.assertNotIn("--confirm-original-audio", build_command("start", config))
+    def test_voice_practice_rejects_cloud_and_strict(self):
+        for config, strict in [("cloud.example", False), ("flite-en", True)]:
+            with self.assertRaises(HTTPError) as context:
+                self.request("/api/speak", {"config":config, "language":"en", "text":"Hello", "strict":strict})
+            self.assertEqual(context.exception.code, 400)
+    def test_real_voice_practice(self):
+        if not sys.platform.startswith("linux") or not shutil.which("ffmpeg"):
+            self.skipTest("Flite requires Linux FFmpeg")
+        filters = subprocess.run(["ffmpeg","-filters"],capture_output=True,text=True).stdout
+        if "flite" not in filters:
+            self.skipTest("FFmpeg lacks Flite")
+        with self.request("/api/speak", {"config":"flite-en","language":"en","text":"I have no blockers today."}) as response:
+            self.assertEqual(response.headers.get_content_type(), "audio/wav")
+            with wave.open(io.BytesIO(response.read())) as wav:
+                self.assertEqual(wav.getframerate(),16000)
+                self.assertEqual(wav.getnchannels(),1)
+                self.assertGreater(wav.getnframes(),8000)
     def test_cloud_requires_consent_and_strict_is_local(self):
         config = dict(config="cloud.example", mine="es", theirs="en", consent=True,
                       mic="mic", headphones="out", outMode="translate", inMode="translate")
