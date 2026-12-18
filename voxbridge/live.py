@@ -10,7 +10,7 @@ from .providers import load_providers,ProviderError
 MAX_AGE=20
 MAX_QUEUE=4
 
-def worker(config,cloud,routes,requests,results):
+def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
     try:
         needs=set()
         for r in routes:
@@ -24,17 +24,26 @@ def worker(config,cloud,routes,requests,results):
             job=requests.get()
             if job is None:break
             ch,created,pcm=job
-            if time.monotonic()-created>MAX_AGE:raise ProviderError("Speech backlog exceeded deadline")
+            if time.monotonic()-created>max_age:raise ProviderError("Speech backlog exceeded deadline")
             metrics={"queue_ms":round((time.monotonic()-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
             total=0
+            canceled=False
             for original,translation,chunk in process_stream(p,pcm,routes[ch],metrics):
+                if time.monotonic()-created>max_age:
+                    # Closing the generator stops in-flight synthesis mid-phrase.
+                    canceled=True
+                    break
                 if chunk is None:
                     # Text travels ahead of audio so captions render during synthesis.
                     results.put(("text",ch,created,original,translation,dict(metrics)),timeout=2)
                 elif chunk:
                     total+=len(chunk)
                     results.put(("chunk",ch,created,chunk),timeout=2)
-            if time.monotonic()-created>MAX_AGE:raise ProviderError("Inference exceeded deadline")
+            if canceled or time.monotonic()-created>max_age:
+                # Stale phrases are canceled instead of killing the session;
+                # newer speech keeps flowing and nothing stale can play out.
+                results.put(("canceled",ch,created,round((time.monotonic()-created)*1000,1)),timeout=2)
+                continue
             metrics["output_ms"]=round(total/32,1)
             results.put(("done",ch,created,dict(metrics)),timeout=2)
     except Exception as exc:
@@ -111,6 +120,10 @@ class LiveProcessor:
                 _,ch,created,data=msg
                 if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
                 yield ch,data
+            elif kind=="canceled":
+                _,ch,created,latency=msg
+                if self.json_events:
+                    print("VB_EVENT "+json.dumps({"type":"canceled","channel":ch,"latency_ms":latency}),flush=True)
             elif kind=="done":
                 _,ch,created,metrics=msg
                 if self.json_events:

@@ -133,7 +133,7 @@
       "segment cancellation and independent playback rate",
       "no overdue or stale playback"
     ],
-    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler that rejects stale or overdue speech. Streaming is end-to-end: providers expose a speak_stream() chunk contract, the inference worker streams captions ahead of audio and delivers PCM per chunk, and the audio bridges consume it incrementally. Segment cancellation and independent playback rate remain open."
+    "notes": "Local Piper/Flite/XTTS synthesis implemented with a bounded playback scheduler. Streaming is end-to-end (provider speak_stream contract, worker streams captions ahead of audio, bridges consume incrementally). Stale phrases are canceled mid-synthesis with a visible diagnostic while the session keeps serving newer speech; queue overflows and stale backlog still fail closed. Independent playback-rate control and hardware validation remain open."
   },
   {
     "id": "F4-01",
@@ -233,6 +233,6 @@
       "test egress, latency, accessibility and privacy",
       "document compatibility and known limitations"
     ],
-    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. Platform signing, mobile and hardware acceptance remain open."
+    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. In-process egress contract tests (local processing makes no external connections; cloud rejected before any connection) and static Studio accessibility contracts (named controls/buttons, valid label references, live regions) added. Platform signing, runtime accessibility in browser, mobile and hardware acceptance remain open."
   }
 ]
