@@ -1,5 +1,6 @@
 """Bounded subprocess worker for live phrase interpretation."""
 import multiprocessing as mp
+import json
 import queue
 import time
 from .pipeline import Route,Segmenter,process
@@ -32,11 +33,12 @@ def worker(config,cloud,routes,requests,results):
         except queue.Full:pass
 
 class LiveProcessor:
-    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False):
+    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False):
         if len(routes)!=2:raise ValueError("Two routes required")
         self.routes=routes
         self.segmenters=[Segmenter(threshold),Segmenter(threshold)]
         self.show_captions=show_captions
+        self.json_events=json_events
         ctx=mp.get_context("spawn")
         self.requests=ctx.Queue(MAX_QUEUE)
         self.results=ctx.Queue(MAX_QUEUE)
@@ -76,8 +78,11 @@ class LiveProcessor:
             if original and self.show_captions:
                 # Strip terminal control characters from untrusted ASR and translation.
                 safe=lambda s:"".join(c for c in s if c.isprintable() or c==" ")
-                print(f"[{'YOU' if ch==0 else 'THEM'}] {safe(original)}",flush=True)
-                if translation!=original:print(f"  → {safe(translation)}",flush=True)
+                if self.json_events:
+                    print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe(original),"translated":safe(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
+                else:
+                    print(f"[{'YOU' if ch==0 else 'THEM'}] {safe(original)}",flush=True)
+                    if translation!=original:print(f"  → {safe(translation)}",flush=True)
             if audio:yield ch,audio
         if not self.process.is_alive():raise ProviderError("Inference worker exited")
     def close(self):

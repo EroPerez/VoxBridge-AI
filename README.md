@@ -32,3 +32,13 @@ This checks that the target is private and skips issues with matching stable IDs
 ### Ownership
 
 Private repository; project license not yet selected. External components retain their own licenses. No third-party model weights are bundled.
+
+### VoxBridge Studio
+
+Launch the local control interface with `python -m voxbridge.studio`.
+It connects to the actual live audio and model pipeline, with device discovery,
+route controls, bilingual captions, file processing, Hex, explicit local
+transcript export and local/optional hybrid settings. No web server is exposed
+outside the host. See [the user guide](docs/user-guide.md) and
+[macOS CoreAudio routing](docs/macos-audio.md) for requirements and validation
+limits.

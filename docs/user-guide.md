@@ -81,3 +81,32 @@ For local in-process models, an optional Bubblewrap launcher creates an isolated
 python3 -m voxbridge.offline --config configs/installed.example.json live -- --mic MIC_ID --headphones SINK_ID --my-language es --their-language en --out-mode translate --in-mode captions --confirm-processed-audio --confirm-original-audio --show-captions
 ```
 For a simple test, replace the action with `speak` and use configs/flite-en.json plus `-- --text "Hello" --target en --output spoken.wav`. Hex's host loopback server and hybrid/cloud profiles are deliberately rejected by this launcher. Existing filesystem rights and Unix audio sockets are retained. The namespace blocks direct network access, but not intentional forwarding to a call service or indirect connections through preexisting local Unix socket services. This is not a full filesystem sandbox. Namespace setup was blocked by the current environment; test the launcher on the target Linux host before using it.
+
+## VoxBridge Studio (modern local interface)
+
+```sh
+python -m voxbridge.studio
+```
+
+The app opens your default browser to a randomly assigned loopback port;
+it has no public server, external assets or analytics. Select your installed
+model profile in Configuración, detect or enter device IDs, choose both
+languages and routes, explicitly authorize original audio when using captions,
+and start the session. The activity panel prints the actual virtual devices
+to select in your meeting app. Studio receives structured bilingual captions
+from the actual live worker and shows its measured processing delay in the
+internal events. Clearing removes the current in-memory log; exporting
+caption text is explicit and creates a local browser download. There is no
+automatic audio recording or history. Closing the terminal stops the child;
+loss of the Studio status connection for 30 seconds stops live capture.
+Do not share the launch URL: it contains an ephemeral local authorization token.
+
+The web interface adapts its layout to small screens, but does not support
+remote access or mobile call audio interception. Windows and macOS require
+independent virtual audio cables; see docs/windows-audio.md and
+docs/macos-audio.md. Linux creates its own virtual endpoint pair.
+
+No actual browser/GUI rendering was possible in the restricted build
+environment. The HTTP API, authorization, command construction and routing
+contracts are regression tested. The visual preview is a design rendition,
+not a captured screenshot.

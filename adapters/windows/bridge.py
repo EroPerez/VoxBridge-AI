@@ -75,6 +75,7 @@ def main():
     parser.add_argument("--confirm-original-audio",action="store_true")
     parser.add_argument("--allow-cloud",action="store_true")
     parser.add_argument("--show-captions",action="store_true")
+    parser.add_argument("--json-events",action="store_true")
     a=parser.parse_args()
     if sys.platform!="win32":
         print("Windows WASAPI adapter requires Windows 10/11",file=sys.stderr);return 1
@@ -84,7 +85,7 @@ def main():
     p=audio=None
     try:
         routes=(Route(a.my_language,a.their_language,a.out_mode),Route(a.their_language,a.my_language,a.in_mode))
-        p=LiveProcessor(a.config,a.allow_cloud,routes,show_captions=a.show_captions)
+        p=LiveProcessor(a.config,a.allow_cloud,routes,show_captions=a.show_captions,json_events=a.json_events)
         audio=WindowsAudio(a.library,(a.mic,a.call_speaker,a.send,a.headphones))
         print("ACTIVE: selected endpoints, generated speech on processed routes. Ctrl+C to stop.",flush=True)
         loop(audio,p)

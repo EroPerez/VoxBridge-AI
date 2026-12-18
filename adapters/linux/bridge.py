@@ -279,7 +279,7 @@ def run(args):
             from voxbridge.pipeline import Route
             routes=(Route(args.my_language,args.their_language,args.out_mode),
                     Route(args.their_language,args.my_language,args.in_mode))
-            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions)
+            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events)
         if stop:return
         outgoing=pulse.virtual_sink("microphone")
         incoming=pulse.virtual_sink("call_audio")
@@ -329,6 +329,7 @@ def main():
     parser.add_argument("--in-mode",choices=("original","captions","translate","normalize","mute"),default="translate")
     parser.add_argument("--vad-threshold",type=int,default=350)
     parser.add_argument("--show-captions",action="store_true")
+    parser.add_argument("--json-events",action="store_true")
     parser.add_argument("--library",type=Path,default=ROOT/"build/libvox_audio.so")
     try:
         run(parser.parse_args())
