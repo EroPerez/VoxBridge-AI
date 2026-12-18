@@ -53,11 +53,34 @@ python3 -m voxbridge hex-import example.wav
 ## Authorized voice cloning
 Install coqui-tts and compatible local XTTS model files per upstream documentation. Review the specific model license. Use configs/voice-clone.example.json, replace paths, and set consent to own_or_authorized_voice only after verifying ownership/permission. The reference file remains user-managed; do not use someone else's voice without authorization. Inform participants of generated speech. No voice embedding or reference is uploaded or copied by the app. CPU latency may be unsuitable for live calls.
 
+## Opt-in encrypted meeting history
+Audio is never recorded. With explicit consent, VoxBridge can keep a local, encrypted transcript history of meetings (bilingual captions) with a configurable retention period. Enroll first; this generates a random key stored in the native OS credential vault (Keychain, Secret Service/KWallet, Windows Credential Manager) and creates the database under the VoxBridge data directory:
+```sh
+python -m voxbridge.history enroll --keyring-profile mi-historial
+python -m voxbridge.history list
+python -m voxbridge.history show --session 1 --keyring-profile mi-historial
+python -m voxbridge.history prune
+python -m voxbridge.history delete --session 1 --confirm-delete
+```
+Transcript segments are sealed with AES-GCM (scrypt KDF) before storage; only bounded metadata (timestamps, languages, retention, segment count) is stored in clear text so listings never expose content. A locked store refuses transcript reads. In Studio, enable "Grabar la transcripción de esta reunión", confirm the disclosure and enter the keyring profile; a red GRABANDO indicator is visible while recording and the meeting is saved encrypted when the session stops. Expired meetings are pruned automatically on open. Import an existing meeting recording with your local ASR (optionally translated):
+```sh
+python -m voxbridge.history import --config configs/installed.example.json --input reunion.wav --source es --target en --retention-days 30
+```
+Headless or keyring-less hosts may instead keep the passphrase in an owner-only file and pass `--passphrase-file`. A read-only Model Context Protocol server exposes the history to MCP clients (for example Hex or other assistants); it can only list meetings and read transcripts, never write or delete:
+```sh
+python -m voxbridge.mcp --keyring-profile mi-historial
+```
+MCP client configuration example:
+```json
+{"mcpServers":{"voxbridge-history":{"command":"python","args":["-m","voxbridge.mcp","--keyring-profile","mi-historial"]}}}
+```
+Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
+
 ## Optional cloud
 Install requirements-cloud.txt, configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
 
 ## Privacy and limitations
-Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. No app audio recording or persistent history is enabled. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. Windows native audio requires real SDK/driver validation, and a Windows WASAPI DLL-based live AI path is implemented but not compiled or hardware-validated here. macOS/mobile live adapters remain open.
+Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. Audio is never recorded; persistent transcript history is disabled unless explicitly enabled, then encrypted locally with retention. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. Windows native audio requires real SDK/driver validation, and a Windows WASAPI DLL-based live AI path is implemented but not compiled or hardware-validated here. macOS/mobile live adapters remain open.
 
 References:
 - https://github.com/SYSTRAN/faster-whisper
@@ -97,8 +120,10 @@ and start the session. The activity panel prints the actual virtual devices
 to select in your meeting app. Studio receives structured bilingual captions
 from the actual live worker and shows its measured processing delay in the
 internal events. Clearing removes the current in-memory log; exporting
-caption text is explicit and creates a local browser download. There is no
-automatic audio recording or history. Closing the terminal stops the child;
+caption text is explicit and creates a local browser download. Audio is never
+recorded; transcript history stays off unless explicitly enabled and, when
+enabled, is encrypted locally with retention (see the meeting history
+section above). Closing the terminal stops the child;
 loss of the Studio status connection for 30 seconds stops live capture.
 Do not share the launch URL: it contains an ephemeral local authorization token.
 

@@ -61,7 +61,7 @@ python3 scripts/publish_issues.py --repo EroPerez/voxbridge-ai --dry-run
 python3 scripts/publish_issues.py --repo EroPerez/voxbridge-ai
 ```
 
-This checks that the target is private and skips issues with matching stable IDs. Do not run multiple publishers concurrently.
+This checks that the target is private and skips issues with matching stable IDs. Use `--update` to refresh existing issue bodies from the backlog notes. Do not run multiple publishers concurrently.
 
 ### Ownership
 
@@ -72,7 +72,9 @@ Private repository; project license not yet selected. External components retain
 Launch the local control interface with `python -m voxbridge.studio`.
 It connects to the actual live audio and model pipeline, with device discovery,
 route controls, bilingual captions, file processing, Hex, explicit local
-transcript export and local/optional hybrid settings. No web server is exposed
+transcript export and local/optional hybrid settings. Audio is never recorded;
+an opt-in, encrypted meeting history with retention and a read-only MCP server
+is documented in the [user guide](docs/user-guide.md). No web server is exposed
 outside the host. See [the user guide](docs/user-guide.md) and
 [macOS CoreAudio routing](docs/macos-audio.md) for requirements and validation
 limits.
