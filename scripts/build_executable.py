@@ -1,0 +1,54 @@
+"""Freeze VoxBridge and bundle local inference libraries, UI and native audio bridge."""
+import argparse
+from pathlib import Path
+import subprocess
+import ssl
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from voxbridge.python_compat import require_model_python
+from voxbridge.runtime import MODULES
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+    args = parser.parse_args()
+    require_model_python()
+    target = args.dist.resolve()
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+           "--onedir", "--console", "--name", "VoxBridge", "--distpath", str(target),
+           "--workpath", str(ROOT / "build/freeze"), "--specpath", str(ROOT / "build"),
+           "--paths", str(ROOT), "--exclude-module", "TTS", "--exclude-module", "torch",
+           "--exclude-module", "tensorflow", "--exclude-module", "transformers"]
+    for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
+        cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
+    # Preserve a host Python's rejected-CA policy if it includes one.
+    trust_policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
+    if trust_policy.is_file():
+        cmd += ["--add-data", f"{trust_policy}:."]
+    for module in sorted(MODULES | {"voxbridge.__main__"}):
+        cmd += ["--hidden-import", module]
+    for package in ("faster_whisper", "ctranslate2", "sentencepiece", "piper",
+                    "onnxruntime", "huggingface_hub", "keyring", "openai", "aiohttp"):
+        cmd += ["--collect-all", package]
+    for package in ("numpy", "faster-whisper", "ctranslate2", "sentencepiece",
+                    "piper-tts", "onnxruntime", "huggingface-hub", "keyring", "openai", "aiohttp"):
+        cmd += ["--copy-metadata", package]
+    if sys.platform == "darwin":
+        cmd += ["--collect-all", "sounddevice", "--collect-all", "_sounddevice_data"]
+    binaries = (["voxbridge-wasapi.dll", "voxbridge-wasapi.exe"] if sys.platform == "win32"
+                else ["libvox_audio.so"] if sys.platform.startswith("linux") else [])
+    for name in binaries:
+        path = ROOT / "build" / name
+        if not path.is_file():
+            raise FileNotFoundError(f"Native audio adapter not built: {path}")
+        cmd += ["--add-binary", f"{path}:build"]
+    cmd += [str(ROOT / "scripts/desktop_entry.py")]
+    (ROOT / "build").mkdir(exist_ok=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    main()

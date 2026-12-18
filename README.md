@@ -6,6 +6,12 @@ Local-first bidirectional speech assistant for desktop and mobile, independently
 
 The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. The CLI now supports real offline speech synthesis, configurable local ASR/translation/TTS, local Hex phrase transcription, explicit optional cloud inference and an authorized local XTTS adapter. Only built-in English synthesis and portable contracts have been executed here; install models and validate live audio on your machine. Audio capture requires explicit activation. See the [user guide](docs/user-guide.md).
 
+### Compiled releases
+
+See [binary releases](docs/releases.md) to generate Linux, Windows, macOS,
+Android and iOS artifacts with GitHub Actions. A version tag builds and creates
+a draft GitHub Release with checksums after every build succeeds.
+
 ### Install on Linux, macOS or Windows
 
 Use **CPython 3.12** (3.11 also supported). Python 3.13+ is not qualified for the full model stack.

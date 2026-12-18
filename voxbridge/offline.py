@@ -8,7 +8,9 @@ import shutil
 import sys
 from .providers import load_config,ProviderError
 
-ROOT=Path(__file__).resolve().parents[1]
+from .runtime import command as child_command, data_root
+
+ROOT=data_root()
 def isolate(child):
     if not sys.platform.startswith("linux"):
         raise ProviderError("Strict offline launcher requires Linux")
@@ -29,8 +31,8 @@ def command(config,action,args):
         raise ProviderError("Cloud access and overriding configuration are forbidden")
     if action not in ("speak","translate","process","live"):
         raise ProviderError("Unsupported strict offline operation")
-    child=([sys.executable,str(ROOT/"adapters/linux/bridge.py"),"start"] if action=="live"
-           else [sys.executable,"-m","voxbridge",action])
+    child=(child_command("adapters.linux.bridge","start") if action=="live"
+           else child_command("voxbridge",action))
     # Network only: retain caller's existing filesystem rights and local Unix sound socket.
     return isolate([*child,"--config",str(Path(config).resolve()),*args])
 

@@ -8,6 +8,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from voxbridge.runtime import resources
 from voxbridge.live import LiveProcessor
 from voxbridge.pipeline import Route
 
@@ -69,7 +70,7 @@ def loop(audio,processor,stopping=lambda:False,echo=None):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for key in ("mic","call-speaker","send","headphones","config"):parser.add_argument("--"+key,required=True)
-    parser.add_argument("--library",type=Path,default=ROOT/"build/voxbridge-wasapi.dll")
+    parser.add_argument("--library",type=Path,default=resources()/"build/voxbridge-wasapi.dll")
     parser.add_argument("--my-language",choices=("en","es"),default="es")
     parser.add_argument("--their-language",choices=("en","es"),default="en")
     for mode in ("out-mode","in-mode"):
