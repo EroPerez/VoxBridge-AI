@@ -4,7 +4,7 @@ const token = location.hash.slice(1) || sessionStorage.getItem("voxbridge-token"
 if (location.hash) { sessionStorage.setItem("voxbridge-token", token); history.replaceState(null, "", "/"); }
 const names = {live:["Conversación en vivo","Habla con naturalidad, sin barreras de idioma."],practice:["Practicar pronunciación","Escucha una voz local y practica tus frases."],files:["Archivos de audio","Traduce y sintetiza audio desde tu equipo."],hex:["Integración Hex","Conecta tu motor de reconocimiento local."],settings:["Configuración","Controla los modelos y la privacidad."]};
 let info = null, lastEvents = [], lastState = null, polling = false, sessionBusy=false, activeEndpoints={};
-function showError(message) { $("error").textContent=message; $("error").hidden=!message; }
+function showError(message) { $("error").textContent=message; $("error").hidden=!message; $("diag-error").textContent=message; $("diag-error").hidden=!message; }
 async function api(path, body) {
  const opts = {headers:{"X-VoxBridge-Token":token}};
  if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
@@ -105,6 +105,78 @@ $("practice-run").onclick=async()=>{
  }catch(e){showError(e.message);}finally{button.disabled=false;}
 };
 $("export").onclick=()=>{const captions=lastEvents.filter(e=>e.kind==="caption");if(!captions.length)return;if(!confirm("¿Guardar una copia local de la transcripción visible?"))return;const text=captions.map(e=>`[${e.time}] ${e.channel===0?"Tú":"Interlocutor"}: ${e.original}\n${e.translated}`).join("\n\n");const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="voxbridge-transcripcion.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+const logLevels={success:"Correcto",info:"Información",warning:"Advertencia",error:"Error"};
+const logComponents={session:"Sesión",engine:"Motor IA",audio:"Audio",routing:"Rutas",runtime:"Sistema",result:"Resultado"};
+const logMessages={
+ session_start:"Operación iniciada",engine_loading:"Cargando los modelos de IA…",engine_ready:"Modelos de IA inicializados",
+ capture_active:"Captura de audio activa · sin grabación automática",stop_requested:"Deteniendo la sesión",
+ invalid_event:"Evento interno inválido descartado",watchdog:"Studio desconectado durante 30 s; deteniendo captura"
+};
+function logMessage(e){
+ if(e.code==="route_microphone")return "Micrófono virtual: "+e.text.slice("Call microphone:".length).trim();
+ if(e.code==="route_speaker")return "Salida virtual: "+e.text.slice("Call speaker:".length).trim();
+ if(e.code==="session_finished")return (e.exit_code===0?"Operación finalizada":"Operación terminada con error")+" (código "+e.exit_code+"). Captura apagada.";
+ return logMessages[e.code]||e.text||"";
+}
+function logLevel(e){return Object.hasOwn(logLevels,e.level)?e.level:"info";}
+function logComponent(e){return logComponents[e.component]||"Sistema";}
+function logTime(e){return new Date(e.time).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit",second:"2-digit"});}
+function visibleLogs(){
+ const filter=value("log-filter"),query=value("log-search").trim().toLocaleLowerCase("es");
+ return lastEvents.filter(e=>e.kind==="log"&&(filter==="all"||logLevel(e)===filter)&&(!query||
+ [logMessage(e),e.text,logComponent(e),logLevels[logLevel(e)]].join(" ").toLocaleLowerCase("es").includes(query)));
+}
+function renderLogs(){
+ const all=lastEvents.filter(e=>e.kind==="log"),filtered=visibleLogs();
+ const warnings=all.filter(e=>logLevel(e)==="warning").length,errors=all.filter(e=>logLevel(e)==="error").length;
+ $("diag-summary").textContent=all.length?all.length+" eventos · "+errors+" errores · "+warnings+" avisos":"Sin actividad";
+ $("log-count").textContent=filtered.length+" de "+all.length+" eventos · recientes primero";
+ $("log-copy").disabled=!filtered.some(e=>!e.sensitive);
+ $("log-clear").disabled=!lastEvents.some(e=>e.kind==="log"||e.kind==="metrics");
+ const rows=filtered.slice().reverse().map(e=>{
+  const row=document.createElement("div");row.className="diag-log-row";row.dataset.level=logLevel(e);
+  const time=document.createElement("time");time.dateTime=e.time;time.textContent=logTime(e);
+  const level=document.createElement("span");level.className="diag-level";level.textContent=logLevels[logLevel(e)];
+  const component=document.createElement("span");component.className="diag-component";component.textContent=logComponent(e);
+  const message=document.createElement("span");message.className="diag-message";message.textContent=logMessage(e);
+  if(e.sensitive){const note=document.createElement("small");note.textContent="Resultado privado · excluido de la copia";message.append(note);}
+  row.append(time,level,component,message);return row;
+ });
+ if(!rows.length){const empty=document.createElement("p");empty.className="diag-empty";empty.textContent=all.length?"Ningún evento coincide con el filtro.":"Aún no hay eventos. Inicia una sesión para ver los motores y las rutas de audio.";rows.push(empty);}
+ $("logs").replaceChildren(...rows);
+}
+function displayMetrics(state){
+ const metrics=state.events.filter(e=>e.kind==="metrics"),latest=metrics.at(-1);
+ const fields={"metric-latency":"latency_ms","metric-asr":"asr_ms","metric-translation":"translation_ms","metric-tts":"tts_ms","metric-queue":"queue_ms"};
+ for(const [id,key] of Object.entries(fields)){
+  const amount=latest?.[key];$(id).textContent=Number.isFinite(amount)?Math.round(amount).toLocaleString("es-ES")+" ms":"—";
+ }
+ $("metric-summary").textContent=latest?metrics.length+" segmentos medidos · "+(latest.channel===0?"Tu voz":listening()?"Contenido":"Interlocutor"):"Sin mediciones de inferencia";
+}
+function displayDiagnosticStatus(state,states){
+ $("diag-state").textContent=states[state.status]||state.status;$("diag-state").dataset.status=state.status;
+ const active=state.status==="active",peaks=state.levels;
+ $("diag-signal").hidden=!active;
+ if(active){
+  if(!Array.isArray(peaks))$("diag-signal").textContent="Captura activa · esperando primera medición de señal.";
+  else if(peaks.every(p=>p===0))$("diag-signal").textContent="Sin señal en las entradas · comprueba el dispositivo y la ruta virtual.";
+  else $("diag-signal").textContent=(listening()?"Contenido":"Micrófono e interlocutor")+" · señal de entrada detectada (no implica reconocimiento).";
+ }
+}
+$("log-filter").onchange=$("log-search").oninput=renderLogs;
+$("log-clear").onclick=()=>{ $("copy-status").hidden=true;$("log-copy-fallback").hidden=true;act("clear-diagnostics"); };
+$("log-copy").onclick=async()=>{
+ const entries=visibleLogs().filter(e=>!e.sensitive);
+ if(!entries.length)return;
+ const body=entries.map(e=>logTime(e)+" | "+logLevels[logLevel(e)]+" | "+logComponent(e)+" | "+logMessage(e)).join("\n");
+ const latest=lastEvents.filter(e=>e.kind==="metrics").at(-1);
+ const timing=latest?["latency_ms","asr_ms","translation_ms","tts_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):"Sin mediciones";
+ const report="VoxBridge Studio · diagnóstico local\n"+timing+"\n"+body;
+ const fallback=$("log-copy-fallback");fallback.hidden=true;
+ try{await navigator.clipboard.writeText(report);$("copy-status").textContent="Diagnóstico copiado. Revisa los identificadores y rutas locales antes de compartirlo.";}
+ catch(e){fallback.value=report;fallback.hidden=false;fallback.focus();fallback.select();$("copy-status").textContent="No se pudo acceder al portapapeles. Copia manualmente el texto seleccionado.";}
+ $("copy-status").hidden=false;
+};
 function render(state){
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
  $("status-text").textContent=states[state.status]||state.status;$("status-dot").className=state.status==="active"?"online":state.status==="error"?"failed":state.status==="idle"?"":"busy";
@@ -128,14 +200,13 @@ function render(state){
  for(const [index,id] of ["mic-level","remote-level"].entries()){
   const peak=state.levels?.[index]??0;$(id).value=peak;$(id+"-text").textContent=peak>0?"Señal · "+Math.round(100*peak/32768)+" %":"Sin señal";
  }
+ displayDiagnosticStatus(state,states);
  const fingerprint=state.status+":"+state.events.map(e=>e.id).join(",");
  if(lastState===fingerprint)return;lastState=fingerprint;lastEvents=state.events;
  const captions=state.events.filter(e=>e.kind==="caption");$("export").disabled=!captions.length;
  if(captions.length){$("transcript").replaceChildren(...captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;}));$("transcript").scrollTop=$("transcript").scrollHeight;}
  else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent=state.status==="starting"?"Cargando modelos locales…":active?"Esperando voz":state.status==="error"?"No se pudo mantener la sesión":"La conversación aparecerá aquí";const p=document.createElement("p");p.textContent=state.status==="starting"?"El primer inicio puede tardar unos segundos.":active?($("captions").checked?(listening()?"Reproduce contenido y conéctalo a la salida virtual. Los subtítulos aparecen por frases.":"Habla y haz una pausa breve. Para oír la traducción en la llamada, conecta los dispositivos virtuales."):"Los subtítulos están desactivados en esta sesión."):state.status==="error"?"Consulta Actividad y diagnóstico para corregir el problema.":"Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
- const metrics=state.events.filter(e=>e.kind==="metrics");
- const latest=metrics.at(-1);$("metric-summary").textContent=latest?("Última frase · "+(latest.latency_ms??0)+" ms desde fin de segmento · ASR "+(latest.asr_ms??0)+" ms · Traducción "+(latest.translation_ms??0)+" ms · TTS "+(latest.tts_ms??0)+" ms"):"Sin mediciones de inferencia.";
- $("logs").textContent=state.events.filter(e=>e.kind==="log").map(e=>e.text).join("\n")||"Sin actividad.";
+ displayMetrics(state);renderLogs();
 }
 async function poll(){if(polling)return;polling=true;try{render(await api("status"));}catch(e){showError("Conexión local no disponible: "+e.message);}finally{polling=false;}}
 (async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));$("practice-config").replaceChildren(...info.configs.filter(x=>!info.cloud_configs.includes(x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));if(info.platform.startsWith("linux")&&info.configs.includes("flite-en"))$("practice-config").value="flite-en";else if(info.configs.includes("installed.example"))$("practice-config").value="installed.example";if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

@@ -49,6 +49,8 @@ class LiveProcessor:
         self.results=ctx.Queue(MAX_QUEUE)
         self.process=ctx.Process(target=worker,args=(str(config),allow_cloud,routes,self.requests,self.results),daemon=True)
         self.closed=False
+        if self.json_events:
+            print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_loading"}),flush=True)
         self.process.start()
         try:
             deadline=time.monotonic()+120
@@ -59,6 +61,8 @@ class LiveProcessor:
                         raise ProviderError("Inference worker did not initialize")
                     continue
                 if msg[0]!="ready":raise ProviderError("Inference worker initialization failed; check model paths/dependencies")
+                if self.json_events:
+                    print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_ready"}),flush=True)
                 break
         except BaseException:
             self.close()

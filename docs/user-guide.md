@@ -127,3 +127,17 @@ synthesis, not scoring or phoneme-level error detection.
 See [production-readiness.md](production-readiness.md) for the source
 installer, optional native acoustic echo cancellation, phoneme comparison,
 encrypted voice enrollment, benchmarks and actual host acceptance commands.
+
+
+### Actividad y diagnóstico
+
+Expand **Actividad y diagnóstico** to see real session state, model initialization,
+audio routing and runtime events, with local time, severity and component.
+The latest measured inference segment shows recognition, translation, speech
+synthesis, queue wait and latency measured from segment end (not complete media
+playback latency). A dash indicates missing measurement, not zero processing time.
+Filter by severity or search event text. Copying is explicit and excludes
+caption events and raw file/Hex transcription output; live adapter diagnostics
+may still include local device identifiers or paths, so review before sharing.
+**Limpiar diagnóstico** removes only log and metric events. Clearing the
+transcript removes only captions. Both stay in bounded session memory.
