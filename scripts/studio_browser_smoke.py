@@ -6,9 +6,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from voxbridge.studio import Server
 from playwright.sync_api import sync_playwright
+from unittest.mock import patch
 
 
 def main():
+    fixture={"sources":[{"id":"alsa_input.test","name":"Micrófono integrado","default":True,"state":"RUNNING"},
+                        {"id":"bluez_input.00:11:22:33:44:55","name":"Auriculares","kind":"bluetooth","muted":True,"state":"SUSPENDED"}],
+             "sinks":[{"id":"alsa_output.test","name":"Altavoces","default":True}]}
+    # Device metadata is injected; the actual HTTP/UI path is exercised without
+    # requiring an audio server on the CI runner.
+    devices=patch("voxbridge.studio.list_devices",return_value=fixture)
+    devices.start()
     server = Server()
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
@@ -21,6 +29,19 @@ def main():
             url = server.origin + "/#" + server.token
             desktop.goto(url)
             desktop.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
+            desktop.wait_for_function("document.querySelector('#mic').options.length===3")
+            assert desktop.locator("#mic").input_value()=="alsa_input.test"
+            assert desktop.locator("#mic option").nth(1).inner_text().startswith("Micrófono integrado")
+            desktop.locator("#mic").select_option("bluez_input.00:11:22:33:44:55")
+            assert "Silenciado" in desktop.locator("#mic-detail").inner_text()
+            desktop.locator("#refresh").click()
+            desktop.wait_for_function("!document.querySelector('#refresh').disabled")
+            assert desktop.locator("#mic").input_value()=="bluez_input.00:11:22:33:44:55"
+            desktop.locator("#session-mode").select_option("listen")
+            assert not desktop.locator("#mic-controls").is_visible()
+            assert desktop.locator("#listen-help").is_visible()
+            desktop.locator("#session-mode").select_option("call")
+            assert desktop.locator("#mic-controls").is_visible()
             assert desktop.locator("#inMode").input_value() == "translate"
             desktop.locator("#inMode").select_option("captions")
             assert desktop.locator("#route-consent").is_visible()
@@ -63,6 +84,7 @@ def main():
             assert not errors, errors
             browser.close()
     finally:
+        devices.stop()
         server.shutdown()
         server.server_close()
         worker.join()

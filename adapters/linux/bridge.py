@@ -124,6 +124,29 @@ class Pulse:
             raise BridgeError("Invalid pactl response")
         return data
 
+    def devices(self):
+        result = {}
+        for group, singular in (("sources", "source"), ("sinks", "sink")):
+            try:
+                default = self.command("get-default-"+singular).strip()
+            except (BridgeError, subprocess.SubprocessError):
+                default = ""
+            devices = []
+            for item in self.listing(group):
+                name = item.get("name", "")
+                if not DEVICE_NAME.fullmatch(name) or name.startswith(("-", "voxbridge_")):
+                    continue
+                if group == "sources" and (name.endswith(".monitor") or
+                    item.get("monitor_of_sink") not in (None, 4294967295, "4294967295", "n/a")):
+                    continue
+                desc = item.get("description") or item.get("properties", {}).get("device.description") or name
+                devices.append({"id":name,"name":str(desc),"default":name==default,
+                                "state":str(item.get("state","")).upper(),
+                                "muted":item.get("mute") is True,
+                                "kind":"bluetooth" if name.startswith("bluez_") else "audio"})
+            result[group] = devices
+        return result
+
     def device(self, kind, name):
         if not DEVICE_NAME.fullmatch(name) or name.startswith(("-", "voxbridge_")):
             raise BridgeError("Select an explicit non-VoxBridge device name")
@@ -219,9 +242,11 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
     pending=[PlaybackQueue(limit,0.3 if limit==MAX_PENDING else 4) for limit in limits]
     with selectors.DefaultSelector() as sel:
         for ch,p in enumerate(inputs):
+            if p is None:continue
             os.set_blocking(p.stdout.fileno(),False)
             sel.register(p.stdout,selectors.EVENT_READ,("read",ch))
-        for p in outputs: os.set_blocking(p.stdin.fileno(),False)
+        for p in outputs:
+            if p is not None:os.set_blocking(p.stdin.fileno(),False)
         last_check=0.0
         while not stopping():
             if any(p.poll() is not None for p in pulse.children):
@@ -233,6 +258,7 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
                 last_check=now
             if processor is not None:
                 for ch,audio in processor.drain():
+                    if outputs[ch] is None:raise BridgeError("Unexpected output on the disabled route")
                     if len(pending[ch])+len(audio)>16000*2*25:
                         raise BridgeError("Synthesized playback backlog; stopping")
                     pending[ch].extend(audio)
@@ -266,13 +292,18 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
 def run(args):
     pulse=Pulse(local_server())
     if args.action=="devices":
+        if args.json_devices:
+            print(json.dumps(pulse.devices(),ensure_ascii=False));return
         for kind in ("sources","sinks"):
             print(kind.upper())
             for dev in pulse.listing(kind):
                 print(" ",dev.get("name"))
         return
-    if not args.mic or not args.headphones:
-        raise BridgeError("Start requires explicit --mic and --headphones")
+    listen=args.listen_only
+    if not args.headphones or (not listen and not args.mic):
+        raise BridgeError("Select required physical audio endpoints")
+    if listen and (not args.config or args.mic or args.echo_delay_ms is not None or args.out_mode!="mute" or args.in_mode not in ("translate","captions","normalize")):
+        raise BridgeError("Listening mode requires only a processed input route and no microphone or echo filter")
     if args.config:
         if not args.confirm_processed_audio:
             raise BridgeError("AI processing requires --confirm-processed-audio")
@@ -289,7 +320,7 @@ def run(args):
         stop=True
     old={sig:signal.signal(sig,request_stop) for sig in (signal.SIGINT,signal.SIGTERM)}
     try:
-        mic=pulse.device("sources",args.mic)
+        mic=None if listen else pulse.device("sources",args.mic)
         headphones=pulse.device("sinks",args.headphones)
         core=Core(args.library)
         if args.config:
@@ -302,17 +333,21 @@ def run(args):
             from voxbridge.echo import AcousticFilter
             echo=AcousticFilter(args.echo_delay_ms)
         if stop:return
-        outgoing=pulse.virtual_sink("microphone")
+        outgoing=None if listen else pulse.virtual_sink("microphone")
         incoming=pulse.virtual_sink("call_audio")
-        out_idx=pulse.index("sinks",outgoing)
+        out_idx=None if listen else pulse.index("sinks",outgoing)
         in_idx=pulse.index("sources",incoming+".monitor")
         if stop: return
-        a,an=pulse.spawn(True,args.mic,"capture_mic")
+        a,an=(None,None) if listen else pulse.spawn(True,args.mic,"capture_mic")
         b,bn=pulse.spawn(True,incoming+".monitor","capture_remote")
-        c,cn=pulse.spawn(False,outgoing,"send_to_call")
+        c,cn=(None,None) if listen else pulse.spawn(False,outgoing,"send_to_call")
         d,dn=pulse.spawn(False,args.headphones,"listen_remote")
-        expected=[("source-outputs","source",{an:mic,bn:in_idx}),
-                  ("sink-inputs","sink",{cn:out_idx,dn:headphones})]
+        capture_routes={bn:in_idx}
+        playback_routes={dn:headphones}
+        if not listen:
+            capture_routes[an]=mic
+            playback_routes[cn]=out_idx
+        expected=[("source-outputs","source",capture_routes),("sink-inputs","sink",playback_routes)]
         deadline=time.monotonic()+3
         while not pulse.validate_routes(expected,allow_missing=True):
             if stop:return
@@ -322,9 +357,10 @@ def run(args):
         if stop:return
         print("ACTIVE — "+("phrase interpretation" if processor else "original audio")+", no app recording. Ctrl+C to stop.",flush=True)
         if args.json_events:
-            print("VB_EVENT "+json.dumps({"type":"call_routes","microphone":outgoing+".monitor",
-                                         "speaker":incoming}),flush=True)
-        print(f"Call microphone: {outgoing}.monitor\nCall speaker: {incoming}",flush=True)
+            print("VB_EVENT "+json.dumps({"type":"call_routes","microphone":None if listen else outgoing+".monitor",
+                                         "speaker":incoming,"listen_only":listen}),flush=True)
+        if not listen:print(f"Call microphone: {outgoing}.monitor",flush=True)
+        print(f"Call speaker: {incoming}",flush=True)
         pump(pulse,core,[a,b],[c,d],expected,lambda:stop,processor,echo)
     finally:
         try:
@@ -342,6 +378,8 @@ def run(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("devices","start"))
+    parser.add_argument("--json-devices",action="store_true")
+    parser.add_argument("--listen-only",action="store_true")
     parser.add_argument("--mic")
     parser.add_argument("--headphones")
     parser.add_argument("--confirm-original-audio",action="store_true")

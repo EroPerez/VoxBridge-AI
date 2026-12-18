@@ -1,9 +1,12 @@
+import argparse
 import importlib.util
 import os
 from pathlib import Path
 import struct
+import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("bridge",ROOT/"adapters/linux/bridge.py")
@@ -60,6 +63,82 @@ class LinuxBridgeTests(unittest.TestCase):
         for bad in (name+".monitor",name+";other","--server:remote","voxbridge_"+name):
             with self.subTest(bad=bad), self.assertRaises(bridge.BridgeError):
                 p.device("sources",bad)
+    def test_device_picker_filters_monitors_and_reports_bluetooth(self):
+        p=FakePulse()
+        bt="bluez_input.00:11:22:33:44:55"
+        p.data["sources"]=[{"name":bt,"description":"Headset microphone","state":"SUSPENDED","mute":True},
+                           {"name":"old.monitor"},{"name":"voxbridge_orphan_microphone.monitor"},
+                           {"name":"hidden","monitor_of_sink":99}]
+        p.data["sinks"]=[{"name":"alsa_output.test","description":"Speakers","state":"RUNNING"}]
+        with patch.object(p,"command",side_effect=[bt,"alsa_output.test"]):
+            result=p.devices()
+        self.assertEqual(len(result["sources"]),1)
+        self.assertEqual(result["sources"][0],{"id":bt,"name":"Headset microphone",
+            "default":True,"state":"SUSPENDED","muted":True,"kind":"bluetooth"})
+        self.assertTrue(result["sinks"][0]["default"])
+
+    def test_listen_only_opens_no_microphone_or_outgoing_sink(self):
+        pulse=Mock()
+        pulse.device.return_value=12
+        pulse.virtual_sink.return_value="voxbridge_session_call_audio"
+        pulse.index.return_value=14
+        pulse.spawn.side_effect=[(Mock(),"capture"),(Mock(),"playback")]
+        pulse.validate_routes.return_value=True
+        args=argparse.Namespace(action="start",listen_only=True,mic=None,headphones="physical",
+            config=ROOT/"configs/installed.example.json",confirm_processed_audio=True,
+            confirm_original_audio=False,out_mode="mute",in_mode="translate",my_language="es",
+            their_language="en",echo_delay_ms=None,allow_cloud=False,vad_threshold=350,
+            show_captions=True,json_events=False,library=ROOT/"build/libvox_audio.so")
+        with patch.object(bridge,"Pulse",return_value=pulse),patch.object(bridge,"local_server"), \
+             patch.object(bridge,"Core"),patch("voxbridge.live.LiveProcessor"),patch.object(bridge,"pump") as pump:
+            bridge.run(args)
+        pulse.device.assert_called_once_with("sinks","physical")
+        pulse.virtual_sink.assert_called_once_with("call_audio")
+        self.assertEqual(pulse.spawn.call_args_list[0].args,(True,"voxbridge_session_call_audio.monitor","capture_remote"))
+        self.assertEqual(pulse.spawn.call_args_list[1].args,(False,"physical","listen_remote"))
+        self.assertIsNone(pump.call_args.args[2][0])
+        self.assertIsNone(pump.call_args.args[3][0])
+        pulse.close.assert_called_once()
+
+    def test_listen_only_pcm_pump_uses_remote_channel(self):
+        # Real anonymous pipes and compiled core, synthetic PCM and a deterministic
+        # processor. No physical input or output is opened by this test.
+        input_read,input_write=os.pipe()
+        output_read,output_write=os.pipe()
+        core=bridge.Core(ROOT/"build/libvox_audio.so")
+        source=os.fdopen(input_read,"rb",buffering=0)
+        sink=os.fdopen(output_write,"wb",buffering=0)
+        raw=struct.pack("<320h", *([1000]*320))
+        synthesized=struct.pack("<320h", *([-2000]*320))
+        seen=[]
+        ready=[]
+        from voxbridge.pipeline import Route
+        class Processor:
+            routes=(Route("es","en","mute"), Route("en","es","translate"))
+            def accept(self,ch,frame):
+                seen.append((ch,frame))
+                ready.append((ch,synthesized))
+                return b""
+            def drain(self):
+                while ready:yield ready.pop(0)
+        received=bytearray()
+        os.set_blocking(output_read,False)
+        deadline=time.monotonic()+2
+        def stopping():
+            try:received.extend(os.read(output_read,640))
+            except BlockingIOError:pass
+            return len(received)>=640 or time.monotonic()>deadline
+        try:
+            os.write(input_write,raw)
+            bridge.pump(SimpleNamespace(children=[],validate_routes=lambda *_:True),core,
+                        [None,SimpleNamespace(stdout=source)],[None,SimpleNamespace(stdin=sink)],
+                        [],stopping,Processor())
+            self.assertEqual(seen,[(1,raw)])
+            self.assertEqual(bytes(received),synthesized)
+        finally:
+            core.close();source.close();sink.close()
+            os.close(input_write);os.close(output_read)
+
     def test_route_validation(self):
         p=FakePulse()
         expected=[("source-outputs","source",{"capture":4})]
