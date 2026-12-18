@@ -1,0 +1,5 @@
+{
+  "profile":"hybrid",
+  "cloud":{"asr":true,"translation":true,"asr_model":"gpt-transcribe","translation_model":"gpt-4.1-mini"},
+  "tts":{"provider":"piper","voices":{"en":"../models/en_US-lessac-medium.onnx","es":"../models/es_ES-sharvard-medium.onnx"}}
+}

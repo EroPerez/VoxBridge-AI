@@ -34,3 +34,11 @@ jobs:
           Import-Module (Join-Path $install 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $install -SkipAutomaticLocation -DevCmdArguments '-arch=x64'
           & ./adapters/windows/build.ps1 -Test
+  inference-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: make shared
+      - run: python3 -m unittest discover -s tests -v
+      - run: make test pcm-router-test

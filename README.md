@@ -2,9 +2,9 @@
 
 Local-first bidirectional speech assistant for desktop and mobile, independently integrated with [Hex](https://github.com/anomalyco/hex).
 
-## Status: engineering bootstrap (0.1.2-alpha)
+## Status: functional CLI and Linux integration (0.2.0)
 
-The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. No cloud requests, recording, cloning, or inference are implemented in this milestone. Audio capture requires explicit activation, and the engine starts muted.
+The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. The CLI now supports real offline speech synthesis, configurable local ASR/translation/TTS, local Hex phrase transcription, explicit optional cloud inference and an authorized local XTTS adapter. Only built-in English synthesis and portable contracts have been executed here; install models and validate live audio on your machine. Audio capture requires explicit activation. See the [user guide](docs/user-guide.md).
 
 ### Build and test
 
