@@ -1,5 +1,6 @@
 """Actual two-browser WebRTC smoke. Synthetic microphone; local fake ASR/translation and real Flite."""
 import asyncio
+import argparse
 from pathlib import Path
 import sys
 from unittest.mock import Mock
@@ -11,7 +12,8 @@ from voxbridge.signaling import Signaling
 from voxbridge.mobile_inference import MobileInference
 from voxbridge.providers import Providers,Flite
 
-async def main():
+async def main(screenshots=None):
+    if screenshots: screenshots.mkdir(parents=True,exist_ok=True)
     asr=Mock();asr.transcribe.return_value="Hello"
     translator=Mock();translator.translate.return_value="Hello"
     inference=MobileInference(providers=Providers(asr,translator,Flite()))
@@ -25,6 +27,16 @@ async def main():
             context=await browser.new_context(permissions=["microphone"], viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
             response=await context.request.post(host+"/rooms",headers={"Authorization":"Bearer "+"a"*32})
             room=await response.json()
+            # A separate page captures setup without room credentials.
+            if screenshots:
+                preview=await context.new_page()
+                await preview.goto(host+"/mobile/")
+                await preview.locator("#out").select_option("translate")
+                await preview.locator("#in").select_option("captions")
+                for width in (320,390,430):
+                    await preview.set_viewport_size({"width":width,"height":844})
+                    await preview.screenshot(path=str(screenshots/f"setup-{width}.png"),full_page=True)
+                await preview.close()
             a=await context.new_page();b=await context.new_page()
             for page,role,lang,other in ((a,"caller","en","en"),(b,"callee","en","en")):
                 await page.goto(host+"/mobile/")
@@ -39,17 +51,25 @@ async def main():
                 await page.locator("#swap").click()
                 assert await page.locator("#mine").input_value()==other_old
                 assert await page.locator("#theirs").input_value()==old
+                assert await page.locator("#mine-flag").get_attribute("data-language")==other_old
+                assert await page.locator("#theirs-flag").get_attribute("data-language")==old
                 await page.locator("#join").click()
                 assert "Autoriza" in await page.locator("#error").inner_text()
                 await page.locator("#room").fill(room["room"])
                 await page.locator("#role").select_option(role)
                 await page.locator("#token").fill(room["credentials"][role])
+                await page.locator("#reveal-token").click()
+                assert await page.locator("#token").get_attribute("type")=="text"
+                await page.locator("#reveal-token").click()
+                assert await page.locator("#token").get_attribute("type")=="password"
                 await page.locator("#mine").select_option(lang)
                 await page.locator("#theirs").select_option(other)
                 await page.locator("#consent").check();await page.locator("#processing").check()
             # Outgoing caller goes through the generated-only MediaStreamDestination.
             await a.locator("#out").select_option("normalize")
             await b.locator("#in").select_option("captions")
+            assert await a.locator("#out-value").inner_text()=="Pronunciación estándar"
+            assert await b.locator("#in-value").inner_text()=="Transcripción traducida"
             await a.locator("#join").click();await b.locator("#join").click()
             await a.get_by_text("En llamada",exact=True).wait_for(timeout=20000)
             await b.get_by_text("En llamada",exact=True).wait_for(timeout=20000)
@@ -60,6 +80,12 @@ async def main():
                 assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await a.locator("#captions .utterance").first.wait_for(timeout=30000)
             await b.locator("#captions .utterance").first.wait_for(timeout=30000)
+            if screenshots:
+                for width in (320,390,430):
+                    await a.set_viewport_size({"width":width,"height":844})
+                    assert await a.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    await a.screenshot(path=str(screenshots/f"call-{width}.png"),full_page=True)
+                await a.set_viewport_size({"width":390,"height":844})
             await a.locator("#mute").click()
             assert await a.locator("#mute").get_attribute("aria-pressed")=="true"
             await a.locator("#end").click()
@@ -69,4 +95,7 @@ async def main():
             await browser.close()
     finally:await runner.cleanup()
     print("Two-browser WebRTC and private processed PCM smoke passed")
-if __name__=="__main__":asyncio.run(main())
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--screenshots",type=Path,help="Capture setup and synthetic-call UI at three mobile widths")
+    asyncio.run(main(parser.parse_args().screenshots))

@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.ViewGroup;
@@ -17,6 +19,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
 import java.net.URI;
 
 /** Android host for the real VoxBridge WebRTC client; no JavaScript native bridge. */
@@ -33,24 +36,36 @@ public final class MainActivity extends Activity {
         showLauncher();
     }
 
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    private GradientDrawable rounded(int fill, int edge, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill); shape.setCornerRadius(dp(radius)); shape.setStroke(dp(1), edge);
+        return shape;
+    }
     private void showLauncher() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(32, 48, 32, 24);
-        layout.setBackgroundColor(Color.rgb(11, 16, 28));
+        layout.setPadding(dp(20), dp(24), dp(20), dp(24));
+        layout.setBackgroundColor(Color.rgb(6, 18, 38));
         TextView title = new TextView(this);
-        title.setText("VoxBridge"); title.setTextSize(32); title.setTextColor(Color.WHITE);
+        title.setText("VoxBridge"); title.setTextSize(32); title.setTypeface(Typeface.DEFAULT, Typeface.BOLD); title.setTextColor(Color.WHITE);
         layout.addView(title);
         TextView info = new TextView(this);
         info.setText("Conecta al servidor personal de VoxBridge por HTTPS. Comprueba que pertenece a tu equipo o a tu organización.");
-        info.setTextColor(Color.rgb(174, 189, 212)); info.setTextSize(16); info.setPadding(0, 20, 0, 20);
+        info.setTextColor(Color.rgb(174, 189, 212)); info.setTextSize(16); info.setPadding(0, dp(16), 0, dp(24));
         layout.addView(info);
         EditText host = new EditText(this);
         host.setSingleLine(true); host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         host.setHint("https://voxbridge.example:9443"); host.setText(previousHost);
-        layout.addView(host);
-        Button connect = new Button(this); connect.setText("Conectar");
-        layout.addView(connect);
+        host.setTextColor(Color.WHITE); host.setHintTextColor(Color.rgb(173, 195, 220));
+        host.setBackground(rounded(Color.rgb(19, 41, 69), Color.rgb(69, 105, 143), 10));
+        host.setPadding(dp(12), dp(12), dp(12), dp(12));
+        host.setMinHeight(dp(48)); layout.addView(host);
+        Button connect = new Button(this); connect.setText("Conectar"); connect.setAllCaps(false);
+        connect.setTextColor(Color.WHITE); connect.setTextSize(17); connect.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        connect.setBackground(rounded(Color.rgb(3, 112, 249), Color.rgb(64, 176, 255), 12));
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        buttonParams.topMargin = dp(14); layout.addView(connect, buttonParams);
         TextView error = new TextView(this); error.setTextColor(Color.rgb(255, 170, 185)); layout.addView(error);
         connect.setOnClickListener(v -> {
             try {
@@ -64,7 +79,7 @@ public final class MainActivity extends Activity {
                 previousHost = origin.toString(); openClient();
             } catch (Exception ex) { error.setText("URL HTTPS inválida. No se permiten credenciales ni rutas."); }
         });
-        setContentView(layout);
+        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.addView(layout); setContentView(scroll);
     }
 
     private int port(URI uri) { return uri.getPort() < 0 ? 443 : uri.getPort(); }
@@ -79,6 +94,7 @@ public final class MainActivity extends Activity {
 
     private void openClient() {
         web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(6, 18, 38));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(false);

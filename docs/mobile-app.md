@@ -11,6 +11,16 @@ room setup, language swapping, independent input/output modes, explicit
 permissions, and a separate in-call view with a timer, actual connection and
 private engine status, distinct bilingual captions, and mute/end controls.
 The sound-wave symbol is branding, not a simulated audio-level meter.
+The design follows the blue reference concept: full-width wave, compact stacked
+room credentials, side-by-side language/route cards, a luminous 146px call mark,
+and bottom-aligned call controls. Native Android and iOS hosts use the matching
+navy background and blue action colors. Permission controls remain visible
+before joining, unlike the concept; system font metrics and safe areas vary.
+Run `python scripts/mobile_browser_smoke.py --screenshots /tmp/voxbridge-mobile-ui`
+to generate actual UI screenshots at 320, 390 and 430 CSS pixels. The GitHub
+mobile workflow collects these screenshots as an artifact; call captures contain
+synthetic test content only. Compare these with the concept before calling the
+implementation pixel-perfect.
 No sample transcript is shown inside a real call.
 
 ## Privacy and processing modes
