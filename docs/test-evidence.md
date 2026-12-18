@@ -24,3 +24,4 @@
 - 4 core C++ groups and portable PCM router suite passed.
 - Hex protocol and inference orchestration tests use isolated test doubles; no actual Hex running, installed ASR/translation/Piper/XTTS weights, cloud API credentials or physical audio routes were available here. GUI display unavailable; source is syntax checked. No measured live latency.
 - Explicit model installer and genuine model smoke workflow added. Installer verification fails closed if the bundle is missing; model downloads and smoke execution remain pending.
+- Final local regression: 24 Python tests, 4 core C++ groups and portable PCM router suite passed. Strict namespace negative test confirmed no output when Bubblewrap cannot create the namespace. Manifest tests verify modified weights and traversal are rejected. These do not replace real audio/model/platform acceptance.

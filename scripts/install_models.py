@@ -3,7 +3,6 @@
 No runtime downloads. Does not overwrite an existing model directory.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,19 +15,8 @@ import urllib.parse
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
-def sha256(path):
-    digest=hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda:f.read(1024*1024),b""):digest.update(chunk)
-    return digest.hexdigest()
-
-def verified_manifest(directory):
-    manifest=json.loads((directory/"manifest.json").read_text())
-    for name,expected in manifest["files"].items():
-        p=(directory/name).resolve()
-        if not p.is_relative_to(directory.resolve()) or not p.is_file() or sha256(p)!=expected:
-            raise RuntimeError(f"Model hash mismatch: {name}")
-    return manifest
+sys.path.insert(0,str(ROOT))
+from voxbridge.manifest import sha256, verify_manifest
 
 def install(destination):
     from huggingface_hub import HfApi,snapshot_download,hf_hub_download
@@ -84,7 +72,7 @@ def install(destination):
             if cache.is_dir():shutil.rmtree(cache)
         files={str(p.relative_to(stage)):sha256(p) for p in sorted(stage.rglob("*")) if p.is_file()}
         (stage/"manifest.json").write_text(json.dumps({"repositories":records,"files":files},indent=2)+"\n")
-        verified_manifest(stage)
+        verify_manifest(stage)
         stage.rename(destination)
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -95,7 +83,7 @@ def main():
     args=parser.parse_args();dest=args.destination.resolve()
     try:
         if args.download:install(dest)
-        else:verified_manifest(dest)
+        else:verify_manifest(dest)
         print("Model files verified:",dest)
     except (RuntimeError,OSError,ImportError,ValueError,subprocess.SubprocessError) as exc:
         print("Install failed:",str(exc),file=sys.stderr);return 1

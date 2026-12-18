@@ -197,6 +197,9 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
         cloud=Cloud(cloud_cfg)
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
+    if cfg.get("manifest"):
+        from .manifest import verify_manifest
+        verify_manifest(local_path(cfg["manifest"],base).parent)
     result=Providers()
     if "asr" in needs:
         if cloud and cloud_cfg.get("asr") is True:result.asr=cloud
