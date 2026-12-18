@@ -12,6 +12,7 @@ on:
       - 'voxbridge/manifest.py'
       - 'scripts/install_models.py'
       - 'scripts/model_smoke.py'
+      - 'tests/test_model_installer.py'
       - 'configs/installed.example.json'
       - 'requirements-local.txt'
       - 'requirements-model-install.txt'
@@ -38,6 +39,7 @@ jobs:
       - run: pip install -r requirements-local.txt -r requirements-model-install.txt
       - run: python -m pip check
       - run: python scripts/check_model_stack.py
+      - run: python -m unittest discover -s tests -p test_model_installer.py
       - run: python scripts/install_models.py --download
       - run: python scripts/install_models.py --verify
       - run: python scripts/model_smoke.py
