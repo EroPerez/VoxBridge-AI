@@ -309,6 +309,9 @@ class Session:
                                 values={k:event[k] for k in keys if type(event.get(k)) in (int,float) and 0<=event[k]<=120000}
                                 self.append("metrics",channel=event["channel"],**values)
                                 continue
+                            if event.get("type") == "canceled":
+                                self.append("log", text="Stale phrase canceled mid-synthesis; session continues.")
+                                continue
                         except (ValueError, KeyError, TypeError):
                             self.log("Invalid structured event", "warning", "runtime", "invalid_event")
                         # Never leak malformed structured events (potentially containing speech) into logs.

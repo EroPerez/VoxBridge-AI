@@ -1,6 +1,7 @@
 import io
 import json
 import queue
+import threading
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 from voxbridge.live import MAX_AGE, LiveProcessor, worker
 from voxbridge.pipeline import Route, Segmenter, process, process_stream
 from voxbridge.providers import ProviderError, Providers
+from voxbridge.studio import Session
 
 
 class StreamTTS:
@@ -55,6 +57,24 @@ def make_processor(json_events=False, show_captions=True):
     proc.process = Mock()
     proc.process.is_alive.return_value = True
     return proc
+
+
+class FlakyTTS:
+    """Slow on the first call (stale synthesis), fast afterwards."""
+
+    def __init__(self, chunks, delay=0.2):
+        self.chunks = chunks
+        self.delay = delay
+        self.calls = 0
+
+    def speak_stream(self, text, language):
+        self.calls += 1
+        if self.calls == 1:
+            time.sleep(self.delay)
+        return iter(self.chunks)
+
+    def speak(self, text, language):
+        return b"".join(self.chunks)
 
 
 class ProcessStreamTest(unittest.TestCase):
@@ -136,6 +156,51 @@ class WorkerProtocolTest(unittest.TestCase):
         self.assertEqual(messages[-1][0], "error")
         self.assertNotIn(b"\x00", b"".join(m[3] for m in messages if m[0] == "chunk"))
 
+    def test_worker_cancels_stale_synthesis_and_survives(self):
+        requests, results = queue.Queue(), queue.Queue()
+        routes = [Route("es", "en", "translate"), Route("en", "es", "captions")]
+        fake = fake_providers(tts=FlakyTTS([b"\x01\x00" * 100]))
+        messages = []
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            thread = threading.Thread(target=worker, args=("unused-config", False, routes, requests, results),
+                                      kwargs={"max_age": 0.05}, daemon=True)
+            thread.start()
+            requests.put((0, time.monotonic(), bytes(640)))
+            while len(messages) < 3:
+                messages.append(results.get(timeout=5))
+            self.assertEqual([message[0] for message in messages], ["ready", "text", "canceled"])
+            self.assertGreaterEqual(messages[2][3], 100)
+            # Fresh speech arriving after the cancellation is served normally.
+            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(None)
+            thread.join(timeout=10)
+            while not results.empty():
+                messages.append(results.get_nowait())
+        self.assertEqual([message[0] for message in messages[3:]], ["text", "chunk", "done"])
+
+    def test_worker_cancels_before_text_when_recognition_is_stale(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
+        fake.asr.transcribe.side_effect = lambda pcm, language: time.sleep(0.2) or "Hola"
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2,
+                   requests, results, max_age=0.05)
+        messages = [results.get_nowait() for _ in range(results.qsize())]
+        self.assertEqual([message[0] for message in messages], ["ready", "canceled"])
+
+    def test_stale_backlog_before_inference_still_stops_session(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put((0, time.monotonic() - MAX_AGE - 1, bytes(640)))
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        messages = [results.get_nowait() for _ in range(results.qsize())]
+        self.assertEqual(messages[-1][0], "error")
+        self.assertEqual(messages[-1][1], "ProviderError")
+
 
 class DrainTest(unittest.TestCase):
     def test_chunks_are_yielded_and_events_emitted_in_order(self):
@@ -180,6 +245,30 @@ class DrainTest(unittest.TestCase):
             proc.results.put(message)
             with self.assertRaisesRegex(ProviderError, "Stale speech"):
                 list(proc.drain())
+
+    def test_canceled_events_emit_diagnostics_without_audio(self):
+        proc = make_processor(json_events=True)
+        proc.results.put(("text", 0, time.monotonic(), "Hola", "Hello", {}))
+        proc.results.put(("canceled", 0, time.monotonic(), 234.5))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(list(proc.drain()), [])
+        events = [json.loads(line.removeprefix("VB_EVENT ")) for line in output.getvalue().splitlines()]
+        self.assertEqual([event["type"] for event in events], ["caption", "canceled"])
+        self.assertEqual(events[1], {"type": "canceled", "channel": 0, "latency_ms": 234.5})
+
+    def test_studio_surfaces_cancellation_in_activity_log(self):
+        session = Session()
+        lines = ["ACTIVE — phrase interpretation",
+                 "VB_EVENT " + json.dumps({"type": "canceled", "channel": 0, "latency_ms": 120.0})]
+        class Child:
+            stdout = io.StringIO("\n".join(lines))
+            def wait(self):
+                return 0
+        session.status = "starting"
+        session.read(Child())
+        self.assertTrue(any(event["kind"] == "log" and "canceled" in event["text"]
+                            for event in session.events))
 
     def test_worker_failure_and_unknown_events_stop_session(self):
         proc = make_processor()
