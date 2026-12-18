@@ -109,7 +109,7 @@ before signing or tagging a production release.
 
 ## Mobile scope
 
-Android and iOS native clients / in-app VoIP calls remain unimplemented.
+A working optional two-peer WebRTC signaling service is implemented in voxbridge/signaling.py; Android and iOS native clients / in-app media calls remain unimplemented. See mobile-signaling.md.
 Desktop/browser responsiveness is not a mobile calling app. Use a native
 WebRTC media pipeline and explicit participant consent; unrestricted third-party
 voice-call capture/injection is not an available public OS capability.

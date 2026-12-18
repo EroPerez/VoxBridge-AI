@@ -48,3 +48,11 @@
   Hex and API keys absent here; actual provider acceptance scripts remain to
   be run on configured target systems. Android/iOS native apps and platform
   signing are not implemented. Browser smoke remains unverified.
+
+- Source ZIP integrity and checksum verified; extracted to a fresh directory,
+  ran source installer --no-dependencies, compiled both native test binaries
+  and generated actual 16 kHz WAV from the extracted package.
+- Optional mobile signaling service: two real authenticated WebSocket tests
+  executed locally, negotiated offer/answer/ICE and rejected unauthorized
+  joins/arbitrary audio messages. No actual WebRTC media or mobile SDK build.
+  Final Python regression: 46 tests passed.
