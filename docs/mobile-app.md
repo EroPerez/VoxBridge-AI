@@ -6,6 +6,13 @@ platform WebViews. It is not a third-party call interceptor. The hosts use
 WebRTC/Web Audio provided by the system WebView, not a direct native WebRTC
 SDK. Browser/media and native device acceptance are still required.
 
+The shared Android/iOS web client uses a responsive navy/blue interface:
+room setup, language swapping, independent input/output modes, explicit
+permissions, and a separate in-call view with a timer, actual connection and
+private engine status, distinct bilingual captions, and mute/end controls.
+The sound-wave symbol is branding, not a simulated audio-level meter.
+No sample transcript is shown inside a real call.
+
 ## Privacy and processing modes
 
 Raw WebRTC audio is sent peer-to-peer, with no central media relay. By

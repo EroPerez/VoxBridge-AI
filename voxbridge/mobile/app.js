@@ -2,13 +2,25 @@ import {route, requiresInference, originalAudio, toBase64, decodePCM} from "./au
 const $=id=>document.getElementById(id);
 let call=null;
 const value=id=>$(id).value;
-function status(text){$("status").textContent=text;}
+function status(text){
+  const element=$("status");element.textContent=text;
+  element.dataset.state=text==="En llamada"?"active":text==="Sin conexión"?"idle":"waiting";
+}
+const languages={es:"Español",en:"English"};
+const modes={original:"Original",translate:"Traducción",normalize:"Pronunciación",captions:"Transcripción",mute:"Silencio"};
+function showSession(visible){
+  $("setup").hidden=visible;$("hero").hidden=visible;$("session").hidden=!visible;
+  $("mobile-app").dataset.view=visible?"call":"setup";
+  if(!visible)$("engine-status").hidden=true;
+}
+function setMuted(muted){const button=$("mute");button.textContent=muted?"Activar micrófono":"Silenciar micrófono";button.setAttribute("aria-pressed",String(muted));}
+
 function error(text){$("error").textContent=text;$("error").hidden=!text;}
 function appendCaption(channel, original, translated){
   if(!original)return;
   $("empty")?.remove();
-  const row=document.createElement("article");row.className="utterance";
-  const label=document.createElement("strong");label.textContent=channel==="out"?"TÚ":"INTERLOCUTOR";
+  const row=document.createElement("article");row.className="utterance";row.dataset.channel=channel;
+  const label=document.createElement("strong");label.textContent=(channel==="out"?"TÚ":"INTERLOCUTOR")+" · "+(channel==="out"?call?.out.source:call?.in.source)?.toUpperCase();
   const text=document.createElement("p");text.textContent=original;
   const target=document.createElement("span");target.textContent=translated===original?"":translated;
   row.append(label,text,target);$("captions").append(row);
@@ -68,6 +80,7 @@ class Call {
     if(data.type==="ready"){
       if((requiresInference(this.out)||requiresInference(this.in))&&!data.processing)throw Error("El servidor local o la autorización de ambos participantes no está disponible");
       this.inferenceAllowed=data.processing===true;
+      $("engine-status").hidden=!(this.inferenceAllowed&&(requiresInference(this.out)||requiresInference(this.in)));
       if(Array.isArray(data.iceServers))this.pc.setConfiguration({iceServers:data.iceServers});
       if(requiresInference(this.out)&&!this.muted)this.capture(this.mic,this.out,"out");
       if(this.role==="caller"){await this.pc.setLocalDescription(await this.pc.createOffer());this.ensure();this.publishSDP("offer");}
@@ -133,7 +146,7 @@ class Call {
       for(const entry of this.captures.filter(e=>e.channel==="out")){entry.node.port.postMessage("stop");entry.source.disconnect();entry.node.disconnect();entry.silence.disconnect();}
       this.captures=this.captures.filter(e=>e.channel!=="out");
     }else if(requiresInference(this.out)&&this.inferenceAllowed)this.capture(this.mic,this.out,"out");
-    $("mute").textContent=this.muted?"Activar micrófono":"Silenciar micrófono";
+    setMuted(this.muted);
   }
   fail(e){if(this.closed)return;error(e?.message||"Error de llamada");this.close();}
   close(){
@@ -145,9 +158,12 @@ class Call {
     this.mic?.getTracks().forEach(t=>t.stop());this.sendDest?.stream.getTracks().forEach(t=>t.stop());this.remoteTrack?.stop();
     if(this.ws?.readyState===WebSocket.OPEN){try{this.ws.send(JSON.stringify({type:"end"}));}catch{}}
     this.ws?.close();this.pc?.close();if(this.ctx?.state!=="closed")this.ctx?.close().catch(()=>{});
-    this.token="";if(call===this)call=null;status("Sin conexión");$("setup").hidden=false;$("session").hidden=true;$("join").disabled=false;
+    this.token="";if(call===this)call=null;status("Sin conexión");showSession(false);$("join").disabled=false;
   }
 }
+$("swap").onclick=()=>{
+  const mine=value("mine");$("mine").value=value("theirs");$("theirs").value=mine;
+};
 $("join").onclick=async()=>{
   if(call)return;error("");
   try{
@@ -156,9 +172,9 @@ $("join").onclick=async()=>{
     if(!/^[A-Za-z0-9_-]{20,100}$/.test(room)||!/^[A-Za-z0-9_-]{30,100}$/.test(token))throw Error("Comprueba las credenciales de sala");
     const out=route(mine,theirs,value("out")),incoming=route(theirs,mine,value("in"));
     if((requiresInference(out)||requiresInference(incoming))&&!$("processing").checked)throw Error("Autoriza expresamente el motor privado");
-    $("setup").hidden=true;$("session").hidden=false;$("join").disabled=true;$("token").value="";
+    showSession(true);$("join").disabled=true;$("token").value="";
     $("captions").replaceChildren();const initial=document.createElement("p");initial.id="empty";initial.textContent="Las transcripciones aparecerán aquí.";$("captions").append(initial);
-    $("mute").textContent="Silenciar micrófono";$("route-summary").textContent=mine.toUpperCase()+" → "+theirs.toUpperCase()+" · "+out.mode+" / "+incoming.mode;
+    setMuted(false);$("time").textContent="00:00";$("route-summary").textContent=languages[mine]+" → "+languages[theirs];$("route-detail").textContent="Tu voz: "+modes[out.mode]+" · Su voz: "+modes[incoming.mode];
     status("Iniciando");const current=new Call({room,token,role,out,in:incoming,consentProcessing:$("processing").checked});call=current;
     try{await current.start();}catch(e){current.fail(e);}
   }catch(e){error(e.message);}

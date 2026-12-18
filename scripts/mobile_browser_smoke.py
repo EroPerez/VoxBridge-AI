@@ -22,12 +22,25 @@ async def main():
     try:
         async with async_playwright() as p:
             browser=await p.chromium.launch(args=["--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--autoplay-policy=no-user-gesture-required"])
-            context=await browser.new_context(permissions=["microphone"])
+            context=await browser.new_context(permissions=["microphone"], viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
             response=await context.request.post(host+"/rooms",headers={"Authorization":"Bearer "+"a"*32})
             room=await response.json()
             a=await context.new_page();b=await context.new_page()
             for page,role,lang,other in ((a,"caller","en","en"),(b,"callee","en","en")):
                 await page.goto(host+"/mobile/")
+                assert await page.locator("#hero").is_visible()
+                assert await page.locator("#session").is_hidden()
+                for width in (320,390,430):
+                    await page.set_viewport_size({"width":width,"height":844})
+                    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"Setup overflow at {width}px"
+                await page.set_viewport_size({"width":390,"height":844})
+                old=await page.locator("#mine").input_value()
+                other_old=await page.locator("#theirs").input_value()
+                await page.locator("#swap").click()
+                assert await page.locator("#mine").input_value()==other_old
+                assert await page.locator("#theirs").input_value()==old
+                await page.locator("#join").click()
+                assert "Autoriza" in await page.locator("#error").inner_text()
                 await page.locator("#room").fill(room["room"])
                 await page.locator("#role").select_option(role)
                 await page.locator("#token").fill(room["credentials"][role])
@@ -40,10 +53,19 @@ async def main():
             await a.locator("#join").click();await b.locator("#join").click()
             await a.get_by_text("En llamada",exact=True).wait_for(timeout=20000)
             await b.get_by_text("En llamada",exact=True).wait_for(timeout=20000)
+            for page in (a,b):
+                assert await page.locator("#hero").is_hidden()
+                assert await page.locator("#session").is_visible()
+                assert await page.locator("#engine-status").is_visible()
+                assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await a.locator("#captions .utterance").first.wait_for(timeout=30000)
             await b.locator("#captions .utterance").first.wait_for(timeout=30000)
+            await a.locator("#mute").click()
+            assert await a.locator("#mute").get_attribute("aria-pressed")=="true"
             await a.locator("#end").click()
             await b.get_by_text("Sin conexión",exact=True).wait_for(timeout=10000)
+            assert await b.locator("#hero").is_visible()
+            assert await b.locator("#session").is_hidden()
             await browser.close()
     finally:await runner.cleanup()
     print("Two-browser WebRTC and private processed PCM smoke passed")
