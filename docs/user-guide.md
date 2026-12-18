@@ -141,3 +141,19 @@ caption events and raw file/Hex transcription output; live adapter diagnostics
 may still include local device identifiers or paths, so review before sharing.
 **Limpiar diagnóstico** removes only log and metric events. Clearing the
 transcript removes only captions. Both stay in bounded session memory.
+
+
+### Consent before processing
+
+Studio opens a themed, keyboard-accessible confirmation dialog before a live
+session. It lists selected languages, routes and physical endpoints and
+requires explicit consent before sending the start request. Content mode
+does not request microphone access; a hybrid configuration additionally
+requires explicit confirmation of external processing. Cancel, close or Escape
+leave the session inactive. The transcript export and hybrid file processing
+also use the same confirmation dialog.
+
+
+The conversation and content modes are presented as selectable cards. The
+physical microphone and headphone pickers show device names and status inside
+the selected card, with keyboard-accessible lists (arrow keys, Enter and Escape).
