@@ -27,10 +27,24 @@ function routeOptions(){
 $("mine").onchange=$("theirs").onchange=routeOptions;
 $("swap").onclick=()=>{const mine=value("mine");$("mine").value=value("theirs");$("theirs").value=mine;routeOptions();};
 $("refresh").onclick=async()=>{try{showError("");const devices=await api("devices");for(const group of ["sources","sinks"]){$(group).replaceChildren(...devices[group].map(d=>{const option=document.createElement("option");option.value=d.id;option.label=d.name;return option;}));}if(!$("mic").value&&devices.sources.length===1)$("mic").value=devices.sources[0].id;if(!$("headphones").value&&devices.sinks.length===1)$("headphones").value=devices.sinks[0].id;}catch(e){showError(e.message);}};
-$("start").onclick=()=>{const data={...settings(),mic:value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(!confirmCloud(data))return;if(!confirm("¿Autorizas capturar los dispositivos seleccionados y has informado a los demás participantes del procesamiento de voz?"))return;data.consent=true;act("start",data);};
+$("start").onclick=()=>{const data={...settings(),mic:value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(!confirmCloud(data))return;if(!confirm("¿Autorizas capturar los dispositivos seleccionados y has informado a los demás participantes del procesamiento de voz?"))return;data.consent=true;act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
 $("file-run").onclick=()=>{const data={...settings(),input:value("file-input"),output:value("file-output")};if(confirmCloud(data))act("file",data);};
-$("hex-run").onclick=()=>act("hex",{input:value("hex-input")});
+$("hex-run").onclick=()=>act("hex",{input:value("hex-input"),strict:$("strict").checked});
+$("phone-run").onclick=async()=>{
+ const button=$("phone-run");button.disabled=true;showError("");$("phone-result").replaceChildren();
+ try{
+  const result=await api("assess",{model:value("phone-model"),reference:value("phone-reference"),attempt:value("phone-attempt"),strict:$("strict").checked});
+  const summary=document.createElement("p");summary.textContent="Diferencias fonéticas detectadas: "+result.edit_count+" · Fonemas de referencia: "+result.reference_phones;$("phone-result").append(summary);
+  const list=document.createElement("ul");
+  for(const entry of result.alignment.filter(x=>x.kind!=="match")){
+   const item=document.createElement("li");const expected=entry.expected?.token??"—";const actual=entry.actual?.token??"—";
+   const position=entry.actual?(" · "+(entry.actual.start_ms/1000).toFixed(2)+" s"):"";
+   item.textContent="Esperado /"+expected+"/ · Detectado /"+actual+"/"+position;list.append(item);
+  }
+  $("phone-result").append(list);const note=document.createElement("p");note.textContent="Resultado orientativo: el ruido, el dialecto y la confianza del reconocimiento pueden afectar la comparación.";$("phone-result").append(note);
+ }catch(e){showError(e.message);}finally{button.disabled=false;}
+};
 let speechUrl;
 $("practice-run").onclick=async()=>{
  const button=$("practice-run");button.disabled=true;showError("");
@@ -47,13 +61,15 @@ function render(state){
  $("status-text").textContent=states[state.status]||state.status;$("status-dot").className=state.status==="active"?"online":state.status==="error"?"failed":state.status==="idle"?"":"busy";
  const elapsed=state.elapsed;$("elapsed").textContent=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
  const busy=["starting","active","working","stopping"].includes(state.status);
- for(const id of ["start","file-run","hex-run","refresh","mine","theirs","swap","outMode","inMode","mic","headphones","call-speaker","send","original","captions","config","cloud","strict"])$(id).disabled=busy||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
+ for(const id of ["start","file-run","hex-run","refresh","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","config","cloud","strict"])$(id).disabled=busy||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
  const fingerprint=state.events.map(e=>e.id).join(",");
  if(lastState===fingerprint)return;lastState=fingerprint;lastEvents=state.events;
  const captions=state.events.filter(e=>e.kind==="caption");$("export").disabled=!captions.length;
  if(captions.length){$("transcript").replaceChildren(...captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;}));$("transcript").scrollTop=$("transcript").scrollHeight;}
  else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent="La conversación aparecerá aquí";const p=document.createElement("p");p.textContent="Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
+ const metrics=state.events.filter(e=>e.kind==="metrics");
+ const latest=metrics.at(-1);$("metric-summary").textContent=latest?("Última frase · "+(latest.latency_ms??0)+" ms desde fin de segmento · ASR "+(latest.asr_ms??0)+" ms · Traducción "+(latest.translation_ms??0)+" ms · TTS "+(latest.tts_ms??0)+" ms"):"Sin mediciones de inferencia.";
  $("logs").textContent=state.events.filter(e=>e.kind==="log").map(e=>e.text).join("\n")||"Sin actividad.";
 }
 async function poll(){if(polling)return;polling=true;try{render(await api("status"));}catch(e){showError("Conexión local no disponible: "+e.message);}finally{polling=false;}}

@@ -148,11 +148,24 @@ class VoiceClone:
         from TTS.api import TTS
         model=local_path(cfg["model"],base,"dir")
         config=local_path(cfg["config"],base)
-        self.reference=local_path(cfg["reference_wav"],base)
+        self.vault=None
+        if cfg.get("reference_vault"):
+            from .voice_vault import keyring_secret
+            self.vault=local_path(cfg["reference_vault"],base)
+            self.secret=keyring_secret(cfg["keyring_profile"])
+            self.temporary=cfg.get("allow_temporary_plaintext") is True
+        else:
+            self.reference=local_path(cfg["reference_wav"],base)
         self.model=TTS(model_path=str(model),config_path=str(config),progress_bar=False).to("cpu")
     def speak(self,text,language):
         import numpy as np
-        audio=self.model.tts(text=text_limit(text),speaker_wav=str(self.reference),language=language)
+        text=text_limit(text)
+        if self.vault:
+            from .voice_vault import decrypted_reference
+            with decrypted_reference(self.vault,self.secret,self.temporary) as reference:
+                audio=self.model.tts(text=text,speaker_wav=reference,language=language)
+        else:
+            audio=self.model.tts(text=text,speaker_wav=str(self.reference),language=language)
         pcm=(np.clip(np.asarray(audio),-1,1)*32767).astype("<i2").tobytes()
         return resample(pcm,int(self.model.synthesizer.output_sample_rate))
 
@@ -164,8 +177,10 @@ class Cloud:
         self.client=OpenAI(base_url="https://api.openai.com/v1",timeout=30,max_retries=0)
         self.cfg=cfg
     def transcribe(self,pcm,language):
-        r=self.client.audio.transcriptions.create(model=self.cfg.get("asr_model","gpt-transcribe"),
-                    file=("speech.wav",wav_bytes(pcm),"audio/wav"),extra_body={"languages":[language]})
+        model=self.cfg.get("asr_model","gpt-transcribe")
+        hints={"extra_body":{"languages":[language]}} if model=="gpt-transcribe" else {"language":language}
+        r=self.client.audio.transcriptions.create(model=model,
+                    file=("speech.wav",wav_bytes(pcm),"audio/wav"),**hints)
         return r.text.strip()
     def translate(self,text,source,target):
         if source==target:return text_limit(text)

@@ -11,3 +11,10 @@ node_modules/
 models/
 __pycache__/
 *.pyc
+.venv/
+*.vbv
+VoxBridge.sh
+VoxBridge.cmd
+dist/
+
+signaling-admin.token

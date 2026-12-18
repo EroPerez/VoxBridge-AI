@@ -42,3 +42,12 @@ transcript export and local/optional hybrid settings. No web server is exposed
 outside the host. See [the user guide](docs/user-guide.md) and
 [macOS CoreAudio routing](docs/macos-audio.md) for requirements and validation
 limits.
+
+### Production hardening
+
+See [production-readiness](docs/production-readiness.md) for the source
+installer, optional SpeexDSP AEC, stage benchmarks, pronunciation comparison,
+encrypted voice enrollment, and acceptance checks. A source candidate can be
+installed with `python scripts/install_desktop.py --models` on a supported
+desktop host. Signing, real-device and native mobile acceptance are separate
+release gates.

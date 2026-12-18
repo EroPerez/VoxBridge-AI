@@ -70,10 +70,11 @@ class StudioTest(unittest.TestCase):
             config["inMode"] = "translate"
             self.assertNotIn("--confirm-original-audio", build_command("start", config))
     def test_voice_practice_rejects_cloud_and_strict(self):
-        for config, strict in [("cloud.example", False), ("flite-en", True)]:
-            with self.assertRaises(HTTPError) as context:
-                self.request("/api/speak", {"config":config, "language":"en", "text":"Hello", "strict":strict})
-            self.assertEqual(context.exception.code, 400)
+        with patch("voxbridge.offline.shutil.which",return_value=None):
+            for config, strict in [("cloud.example", False), ("flite-en", True)]:
+                with self.assertRaises(HTTPError) as context:
+                    self.request("/api/speak", {"config":config, "language":"en", "text":"Hello", "strict":strict})
+                self.assertEqual(context.exception.code, 400)
     def test_real_voice_practice(self):
         if not sys.platform.startswith("linux") or not shutil.which("ffmpeg"):
             self.skipTest("Flite requires Linux FFmpeg")

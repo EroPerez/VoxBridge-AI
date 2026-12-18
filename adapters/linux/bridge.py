@@ -79,7 +79,15 @@ class Core:
 
 def local_server():
     # Ignore PULSE_SERVER and refuse TCP/remote connections.
-    runtime = Path("/run/user") / str(os.getuid())
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/"+str(os.getuid())))
+    if not runtime.is_absolute():
+        raise BridgeError("Invalid local runtime directory")
+    try:
+        info=runtime.lstat()
+    except OSError as exc:
+        raise BridgeError("Local runtime directory unavailable") from exc
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
+        raise BridgeError("Local runtime directory must be private and user-owned")
     socket = runtime / "pulse/native"
     try:
         info = socket.stat()
@@ -200,9 +208,11 @@ class Framer:
             frame=bytes(self.pending[:FRAME_BYTES]); del self.pending[:FRAME_BYTES]
             yield frame
 
-def pump(pulse,core,inputs,outputs,expected,stopping,processor=None):
+def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
     frames = [Framer(),Framer()]
-    pending=[bytearray(),bytearray()]
+    from voxbridge.playback import PlaybackQueue
+    limits=[MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25 for ch in (0,1)]
+    pending=[PlaybackQueue(limit,0.3 if limit==MAX_PENDING else 4) for limit in limits]
     with selectors.DefaultSelector() as sel:
         for ch,p in enumerate(inputs):
             os.set_blocking(p.stdout.fileno(),False)
@@ -212,6 +222,7 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None):
         while not stopping():
             if any(p.poll() is not None for p in pulse.children):
                 raise BridgeError("Audio subprocess terminated")
+            for buffer in pending:buffer.check()
             now=time.monotonic()
             if now-last_check>=0.5:
                 pulse.validate_routes(expected)
@@ -230,7 +241,7 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None):
                     except BlockingIOError: continue
                     if not data: raise BridgeError("Audio capture ended")
                     for frame in frames[ch].feed(data):
-                        routed=core.route(ch,frame)
+                        routed=core.route(ch,echo.capture(frame) if echo is not None and ch==0 else frame)
                         if processor is None:pending[ch].extend(routed)
                         else:pending[ch].extend(processor.accept(ch,routed))
                         limit=MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25
@@ -240,10 +251,12 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None):
                         try: sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
                         except KeyError: pass
                 else:
-                    try: count=os.write(key.fd,pending[ch])
+                    payload=pending[ch].peek(FRAME_BYTES*8)
+                    try: count=os.write(key.fd,payload)
                     except BlockingIOError: continue
                     if count<=0: raise BridgeError("Audio playback ended")
-                    del pending[ch][:count]
+                    if echo is not None and ch==1:echo.rendered(payload[:count])
+                    pending[ch].consume(count)
                     if not pending[ch]: sel.unregister(key.fileobj)
 
 def run(args):
@@ -265,6 +278,7 @@ def run(args):
         raise BridgeError("Raw mode requires --confirm-original-audio")
     core=None
     processor=None
+    echo=None
     stop=False
     def request_stop(*_):
         nonlocal stop
@@ -280,6 +294,9 @@ def run(args):
             routes=(Route(args.my_language,args.their_language,args.out_mode),
                     Route(args.their_language,args.my_language,args.in_mode))
             processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events)
+        if args.echo_delay_ms is not None:
+            from voxbridge.echo import AcousticFilter
+            echo=AcousticFilter(args.echo_delay_ms)
         if stop:return
         outgoing=pulse.virtual_sink("microphone")
         incoming=pulse.virtual_sink("call_audio")
@@ -301,7 +318,7 @@ def run(args):
         if stop:return
         print("ACTIVE — "+("phrase interpretation" if processor else "original audio")+", no app recording. Ctrl+C to stop.",flush=True)
         print(f"Call microphone: {outgoing}.monitor\nCall speaker: {incoming}",flush=True)
-        pump(pulse,core,[a,b],[c,d],expected,lambda:stop,processor)
+        pump(pulse,core,[a,b],[c,d],expected,lambda:stop,processor,echo)
     finally:
         try:
             try:
@@ -311,6 +328,7 @@ def run(args):
                     if core: core.close()
                 finally:
                     if processor: processor.close()
+                    if echo: echo.close()
         finally:
             for sig,handler in old.items():signal.signal(sig,handler)
 
@@ -327,6 +345,7 @@ def main():
     parser.add_argument("--their-language",choices=("es","en"),default="en")
     parser.add_argument("--out-mode",choices=("original","captions","translate","normalize","mute"),default="translate")
     parser.add_argument("--in-mode",choices=("original","captions","translate","normalize","mute"),default="translate")
+    parser.add_argument("--echo-delay-ms",type=int,help="Enable local SpeexDSP AEC with calibrated render delay")
     parser.add_argument("--vad-threshold",type=int,default=350)
     parser.add_argument("--show-captions",action="store_true")
     parser.add_argument("--json-events",action="store_true")
