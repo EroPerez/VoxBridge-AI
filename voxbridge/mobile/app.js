@@ -205,12 +205,22 @@ $("reveal-token").onblur=e=>{if(e.relatedTarget!==$("token"))revealToken(false);
 $("out").onchange=syncModes;$("in").onchange=syncModes;syncFlags();syncModes();drawWave();window.addEventListener("resize",drawWave);
 $("join").onclick=async()=>{
   if(call)return;error("");
+  for(const key of ["room","token","processing","consent"]){
+    $(key).removeAttribute("aria-invalid");$(key).removeAttribute("aria-describedby");
+  }
+  function invalid(key,message){
+    error(message);
+    const input=$(key);
+    input.setAttribute("aria-invalid","true");input.setAttribute("aria-describedby","error");
+    input.focus();
+  }
   try{
-    if(!$("consent").checked)throw Error("Autoriza el micrófono para continuar");
+    if(!$("consent").checked)return invalid("consent","Autoriza el micrófono para continuar.");
     const room=value("room").trim(),token=value("token").trim(),role=value("role"),mine=value("mine"),theirs=value("theirs");
-    if(!/^[A-Za-z0-9_-]{20,100}$/.test(room)||!/^[A-Za-z0-9_-]{30,100}$/.test(token))throw Error("Comprueba las credenciales de sala");
+    if(!/^[A-Za-z0-9_-]{20,100}$/.test(room))return invalid("room","Pega el ID completo de la sala desde tu invitación.");
+    if(!/^[A-Za-z0-9_-]{30,100}$/.test(token))return invalid("token","Pega la clave privada de tu invitación, sin espacios.");
     const out=route(mine,theirs,value("out")),incoming=route(theirs,mine,value("in"));
-    if((requiresInference(out)||requiresInference(incoming))&&!$("processing").checked)throw Error("Autoriza expresamente el motor privado");
+    if((requiresInference(out)||requiresInference(incoming))&&!$("processing").checked)return invalid("processing","Autoriza el procesamiento de frases o elige Audio original en ambas rutas.");
     showSession(true);$("join").disabled=true;$("token").value="";revealToken(false);
     $("captions").replaceChildren();const initial=document.createElement("p");initial.id="empty";initial.textContent="Las transcripciones aparecerán aquí.";$("captions").append(initial);
     setMuted(false);$("time").textContent="00:00";$("route-mine").textContent=languages[mine];$("route-theirs").textContent=languages[theirs];$("route-mine-flag").dataset.language=mine;$("route-theirs-flag").dataset.language=theirs;$("route-detail").textContent="Tu voz: "+modes[out.mode]+" · Su voz: "+modes[incoming.mode];

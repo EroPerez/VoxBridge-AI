@@ -22,7 +22,7 @@ textarea{font:inherit;background:#0d1523;border:1px solid #324158;border-radius:
 main{margin:0 auto;padding:16px 21px;min-width:0}
 header{margin-bottom:12px;gap:8px}
 h1{font-size:23px}
-.eyebrow,header p,.hero h2,.hero p,.card-head p:not(.audio p),#mode-label{display:none}
+.eyebrow,header p,.hero h2,.hero p,.card-head p:not(.audio p){display:none}
 .header-status{gap:7px;flex-wrap:wrap}
 #theme{width:auto;padding:7px 10px;border-radius:20px;font-size:12px}
 .hero{min-height:44px;padding:7px 15px;margin-bottom:10px;border-radius:11px;color:white}
@@ -113,3 +113,59 @@ footer{margin-top:9px}
 #library .studio-row button{margin-left:0;color:var(--text);font-size:12px;padding:7px 10px}
 #library .studio-row button[data-operation=remove]{color:var(--muted)}
 #job-message{color:var(--blue)}
+
+/* Keep the reference hierarchy on spacious displays and the compact timer on laptops. */
+@media(min-width:1200px) and (min-height:880px){
+ .shell{grid-template-columns:235px minmax(0,1fr)}
+ main{padding:22px 30px 12px}
+ .sidebar{padding:27px 18px}
+ .brand{margin-bottom:42px}
+ .eyebrow,header p,.hero h2,.hero p{display:block}
+ h1{font-size:29px}
+ .hero{padding:14px 22px;min-height:96px;margin-bottom:14px}
+ .hero h2{font-size:23px;margin:6px 0 3px}
+ .wave{transform:scale(.8);right:154px}
+ .timer{display:block}
+ .timer strong{font-size:30px}
+ .card{padding:15px}
+ .columns,.left-column,.right-column{gap:14px}
+ .card-head p:not(.audio p){display:block}
+ .card h3{font-size:16px}
+}
+#model-cards .mode-copy strong{font-size:14px}
+#model-cards button[aria-pressed=true] .mode-check{background:var(--blue);border-color:var(--blue);color:var(--bg)}
+.performance button[aria-pressed=true]::after,.stages button[aria-pressed=true]::after{content:" ✓";font-weight:700}
+.mode-copy,.device-copy,.studio-row>div,.header-status,.routes,.session-buttons{min-width:0}
+.device-trigger .device-detail{white-space:normal;overflow-wrap:anywhere}
+#model-chain,.diag-message,.picker-option,.call-routes,.consent-check{overflow-wrap:anywhere}
+.consent-dialog{max-height:92dvh;overflow:auto;color-scheme:inherit}
+.consent-actions{position:sticky;bottom:0;background:var(--panel)}
+[data-theme=light] :is(.utterance p,.diag-message,.picker-option strong,.call-routes code){color:var(--text)}
+[data-theme=light] :is(.utterance time,.diag-message small,.diag-log-row time,.diag-component,.diag-signal,.diag-list-head,.diag-heading small,.capture-levels small,.device-copy small,.timer-label){color:var(--muted)}
+[data-theme=light] :is(.device-trigger .muted-device,.diag-state[data-status=starting],.diag-state[data-status=stopping],.diag-state[data-status=working]){background:#fff2cf;color:#764600}
+[data-theme=light] .picker-option.highlighted{outline:2px solid var(--blue);outline-offset:-2px}
+[data-theme=light] :is(.mode-card:hover:not(:disabled),.model-panel button[aria-pressed=true]){color:#174eae;background:#e5efff;border-color:#4274cc}
+[data-theme=light] :is(.nav-caption,.brand span,.side-bottom p,footer){color:#536681}
+[data-theme=light] .performance button[aria-pressed=true] span{color:#174eae}
+[data-theme=light] #model-cards button[aria-pressed=true] .mode-check{color:white}
+@media(max-width:760px){
+ .nav,.stages button,.session-buttons button,.secondary,.icon-btn,.danger,#theme,.route select,.check,.consent-check,.model-details summary{min-height:44px}
+ .nav{line-height:1.3}
+ .header-status{align-items:center}
+ .session-buttons,.transcript-actions{flex-wrap:wrap}
+ .mode-copy small,.device-copy small{font-size:12px}
+ .mode-cards .mode-card,.device-trigger{padding:10px}
+ .model-details summary{padding-block:11px}
+ .diag-heading strong{font-size:13px}
+ .diag-platform,.timer span{display:none}
+ .performance button{overflow-wrap:anywhere}
+ .hero .wave{display:none}
+}
+@media(max-width:430px){
+ .studio-row:first-child .mark{display:none}
+ .studio-row:first-child{gap:5px}
+ .routes{gap:6px}.route{padding:7px}.route-top{gap:4px}
+ .route-top strong{font-size:12px}.route-top small{font-size:11px}
+ .route select{padding-inline:3px}
+}
+#input-hint{margin:0 0 9px;color:var(--blue);font-size:12px}
