@@ -23,13 +23,18 @@ and input ports (consuming nodes: speakers) to sinks, excludes `voxbridge_*`
 virtual clients, and fails closed — no partial JSON — when libjack, the
 server, or port introspection is unavailable. Note that some PipeWire libjack
 builds resolve no port names at all; the bridge detects that and refuses.
-Measured on Fedora 45 (2026-12-19): PipeWire's libjack (1.6.12) opens clients
-and reports rate/buffer correctly but `jack_port_name` resolves nothing — not
-even the caller's own registered ports (verified in C and ctypes, with and
-without `pw-jack`). The distro jackd 1.9.22 offers no usable master driver in
-this environment (`dummy` rejects master mode; no `alsa`/`netone` drivers; no
-`jackdbus`). Live `run_conformance` therefore skips on such hosts and runs
-wherever a server with working port introspection exists.
+Two API pitfalls were measured here (Fedora 45, 2026-12-19) and are encoded
+in the bridge: (1) `jack_get_ports` returns port *names* — handles come from
+`jack_port_by_name`; treating name pointers as handles fails validation, which
+initially masqueraded as "the server has no introspection" (an earlier note in
+this file and in backlog F1-06 claimed PipeWire's libjack was broken; that was
+this adapter's own misuse and is corrected here). (2) A source-built or
+distro jackd can resolve `libjackserver` to PipeWire's copy through ldconfig
+order, degrading every driver to a "not a master" stub — run such jackd with
+its own library directory first on `LD_LIBRARY_PATH`. With both corrected,
+live `run_conformance` passes against PipeWire's JACK compatibility on this
+host (microphone, application-playback and sink ports enumerated with real
+names and flags).
 
 ## 1. Discovery contract
 
