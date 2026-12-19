@@ -89,6 +89,31 @@ class ModelStudioTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compose(ROOT, CONFIGS, dict(data, voice="../private"))
 
+    def test_hex_preflight_reports_spanish_errors_before_spawning(self):
+        from unittest.mock import patch
+        from voxbridge.model_studio import hex_preflight
+        from voxbridge.providers import ProviderError
+        hex_preflight({"asr": {"provider": "whisper"}})  # non-Hex profiles are untouched
+        cfg = {"asr": {"provider": "hex", "language": "auto"}}
+        with patch("voxbridge.hex_api.Hex", side_effect=FileNotFoundError()):
+            with self.assertRaisesRegex(ValueError, "Abre Hex"):
+                hex_preflight(cfg)
+        with patch("voxbridge.hex_api.Hex", side_effect=ProviderError("Hex live engine unavailable")):
+            with self.assertRaisesRegex(ValueError, "Hex no está listo: Hex live engine unavailable"):
+                hex_preflight(cfg)
+        with patch("voxbridge.hex_api.Hex"):
+            hex_preflight(cfg)
+
+    def test_start_with_hex_runs_preflight(self):
+        from unittest.mock import patch
+        from voxbridge.studio import build_command
+        data = dict(config="hex.example", mine="es", theirs="en", mic="m", headphones="h",
+                    outMode="translate", inMode="captions", original=True, consent=True)
+        with patch("voxbridge.studio.hex_preflight", side_effect=ValueError("Hex no está listo")) as pre:
+            with self.assertRaisesRegex(ValueError, "Hex no está listo"):
+                build_command("start", data)
+        self.assertEqual(pre.call_args.args[0]["asr"]["provider"], "hex")
+
     def test_hex_and_translation_keep_glossary_and_isolation(self):
         from voxbridge.model_studio import compose
         from voxbridge.studio import build_command
@@ -239,7 +264,8 @@ class ModelStudioTest(unittest.TestCase):
             src.write_bytes(b"fixture")
             data = dict(config="hex.example",translation="installed.example",voice="voice-vault.example",
                         mine="en",theirs="es",input=str(src),output=str(Path(tmp)/"out.wav"))
-            with patch("voxbridge.studio.subprocess.Popen") as popen, patch("voxbridge.studio.threading.Thread"):
+            with patch("voxbridge.studio.subprocess.Popen") as popen, patch("voxbridge.studio.threading.Thread"), \
+                    patch("voxbridge.studio.hex_preflight"):
                 session.start("file",data)
                 cmd = popen.call_args.args[0]
                 snapshot = Path(cmd[cmd.index("--config")+1])

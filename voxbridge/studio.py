@@ -20,7 +20,7 @@ import threading
 import time
 import webbrowser
 
-from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, compose, bundle_info
+from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, hex_preflight, compose, bundle_info
 from .pipeline import Route
 from .path_picker import pick_path
 from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
@@ -58,6 +58,7 @@ def build_command(action, data):
     cfg = compose(ROOT, CONFIGS, data)
     if data.get("strict") and cfg.get("asr", {}).get("provider") == "hex":
         raise ValueError("Hex requiere acceso local. Desactiva el aislamiento estricto o elige Whisper.")
+    hex_preflight(cfg, ROOT / "configs")
     cloud = cfg.get("profile") == "hybrid"
     if cloud and data.get("cloud") is not True:
         raise ValueError("Explicit cloud permission required")
