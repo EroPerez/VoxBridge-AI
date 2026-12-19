@@ -38,7 +38,8 @@ speaker→microphone delay shown in Studio) wires the shared `voxbridge.echo`
 the headphone render reference before the PCM core, and every frame written to
 the phone output feeds that reference, exactly like the Linux/Windows/macOS
 bridges. It needs SpeexDSP (`libspeexdsp`); a missing library or an
-out-of-range delay fails the start closed before any port opens. The live
+out-of-range delay fails the start closed before any port opens. Measure the
+loop delay with `scripts/calibrate_echo.py` instead of guessing it. The live
 session tests are opt-in (`VOXBRIDGE_JACK_LIVE_SESSION=1`) because a
 passthrough session on a real server would feed back through the speakers.
 Two API pitfalls were measured here (Fedora 45, 2026-12-19) and are encoded
