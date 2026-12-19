@@ -439,9 +439,31 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
         else:raise ProviderError("Unknown TTS provider")
     return result
 
+HEX_BIN_CANDIDATES = (Path("/usr/local/bin/hex"), Path("/usr/bin/hex"),
+                      Path("/opt/homebrew/bin/hex"))
+
+def hex_cli_path(home=None, extra=()):
+    """Locate the Hex CLI even when the process runs with a minimal PATH.
+
+    Desktop/GUI launchers and service managers often ship an empty or minimal
+    PATH, so ``shutil.which`` alone reports Hex missing although it is
+    installed in a standard location. Used for both the Studio availability
+    card and the transcription child process. The live-API path is unaffected
+    (it reads the discovery file, never the PATH).
+    """
+    found = shutil.which("hex")
+    if found:
+        return found
+    for candidate in (Path(home) if home is not None else Path.home()) / ".local/bin/hex", \
+            *HEX_BIN_CANDIDATES, *(Path(e) for e in extra):
+        if candidate.exists() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
 def hex_transcribe(path):
     path=Path(path).resolve()
-    if not path.is_file() or not shutil.which("hex"):raise ProviderError("Hex executable or audio file unavailable")
-    r=subprocess.run(["hex","transcribe",str(path)],capture_output=True,text=True,timeout=180,env=external_env())
+    exe=hex_cli_path()
+    if not path.is_file() or not exe:raise ProviderError("Hex executable or audio file unavailable")
+    r=subprocess.run([exe,"transcribe",str(path)],capture_output=True,text=True,timeout=180,env=external_env())
     if r.returncode:raise ProviderError("Hex transcription failed")
     return r.stdout.strip()
