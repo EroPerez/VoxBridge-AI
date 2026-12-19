@@ -11,6 +11,13 @@ async function api(path, body) {
  const response=await fetch("/api/"+path,opts);const result=await response.json();
  if(!response.ok)throw Error(result.error||"Error de conexión");return result;
 }
+// A Studio process started before an update keeps serving the on-disk UI with an
+// older /api/info shape; fail with actionable guidance instead of a TypeError.
+function requireInfoFields(data){
+ const absent=["platform","models","configs","practiceVoices","bundle","preferences"].filter(key=>data[key]===undefined);
+ if(absent.length){const error=Error("El proceso de Studio es más antiguo que esta interfaz ("+absent.join(", ")+"). Ciérralo y reinícialo desde el terminal.");error.stale=true;throw error;}
+ return data;
+}
 document.querySelectorAll(".nav").forEach(button=>button.addEventListener("click",()=>{
  document.querySelectorAll(".nav").forEach(b=>{
   b.classList.toggle("active",b===button);
@@ -666,10 +673,10 @@ async function trackJob(){
   $("job-message").textContent=result.message;
   if(jobActive){setTimeout(trackJob,900);return;}
   if(result.state!=="idle"){
-   const fresh=await api("info");
+   const fresh=requireInfoFields(await api("info"));
    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;renderBundle();renderModels();
   }
- }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
+ }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;if(e.stale)showError(e.message);}
 }
 $("library").addEventListener("click",async event=>{
  const button=event.target.closest("[data-operation]");
@@ -784,4 +791,4 @@ function initializeProfiles(){
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
  syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
 }
-(async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
+(async()=>{try{info=requireInfoFields(await api("info"));$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

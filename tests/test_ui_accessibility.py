@@ -112,6 +112,14 @@ class StudioAccessibilityTest(unittest.TestCase):
         settings = html.split('<section id="settings"', 1)[1].split("</section>", 1)[0]
         self.assertIn("docs/user-guide.md", settings)
 
+    def test_ui_rejects_stale_server_payloads(self):
+        # A Studio process older than the on-disk UI must surface actionable
+        # guidance instead of a TypeError from missing /api/info fields.
+        js = (UI.parent / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function requireInfoFields", js)
+        self.assertEqual(js.count('requireInfoFields(await api("info"))'), 2)
+        self.assertIn("e.stale", js)
+
 
 if __name__ == "__main__":
     unittest.main()
