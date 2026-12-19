@@ -247,6 +247,24 @@ class WorkerProtocolTest(unittest.TestCase):
         self.assertEqual([m[0] for m in messages], ["ready", "text", "chunk", "done"])
 
 
+class PartialGateTest(unittest.TestCase):
+    def test_partials_require_an_in_progress_phrase(self):
+        # Recognition models hallucinate on near-silence: frames of the
+        # segmenter's silent pre-buffer must never be mirrored as partials,
+        # or the UI shows preview text although nothing is being said.
+        proc = make_processor(json_events=True)
+        proc.stream_captions = True
+        silent = struct.pack("<320h", *([10] * 320))
+        loud = struct.pack("<320h", *([2000] * 320))
+        proc.accept(0, silent)
+        proc.requests.put_nowait.assert_not_called()
+        self.assertEqual(bytes(proc.acc[0]), b"")
+        proc.accept(0, loud)  # this frame activates the segmenter
+        proc.requests.put_nowait.assert_called_once()
+        self.assertEqual(proc.requests.put_nowait.call_args.args[0][0], "partial")
+        self.assertEqual(len(proc.acc[0]), 640)
+
+
 class DrainTest(unittest.TestCase):
     def test_chunks_are_yielded_and_events_emitted_in_order(self):
         proc = make_processor(json_events=True)

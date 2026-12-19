@@ -148,9 +148,12 @@ class LiveProcessor:
                         print("VB_EVENT "+json.dumps({"type":"dropped","channel":ch,"total":self.dropped}),flush=True)
                     elif self.show_captions:
                         print("[skipped] phrase dropped: speech backlog",flush=True)
-            elif self.stream_captions and self.streams[ch]:
-                # Mirror the accumulating segment so the worker can transcribe
-                # it live; bounded by the segmenter's own frame cap.
+            elif self.stream_captions and self.streams[ch] and self.segmenters[ch].data:
+                # Mirror only a phrase actually in progress: the segmenter's
+                # silent pre-buffer must never reach the worker (recognition
+                # models hallucinate speech on near-silence), and the
+                # accumulator stays empty during quiet so partials restart
+                # with the phrase. Bounded by the segmenter's own frame cap.
                 self.acc[ch].extend(frame)
                 now=time.monotonic()
                 if now-self.next_partial[ch]>=self.partial_interval:
