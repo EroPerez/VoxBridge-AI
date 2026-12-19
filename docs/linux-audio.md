@@ -46,6 +46,10 @@ Stop with Ctrl+C. The program stops the child streams and unloads session-owned 
 
 ## Known limitations
 
+The temporary system-default-output feature is documented cross-platform in
+`docs/system-output.md` (Linux supported; Windows/macOS adapters implemented
+but gated pending real-hardware validation).
+
 No real audio devices or sound server were available to this development environment. The seven Python tests use the real compiled PCM core and simulated server metadata, not live audio. The adapter periodically verifies selected endpoints and stops on a mismatch, but cannot atomically prevent server-side stream relocation in the interval before detection (especially after hotplug). Pulse subprocess buffers also limit deterministic mute latency. A native stream adapter that prevents automatic relocation, robust callbacks, timestamp/drift handling, echo cancellation, and hardware validation remain release gates. The desktop pipeline and Studio implement translation, Hex and optional cloning; no privacy-certified call path or hardware acceptance is claimed.
 
 

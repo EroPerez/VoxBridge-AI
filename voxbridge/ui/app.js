@@ -512,7 +512,7 @@ $("log-copy").onclick=async()=>{
 let outputTarget="",outputPending=false,outputTemporary=false;
 function renderOutput(state){
  const route=state.call_routes;
- const target=info?.platform.startsWith("linux")&&state.status==="active"&&state.session_mode==="listen"&&route?.listen_only?route.speaker:"";
+ const target=info?.system_output?.available&&state.status==="active"&&state.session_mode==="listen"&&route?.listen_only?route.speaker:"";
  if(target!==outputTarget)$("output-result").textContent="";
  outputTarget=target;
  outputTemporary=!!state.temporary_output;

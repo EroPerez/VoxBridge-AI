@@ -28,6 +28,7 @@ from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, 
 from .history import HistoryStore, default_db, unlock_passphrase
 
 from .runtime import command as child_command, data_root
+from . import system_output
 
 ROOT = data_root()
 ASSETS = Path(__file__).parent / "ui"
@@ -439,7 +440,7 @@ class Session:
         with self.lock:
             route = self.call_routes or {}
             target = route.get("speaker")
-            if (not sys.platform.startswith("linux") or self.status != "active"
+            if (self.status != "active"
                     or self.operation != "start" or self.session_mode != "listen"
                     or not route.get("listen_only") or not target or self.child is None
                     or self.child.poll() is not None or not isinstance(data, dict)
@@ -452,18 +453,20 @@ class Session:
                 raise ValueError("Confirma el cambio de salida del sistema.")
             if self.previous_output:
                 return
-            from adapters.linux.bridge import Pulse, local_server
-            pulse = Pulse(local_server())
-            previous = pulse.command("get-default-sink").strip()
-            pulse.device("sinks", previous)
-            pulse.index("sinks", target)
-            if pulse.command("get-default-sink").strip() != previous:
+            try:
+                out = system_output.controller()
+            except system_output.OutputUnavailable as exc:
+                raise ValueError(str(exc))
+            previous = out.current()
+            out.verify(previous)
+            out.verify(target, virtual=True)
+            if out.current() != previous:
                 raise ValueError("La salida ha cambiado. Vuelve a intentarlo.")
             self.previous_output = (target, previous)
             try:
-                pulse.command("set-default-sink", target)
-                if pulse.command("get-default-sink").strip() != target:
-                    raise ValueError("Linux no confirmó el cambio de salida.")
+                out.set_default(target)
+                if out.current() != target:
+                    raise ValueError("El sistema no confirmó el cambio de salida.")
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
                 self.restore_output()
                 raise
@@ -472,22 +475,21 @@ class Session:
     def restore_output(self, closing=False):
         if not self.previous_output:
             return
-        from adapters.linux.bridge import Pulse, local_server
         target, previous = self.previous_output
         try:
-            pulse = Pulse(local_server())
-            if pulse.command("get-default-sink").strip() == target:
-                pulse.device("sinks", previous)
-                if pulse.command("get-default-sink").strip() == target:
-                    pulse.command("set-default-sink", previous)
-                    if pulse.command("get-default-sink").strip() != previous:
-                        raise ValueError("Linux no confirmó la restauración de la salida.")
+            out = system_output.controller()
+            if out.current() == target:
+                out.verify(previous)
+                if out.current() == target:
+                    out.set_default(previous)
+                    if out.current() != previous:
+                        raise ValueError("El sistema no confirmó la restauración de la salida.")
             self.previous_output = None
             self.log("Finalizó el uso de VoxBridge como salida predeterminada.", code="default_output_end")
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
-            self.log("No se pudo restaurar la salida. Revisa Sonido en Linux.", "warning", code="default_output_error")
+            self.log("No se pudo restaurar la salida. Revisa la salida predeterminada del sistema.", "warning", code="default_output_error")
             if not closing:
-                raise ValueError("Comprueba la salida anterior en Sonido de Linux y vuelve a intentarlo.") from exc
+                raise ValueError("Comprueba la salida anterior en la configuración de sonido y vuelve a intentarlo.") from exc
             self.previous_output = None
 
     def stop(self):
@@ -673,7 +675,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             if self.path == "/api/cloud-config":
