@@ -246,8 +246,12 @@
       "duplex session contract with explicit consent flags",
       "opt-in registration and documented fallback when no JACK server"
     ],
-    "done": [],
-    "notes": "Phase 1 (discovery + conformance + opt-in seam) started this session; libjack is reachable on the dev host through PipeWire's JACK compatibility (pw-jack). Phase 2 (session/audio bridging) follows. An earlier note here claimed pipewire libjack lacked port introspection; that was the adapter misusing the jack2 API (jack_get_ports returns names, handles come from jack_port_by_name). With the API corrected, live run_conformance passes on Fedora 45 against PipeWire's JACK compatibility."
+    "done": [
+      "discovery passes run_conformance against a live JACK server",
+      "duplex session contract with explicit consent flags",
+      "opt-in registration and documented fallback when no JACK server"
+    ],
+    "notes": "Phase 1 (discovery + conformance + opt-in seam) started this session; libjack is reachable on the dev host through PipeWire's JACK compatibility (pw-jack). Phase 2 (session/audio bridging) follows. An earlier note here claimed pipewire libjack lacked port introspection; that was the adapter misusing the jack2 API (jack_get_ports returns names, handles come from jack_port_by_name). With the API corrected, live run_conformance passes on Fedora 45 against PipeWire's JACK compatibility. Phase 2 (session protocol) implemented and live-verified against jackd -d dummy: port registration, activation, name-based connections, PCM-core routing with resampling and float/int16 conversion, backlog cap and clean shutdown; live session test opt-in via VOXBRIDGE_JACK_LIVE_SESSION=1. Echo cancellation deferred to phase 2b."
   },
   {
     "id": "F7-02",
