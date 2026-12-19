@@ -770,28 +770,43 @@ async function checkHexCommand(){
 $("hex-recheck").onclick=checkHexCommand;
 $("hex-input").addEventListener("input",refreshHex);
 $("hex-use").onchange=refreshHex;
+function hexModelCard(m){
+ const card=document.createElement("div");
+ card.className="mode-card hex-model"+(m.installed?" installed":"");
+ card.setAttribute("role","listitem");
+ card.innerHTML='<span class="picker-icon" aria-hidden="true">'+iconFor("engine",false,true)+'</span><span class="mode-copy"><strong></strong><small></small><small></small></span><span class="mode-check" aria-hidden="true">✓</span>';
+ card.querySelector("strong").textContent=m.name;
+ const [detail,state]=card.querySelectorAll("small");
+ detail.textContent="Hex · modelo de voz";
+ state.textContent=m.installed?"Instalado en Hex":"Disponible en Hex";
+ return card;
+}
 async function consultHex(){
  if(hexPending||$("strict").checked)return;
  hexPending=true;
  refreshHex();
- const status=$("hex-api"), list=$("hex-live-catalog"), output=$("hex-catalog");
+ const status=$("hex-api"), list=$("hex-live-catalog"), output=$("hex-catalog"), catalogStatus=$("hex-catalog-status");
  status.classList.remove("hex-ready","hex-error");
- status.textContent=output.textContent="Consultando Hex…";
- list.hidden=true;
+ status.textContent="Consultando Hex…";
+ catalogStatus.classList.remove("hex-error");
+ catalogStatus.textContent="Consultando Hex…";
+ output.hidden=list.hidden=true;
+ output.replaceChildren();
  list.replaceChildren();
  try{
   const {models}=await api("hex-models");
   status.classList.add("hex-ready");
   status.textContent="API disponible · "+models.length+" modelos";
-  output.textContent=models.length?"Selecciona el modelo de streaming en Hex.":"Hex no devolvió modelos.";
-  for(const m of models){
-   const line=document.createElement("p");
-   line.textContent=m.name+" · "+(m.installed?"Instalado":"Disponible");
-   output.append(line);
-   list.append(line.cloneNode(true));
-  }
-  list.hidden=!models.length;
- }catch(e){status.classList.add("hex-error");status.textContent=output.textContent=e.message;}
+  catalogStatus.textContent=models.length?(models.length===1?"1 modelo en Hex":models.length+" modelos en Hex"):"Hex no devolvió modelos.";
+  output.replaceChildren(...models.map(hexModelCard));
+  list.replaceChildren(...models.map(hexModelCard));
+  output.hidden=list.hidden=!models.length;
+ }catch(e){
+  status.classList.add("hex-error");
+  status.textContent=e.message;
+  catalogStatus.classList.add("hex-error");
+  catalogStatus.textContent=e.message;
+ }
  finally{hexPending=false;refreshHex();}
 }
 $("discover-hex").onclick=$("hex-check").onclick=consultHex;
