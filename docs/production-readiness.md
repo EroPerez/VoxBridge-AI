@@ -89,6 +89,7 @@ release process.
 | Local model chain | `python scripts/model_smoke.py` | Actual two-way ASR, translation, TTS output |
 | Stage timing | `python scripts/benchmark.py` | Synthetic latency median/p95, lexical metrics |
 | Linux audio server | `python scripts/pulse_duplex_smoke.py` | Private PulseAudio daemon, tone isolation, cleanup |
+| Echo delay | `python scripts/calibrate_echo.py --source MIC --sink SPK` | Real loop delay for `--echo-delay-ms`; needs physical devices, quiet moment |
 | Browser | `python scripts/studio_browser_smoke.py` | Chromium renders local UI, actual practice WAV |
 | Hex | `python scripts/provider_acceptance.py --config configs/hex.example.json` | Genuine Hex transcription and local stages |
 | XTTS | `python scripts/provider_acceptance.py --config configs/voice-vault.example.json --confirm-authorized-voice` | Actual cloned-voice audio generation (not identity fidelity) |
