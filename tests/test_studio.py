@@ -84,6 +84,36 @@ class StudioTest(unittest.TestCase):
             self.assertFalse(Path(build.call_args.args[1]["output"]).parent.exists())
             self.assertFalse(self.server.speech_lock.locked())
 
+    def test_pick_path_auth_cancel_and_single_dialog(self):
+        with self.request("/path-picker.js", token=False) as response:
+            self.assertIn(b"attachPathPickers", response.read())
+        url = "/api/pick-path"
+        body = {"kind": "audio"}
+        with patch("voxbridge.studio.pick_path", return_value=None) as picker:
+            for token, origin in [(True, False), (False, True)]:
+                with self.assertRaises(HTTPError) as error:
+                    self.request(url, body, token, origin)
+                self.assertEqual(error.exception.code, 403)
+            with self.server.picker_lock, self.assertRaises(HTTPError) as error:
+                self.request(url, body)
+            self.assertEqual(error.exception.code, 409)
+            with self.assertRaises(HTTPError) as error:
+                self.request(url, dict(body, path="/tmp"))
+            self.assertEqual(error.exception.code, 400)
+            picker.assert_not_called()
+            with self.request(url, body) as response:
+                self.assertIsNone(json.load(response)["path"])
+            picker.assert_called_once_with("audio")
+            picker.side_effect = ValueError("Cancelado")
+            with self.assertRaises(HTTPError):
+                self.request(url, body)
+            self.assertFalse(self.server.picker_lock.locked())
+            picker.side_effect = None
+            picker.return_value = "/audio/Reunión 1.wav"
+            with self.request(url, body) as response:
+                self.assertEqual(json.load(response)["path"], picker.return_value)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+
     def test_assets_and_status(self):
         with self.request("/", token=False) as response:
             self.assertIn(b"VoxBridge", response.read())

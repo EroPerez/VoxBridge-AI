@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VoxBridge Studio</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VoxBridge Studio</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/app.css"><script defer src="/path-picker.js"></script><script defer src="/app.js"></script></head>
 <body><div class="shell">
 <aside class="sidebar"><div class="brand"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div><div>voxbridge<span>STUDIO</span></div></div><div class="nav-caption">ESPACIO DE TRABAJO</div>
 <nav aria-label="Secciones"><button class="nav active" aria-current="page" data-tab="live"><span>◉</span><b>Conversación en vivo</b><em>En vivo</em></button><button class="nav" data-tab="practice"><span>♫</span><b>Practicar pronunciación</b><em>Práctica</em></button><button class="nav" data-tab="files"><span>▤</span><b>Archivos de audio</b><em>Archivos</em></button><button class="nav" data-tab="models"><span>◈</span><b>Model Studio</b><em>Modelos</em></button><button class="nav" data-tab="hex"><span>⬡</span><b>Integración Hex</b><em>Hex</em></button><button class="nav" data-tab="settings"><span>⚙</span><b>Configuración</b><em>Ajustes</em></button></nav>
@@ -42,11 +42,11 @@
     <p>Compara tu voz con una referencia de la misma frase. Necesitas un modelo fonético ONNX local.</p>
     <div class="practice-fields">
       <label for="phone-model">Carpeta del modelo fonético verificado</label>
-      <input id="phone-model" placeholder="models/phonemes">
+      <input id="phone-model" data-picker="directory" placeholder="Carpeta del modelo">
       <label for="phone-reference">Audio de referencia</label>
-      <input id="phone-reference" placeholder="Ruta a la grabación de referencia">
+      <input id="phone-reference" data-picker="audio" placeholder="Audio de referencia">
       <label for="phone-attempt">Tu grabación</label>
-      <input id="phone-attempt" placeholder="Ruta a tu grabación">
+      <input id="phone-attempt" data-picker="audio" placeholder="Tu grabación">
     </div>
     <button id="phone-run" class="primary">Comparar pronunciación</button>
     <div id="phone-result" aria-live="polite"></div>
@@ -58,7 +58,7 @@
       <h3 id="source-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11v2m4-6v10m5-14v18m5-14v10m4-6v2"/></svg>Archivo original</h3>
       <label for="file-source">Idioma del audio</label>
       <select id="file-source"><option value="es">Español</option><option value="en">Inglés</option></select>
-      <input hidden type="file" id="file-input" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm">
+      <input hidden type="file" id="file-input" data-picker="upload" data-trigger="file-drop" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm">
       <button id="file-drop" type="button" aria-describedby="file-limit">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
         <strong id="file-name">Arrastra un audio o elige un archivo</strong>
@@ -88,7 +88,7 @@
     <button class="primary" id="file-run" disabled>Traducir audio</button>
   </div>
 </section>
-<section id="hex" class="page" hidden><article class="card workspace"><h3>Hex · transcripción local</h3><p>Importa un archivo de audio con Hex instalado. Para usar Hex en directo, elígelo en Transcripción sin cambiar la traducción ni la voz.</p><button class="secondary" id="hex-models">Abrir Transcripción en Model Studio</button><label for="hex-input">Ruta del archivo de audio</label><input id="hex-input" placeholder="/home/usuario/reunion.wav"><button class="primary" id="hex-run">Transcribir con Hex</button></article></section>
+<section id="hex" class="page" hidden><article class="card workspace"><h3>Hex · transcripción local</h3><p>Importa un archivo de audio con Hex instalado. Para usar Hex en directo, elígelo en Transcripción sin cambiar la traducción ni la voz.</p><button class="secondary" id="hex-models">Abrir Transcripción en Model Studio</button><label for="hex-input">Archivo de audio</label><input id="hex-input" data-picker="audio" placeholder="Audio de la reunión"><button class="primary" id="hex-run">Transcribir con Hex</button></article></section>
 <section id="models" class="page" hidden>
 <div class="studio-layout">
  <article class="card model-panel model-catalog" aria-labelledby="catalog-title">
@@ -133,7 +133,7 @@
   <details id="import-settings"><summary>Importar desde otra carpeta</summary>
    <p>Selecciona una carpeta de VoxBridge de confianza con su manifiesto. OPUS-MT se convierte a INT8 al descargarlo.</p>
    <label for="bundle-path">Carpeta de origen</label>
-   <input id="bundle-path" placeholder="Ruta local de la carpeta de modelos">
+   <input id="bundle-path" data-picker="directory" placeholder="Carpeta con manifest.json">
   </details>
  </article>
 </div></section>

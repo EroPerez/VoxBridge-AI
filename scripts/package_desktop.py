@@ -59,7 +59,7 @@ def main():
             (control / "control").write_text(
                 f"Package: voxbridge\nVersion: {args.version.replace('-', '~', 1)}\nArchitecture: {deb_arch}\n"
                 "Maintainer: VoxBridge AI\nDepends: libc6 (>= 2.35), ffmpeg, pulseaudio-utils\n"
-                "Recommends: bubblewrap, libspeexdsp1\nDescription: VoxBridge local voice assistant\n")
+                "Recommends: bubblewrap, libspeexdsp1, zenity | kdialog\nDescription: VoxBridge local voice assistant\n")
             subprocess.run(["dpkg-deb", "-Zgzip", "-z3", "--root-owner-group", "--build", str(root), str(dest / (name + ".deb"))], check=True)
     elif system == "Darwin":
         with tempfile.TemporaryDirectory() as temp:

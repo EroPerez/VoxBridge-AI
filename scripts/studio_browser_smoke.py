@@ -236,6 +236,14 @@ def main(screenshots=None):
             desktop.locator("#file-clear").click()
             assert desktop.locator("#file-run").is_disabled()
             desktop.locator('[data-tab="practice"]').click()
+            assert desktop.locator(".path-picker").count() == 5
+            with patch("voxbridge.studio.pick_path", side_effect=["/tmp/Mi modelo", "/tmp/Frase 1.wav", None]):
+                for field, selected in [("phone-model", "/tmp/Mi modelo"), ("phone-reference", "/tmp/Frase 1.wav")]:
+                    desktop.locator("#"+field+"-browse").click()
+                    desktop.wait_for_function("(args) => document.getElementById(args[0]).value===args[1]", arg=[field,selected])
+                desktop.locator("#phone-reference-browse").click()
+                desktop.wait_for_function("!document.getElementById('phone-reference-browse').disabled")
+                assert desktop.locator("#phone-reference").input_value() == "/tmp/Frase 1.wav"
             check_practice_layout(desktop, stacked=False)
             desktop.set_viewport_size({"width":942,"height":847})
             check_practice_layout(desktop, stacked=False)

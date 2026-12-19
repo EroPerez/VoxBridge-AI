@@ -139,6 +139,21 @@ environment. The HTTP API, authorization, command construction and routing
 contracts are regression tested. The visual preview is a design rendition,
 not a captured screenshot.
 
+### Elegir archivos y carpetas en Studio
+
+En **Práctica**, pulsa **Explorar** junto al modelo fonético para elegir una
+carpeta y junto a cada grabación para elegir un audio. En **Hex** selecciona
+el audio de la reunión. En **Model Studio → Descargas locales**, elige una
+carpeta con manifest.json y confirma el componente con **Importar**. Puedes
+escribir o pegar rutas en todos estos campos. Cancelar mantiene el valor anterior.
+
+El diálogo se abre en el escritorio que ejecuta Studio. Solo se devuelve la
+ruta elegida al navegador local. En Linux se usa Zenity, KDialog o Tk. En
+macOS se usa el selector del sistema y en Windows se usa Tk. Sin entorno
+gráfico, escribe la ruta manualmente. Reinicia Studio después de actualizar.
+**Archivos de audio** conserva la selección del navegador y el arrastre para
+la vista previa. El navegador gestiona el destino de las descargas WAV.
+
 ### Pronunciation practice without a downloaded AI model (Linux)
 
 Open Studio's **Practicar pronunciación** screen and select the `flite-en`

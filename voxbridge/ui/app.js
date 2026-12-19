@@ -349,17 +349,15 @@ function selectAudio(file){
  fileMessage("Audio listo para procesar.");
  syncFileButtons();
 }
-$("file-drop").onclick=()=>$("file-input").click();
-$("file-input").onchange=e=>selectAudio(e.target.files[0]);
+const pathPickers=typeof attachPathPickers==="function"?attachPathPickers({
+ request:api,onAudio:selectAudio,onError:message=>fileMessage(message,true)
+}):null;
+if(!pathPickers){
+ showError("Reinicia Studio desde el terminal para habilitar el selector de rutas.");
+ $("file-drop").onclick=()=>$("file-input").click();
+ $("file-input").onchange=e=>selectAudio(e.target.files[0]);
+}
 $("file-clear").onclick=()=>selectAudio(null);
-$("file-drop").ondragover=e=>{e.preventDefault();e.currentTarget.classList.add("dragging");};
-$("file-drop").ondragleave=e=>e.currentTarget.classList.remove("dragging");
-$("file-drop").ondrop=e=>{
- e.preventDefault();
- e.currentTarget.classList.remove("dragging");
- if(e.dataTransfer.files.length!==1)return fileMessage("Arrastra un solo archivo de audio.",true);
- selectAudio(e.dataTransfer.files[0]);
-};
 $("file-run").onclick=async()=>{
  if(!selectedFile||fileTooLong||sessionBusy||filePending||!voiceReady("file"))return;
  const data=fileSettings();
@@ -395,8 +393,13 @@ $("file-run").onclick=async()=>{
   syncFileButtons();
  }
 };
-$("hex-run").onclick=()=>act("hex",{input:value("hex-input"),strict:$("strict").checked});
+$("hex-run").onclick=()=>{
+ if(!value("hex-input").trim())return pathPickers?.choose("hex-input");
+ return act("hex",{input:value("hex-input"),strict:$("strict").checked});
+};
 $("phone-run").onclick=async()=>{
+ const missing=["phone-model","phone-reference","phone-attempt"].find(id=>!value(id).trim());
+ if(missing)return pathPickers?.choose(missing);
  const button=$("phone-run");button.disabled=true;showError("");$("phone-result").replaceChildren();
  try{
   const result=await api("assess",{model:value("phone-model"),reference:value("phone-reference"),attempt:value("phone-attempt"),strict:$("strict").checked});
@@ -752,10 +755,15 @@ $("models").addEventListener("click",async event=>{
  if(!button||sessionBusy||jobActive)return;
  const {operation,component}=button.dataset;
  if(operation==="remove"&&!await askConfirmation({title:"Eliminar modelo",description:"Se eliminarán los archivos registrados de "+packageLabels[component]+". Los perfiles que los usen necesitarán reinstalarlos.",accept:"Eliminar"}))return;
- if(operation==="import"&&!value("bundle-path").trim()){$("import-settings").open=true;$("bundle-path").focus();$("job-message").textContent="Indica la carpeta de origen.";return;}
+ if(operation==="import"&&!value("bundle-path").trim()){
+  $("import-settings").open=true;
+  await pathPickers?.choose("bundle-path");
+  if(value("bundle-path").trim())$("job-message").textContent="Carpeta seleccionada. Pulsa Importar para confirmar "+packageLabels[component]+".";
+  return;
+ }
  jobActive=true;lockBundle();
  try{
-  await api("manage-models",{operation,component,strict:$("strict").checked,...currentTest(),source:value("bundle-path").trim()});
+  await api("manage-models",{operation,component,strict:$("strict").checked,...currentTest(),source:operation==="import"?value("bundle-path"):""});
   await trackJob();
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
 });
