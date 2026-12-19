@@ -1,4 +1,4 @@
-"""JACK backend (phase 1) contract tests, driven by a fake libjack server.
+"""JACK backend (phases 1–2b) contract tests, driven by a fake libjack server.
 
 Live conformance (``run_conformance``) runs wherever a JACK server with a
 usable libjack is reachable — PipeWire's JACK compatibility or jackd. The
@@ -9,10 +9,13 @@ import argparse
 import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import time
 import unittest
+from collections import deque
+from ctypes.util import find_library
 from pathlib import Path
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
@@ -66,6 +69,9 @@ class FakeServer:
 
     def close(self, client):
         self.closed.append(client)
+
+    def sample_rate(self, client):
+        return 48000
 
 
 class DiscoveryTest(unittest.TestCase):
@@ -211,18 +217,149 @@ class StartValidationTest(unittest.TestCase):
             bridge.start(args, server=self.server())
         self.assertIn("non-monitor", str(caught.exception))
 
-    def test_echo_cancellation_deferred(self):
+    def test_echo_delay_out_of_range_fails_closed(self):
+        for delay in (500, -5):
+            args = make_args(echo_delay_ms=delay, confirm_original_audio=True)
+            with self.assertRaises(bridge.JackError) as caught:
+                bridge.start(args, server=self.server())
+            self.assertIn("0–400", str(caught.exception))
+
+    def test_missing_speexdsp_fails_closed(self):
         args = make_args(echo_delay_ms=60, confirm_original_audio=True)
-        with self.assertRaises(bridge.JackError) as caught:
-            bridge.start(args, server=self.server())
-        self.assertIn("phase 2b", str(caught.exception))
+        with patch("voxbridge.echo.find_library", return_value=None):
+            with self.assertRaises(bridge.JackError) as caught:
+                bridge.start(args, server=self.server())
+        self.assertIn("SpeexDSP", str(caught.exception))
+
+    def test_echo_filter_is_wired_into_the_session_and_closed(self):
+        from voxbridge.echo import AcousticFilter
+        created = []
+
+        class SpySession:
+            play_names = ["voxbridge_x:out_call"]
+            cap_names = ["voxbridge_x:cap_mic", "voxbridge_x:cap_remote"]
+
+            def __init__(self, server, args, core, rate, echo=None):
+                self.echo = echo
+                created.append(self)
+
+            def build(self):
+                pass
+
+            def run(self, processor=None):
+                pass
+
+        args = make_args(echo_delay_ms=60, confirm_original_audio=True)
+        core = FakeCore()
+        out = io.StringIO()
+        with patch.object(bridge, "JackSession", SpySession):
+            with redirect_stdout(out):
+                self.assertEqual(bridge.start(args, server=self.server(), core=core), 0)
+        spy = created[-1]
+        self.assertIsInstance(spy.echo, AcousticFilter)
+        self.assertIsNone(spy.echo.engine.state)  # closed by start()'s finally
+        self.assertTrue(core.closed)
+
+
+class FakeCore:
+    """Core.route stub: records frames, returns scripted per-channel output."""
+
+    def __init__(self, outs=(b"\x00\x00" * bridge.SAMPLES, b"\x00\x00" * bridge.SAMPLES)):
+        self.routed = []
+        self.outs = outs
+        self.closed = False
+
+    def route(self, ch, frame):
+        self.routed.append((ch, frame))
+        return self.outs[ch]
+
+    def close(self):
+        self.closed = True
+
+
+class FakeEcho:
+    """Records the AcousticFilter contract: capture(mic) / rendered(phone)."""
+
+    def __init__(self):
+        self.captured = []
+        self.rendered_log = []
+        self.closed = False
+
+    def capture(self, frame):
+        self.captured.append(frame)
+        return b"\x11\x22" * bridge.SAMPLES
+
+    def rendered(self, data):
+        self.rendered_log.append(data)
+
+    def close(self):
+        self.closed = True
+
+
+class CallbackServer:
+    """Feeds scripted capture samples (popped per port_buffer call)."""
+
+    def __init__(self, captures):
+        self.captures = list(captures)
+        self.written = []
+
+    def port_buffer(self, port, nframes):
+        if self.captures:
+            return list(self.captures.pop(0))
+        return [0] * nframes
+
+    def write_buffer(self, port, samples):
+        self.written.append((port, list(samples)))
+
+
+class SessionEchoTest(unittest.TestCase):
+    """The process callback's AEC contract, driven one period at a time."""
+
+    def session(self, echo, core=None):
+        core = core or FakeCore()
+        server = CallbackServer([[300] * bridge.SAMPLES, [-20000] * bridge.SAMPLES])
+        session = bridge.JackSession(server, make_args(), core, bridge.CORE_RATE,
+                                     echo=echo)
+        session.cap_ports = ["c0", "c1"]
+        session.play_ports = ["p0", "p1"]
+        session.cap_res = [bridge.Resampler(bridge.CORE_RATE, bridge.CORE_RATE)
+                           for _ in session.cap_ports]
+        session.play_res = [bridge.Resampler(bridge.CORE_RATE, bridge.CORE_RATE)
+                            for _ in session.play_ports]
+        session.cap_buf = [[] for _ in session.cap_ports]
+        session.play_carry = [[] for _ in session.play_ports]
+        session.backlog = [deque() for _ in session.cap_ports]
+        return session, server, core
+
+    def test_capture_frames_are_packed_as_little_endian_int16(self):
+        # Regression: bytes() only accepts 0..255, but real audio is int16;
+        # the silent dummy driver used to hide the crash on live signals.
+        session, _server, core = self.session(None)
+        session._callback(bridge.SAMPLES, None)
+        self.assertIsNone(session.error)
+        self.assertEqual(core.routed[0],
+                         (0, struct.pack("<%dh" % bridge.SAMPLES, *([300] * bridge.SAMPLES))))
+
+    def test_mic_is_cancelled_and_phone_playback_feeds_the_reference(self):
+        outs = (b"\xAA" * bridge.FRAME_BYTES, b"\xBB" * bridge.FRAME_BYTES)
+        echo = FakeEcho()
+        session, server, core = self.session(echo, FakeCore(outs))
+        session._callback(bridge.SAMPLES, None)
+        self.assertIsNone(session.error)
+        self.assertEqual(core.routed,
+                         [(0, b"\x11\x22" * bridge.SAMPLES),
+                          (1, struct.pack("<%dh" % bridge.SAMPLES, *([-20000] * bridge.SAMPLES)))])
+        self.assertEqual(echo.captured,
+                         [struct.pack("<%dh" % bridge.SAMPLES, *([300] * bridge.SAMPLES))])
+        self.assertEqual(echo.rendered_log, [outs[1]])  # only the phone output feeds it
+        self.assertEqual([port for port, _ in server.written], ["p0", "p1"])
 
 
 @unittest.skipUnless(
     os.environ.get("VOXBRIDGE_JACK_LIVE_SESSION") == "1" and bridge.jack_available(),
     "live JACK session opt-in (avoid speaker feedback on real servers)")
 class LiveSessionTest(unittest.TestCase):
-    def test_passthrough_session_lifecycle(self):
+    def run_session(self, extra):
         devices = bridge.discover()
         src = next((s["id"] for s in devices["sources"] if ":monitor" not in s["id"]), None)
         snk = next((s["id"] for s in devices["sinks"] if ":monitor" not in s["id"]), None)
@@ -232,7 +369,7 @@ class LiveSessionTest(unittest.TestCase):
         proc = subprocess.Popen(
             [sys.executable, "-m", "adapters.jack.bridge", "start",
              "--confirm-original-audio", "--mic", src, "--headphones", snk,
-             "--json-events"],
+             "--json-events"] + extra,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(root))
         lines, deadline = [], time.monotonic() + 6
         while time.monotonic() < deadline:
@@ -246,11 +383,21 @@ class LiveSessionTest(unittest.TestCase):
         rest = proc.stdout.read()
         err = proc.stderr.read()
         code = proc.wait(timeout=5)
-        self.assertEqual(code, 0, err + rest)
         events = [json.loads(line[len("VB_EVENT "):]) for line in lines + rest.splitlines()
                   if line.startswith("VB_EVENT ")]
+        return code, lines, err, rest, events
+
+    def test_passthrough_session_lifecycle(self):
+        code, lines, err, rest, events = self.run_session([])
+        self.assertEqual(code, 0, err + rest)
         self.assertTrue(any(e.get("type") == "call_routes" and e.get("listen_only") is False
                             for e in events), events)
+        self.assertTrue(any(line.startswith("ACTIVE") for line in lines))
+
+    @unittest.skipUnless(find_library("speexdsp"), "SpeexDSP not installed")
+    def test_echo_cancelled_session_lifecycle(self):
+        code, lines, err, rest, _events = self.run_session(["--echo-delay-ms", "60"])
+        self.assertEqual(code, 0, err + rest)
         self.assertTrue(any(line.startswith("ACTIVE") for line in lines))
 
 

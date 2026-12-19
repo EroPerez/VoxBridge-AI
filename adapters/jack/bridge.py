@@ -1,9 +1,11 @@
-"""JACK audio backend — phase 1: the discovery contract (docs/audio-backends.md §1).
+"""JACK audio backend — opt-in Linux backend (docs/audio-backends.md).
 
-Opt-in Linux backend: ``VOXBRIDGE_LINUX_BACKEND=jack`` routes Studio discovery
-and session spawning here instead of the PipeWire-Pulse bridge. The session
-protocol (phase 2, backlog F1-06) is not implemented yet: ``start`` fails
-closed with an actionable message so nobody runs a half-backed session.
+``VOXBRIDGE_LINUX_BACKEND=jack`` routes Studio discovery and session spawning
+here instead of the PipeWire-Pulse bridge. The session protocol (phase 2,
+backlog F1-06) moves audio through the portable PCM core; phase 2b adds echo
+cancellation by wiring the shared ``voxbridge.echo`` AcousticFilter (SpeexDSP)
+to ``--echo-delay-ms`` exactly like the other platform bridges. A missing
+SpeexDSP library or an out-of-range delay fails closed before any port opens.
 
 Direction mapping (JACK over PipeWire or jackd): a node that *emits* audio
 exposes output (playback) ports — microphones and application playback both
@@ -233,13 +235,19 @@ class JackSession:
     worker thread draining ``LiveProcessor``. Anything uncertain fails the
     session closed: callback errors, backlog overflow and dead servers all end
     the process non-zero.
+
+    With ``echo`` (an ``voxbridge.echo.AcousticFilter``), microphone frames are
+    cancelled against the calibrated headphone render reference before they
+    reach the core, and every frame written to the phone output feeds the
+    reference — the same contract the Linux/Windows/macOS bridges use.
     """
 
-    def __init__(self, server, args, core, rate):
+    def __init__(self, server, args, core, rate, echo=None):
         self.server = server
         self.args = args
         self.core = core
         self.rate = rate
+        self.echo = echo
         self.listen = bool(args.listen_only)
         self.lock = threading.Lock()
         self.error = None
@@ -298,8 +306,11 @@ class JackSession:
                 samples = self.server.port_buffer(port, nframes)
                 self.cap_buf[ch].extend(self.cap_res[ch].process(samples))
                 while len(self.cap_buf[ch]) >= SAMPLES:
-                    frame = bytes(self.cap_buf[ch][:SAMPLES])
+                    chunk = self.cap_buf[ch][:SAMPLES]
                     del self.cap_buf[ch][:SAMPLES]
+                    frame = struct.pack("<%dh" % SAMPLES, *chunk)
+                    if self.echo is not None and ch == 0:
+                        frame = self.echo.capture(frame)
                     out = self.core.route(ch, frame)
                     with self.lock:
                         self.backlog[ch].append(out)
@@ -309,6 +320,9 @@ class JackSession:
                     chunk = []
                     while len(chunk) < need and self.backlog[ch]:
                         chunk.append(self.backlog[ch].popleft())
+                if self.echo is not None and ch == 1:
+                    for frame in chunk:
+                        self.echo.rendered(frame)
                 samples = self.play_carry[ch] + _frames_to_samples(chunk)
                 out = self.play_res[ch].process(samples)
                 self.server.write_buffer(port, out[:nframes])
@@ -382,9 +396,13 @@ def start(args, server=None, core=None):
                 raise JackError("Raw voice routes require --confirm-original-audio")
     elif not args.confirm_original_audio:
         raise JackError("Raw mode requires --confirm-original-audio")
+    echo = None
     if args.echo_delay_ms is not None:
-        raise JackError("Echo cancellation on JACK arrives in phase 2b; use the "
-                        "PipeWire-Pulse backend meanwhile.")
+        from voxbridge.echo import AcousticFilter
+        try:
+            echo = AcousticFilter(args.echo_delay_ms)
+        except (RuntimeError, ValueError) as exc:
+            raise JackError(str(exc)) from exc
     server = server or JackServer(load_library())
     devices = discover(server)
     sources = {d["id"] for d in devices["sources"]}
@@ -409,7 +427,7 @@ def start(args, server=None, core=None):
         from adapters.linux.bridge import Core
         from voxbridge.runtime import resources
         core = Core(args.library or resources() / "build/libvox_audio.so")
-    session = JackSession(server, args, core, rate)
+    session = JackSession(server, args, core, rate, echo=echo)
     session.build()
     processor = None
     if args.config:
@@ -439,6 +457,8 @@ def start(args, server=None, core=None):
     finally:
         if processor is not None:
             processor.close()
+        if echo is not None:
+            echo.close()
         core.close()
     return 0
 
