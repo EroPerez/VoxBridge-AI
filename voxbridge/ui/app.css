@@ -44,7 +44,7 @@ header p,.hero p,.card-head p:not(.audio p){display:none}
 .card h3{font-size:16px}
 .route{padding:9px}
 .route-top{margin:0}
-.route-icon{width:26px;height:26px}
+.route-icon{width:26px;height:26px;font-size:var(--icon-sm)}
 label,.check{margin:6px 0 4px}
 .route select{min-height:34px;padding:7px;font-size:var(--fs-caption)}
 .mode-cards,#route-grid{margin:7px 0 0;gap:7px}
