@@ -9,10 +9,13 @@ adapter's pin).
 ## Findings
 
 1. **Single live stream: still upstream.** The limits table documents
-   "Live streams: 1 (a second create answers `409 stream-busy`)". VoxBridge's
-   duplex worker serializes the two channels' phrases through one stream —
-   matching upstream is correct today; true simultaneous duplex would need a
-   limit raise (draft request below).
+   "Live streams: 1 (a second create answers `409 stream-busy`)". Live-verified
+   against the installed Hex on 2026-12-19 (model `whisper_large_v3_turbo`,
+   `partials: false`, `leaseMs: 10000`): a second `POST /streams` while one is
+   open answers `409 {"code":"stream-busy"}`; cancel answers `204`.
+   VoxBridge's duplex worker serializes the two channels' phrases through one
+   stream — matching upstream is correct today; true simultaneous duplex would
+   need a limit raise (filed below).
 2. **Partial transcripts: no longer a hard limit, but model-dependent.**
    `POST /streams` answers `partials: true` only "when the loaded model can
    stream on its device"; `partial` SSE events (`stable`/`tentative`) exist in
@@ -31,9 +34,15 @@ adapter's pin).
    ?process=global`, meeting events, active levels) is not used and not needed
    for phrase transcription.
 
-## Draft feature request (not filed — file only with owner approval)
+## Feature request — filed as [anomalyco/hex#4213](https://github.com/anomalyco/hex/issues/4213)
 
-Target: https://github.com/anomalyco/hex/issues (651 open, active tracker).
+Filed 2026-12-19 with owner approval. The filed body extends the draft below
+with the live verification sequence (`/capabilities`, `201` create with
+`partials: false` and `leaseMs: 10000`, second create `409 stream-busy`,
+cancel `204`) against the installed Hex (Linux, apiVersion 2, model
+`whisper_large_v3_turbo`). No duplicate existed in the tracker (searched:
+"stream-busy", "concurrent streams", "multiple streams", "two streams",
+"streams limit", "duplex stream").
 
 > **Title:** Allow more than one concurrent live `/streams` stream (or a
 > documented duplex mode)
