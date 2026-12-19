@@ -26,7 +26,7 @@
       "virtual mic and playback sink",
       "real-device duplex, loss and restart tests"
     ],
-    "notes": "Experimental PipeWire-Pulse subprocess adapter implemented locally, including endpoint selection, separate virtual routes and tests. Real hardware and native relocation prevention remain open."
+    "notes": "Experimental PipeWire-Pulse subprocess adapter implemented locally, including endpoint selection, separate virtual routes and tests. Real hardware and native relocation prevention remain open. Placeholder device names reported by pactl JSON (\"(null)\") are now translated to real hardware descriptions in the adapter listing (PR #44), and the discovery contract is conformance-tested against this adapter (PR #51, tests/test_backend_contract.py + docs/audio-backends.md)."
   },
   {
     "id": "F1-02",
@@ -79,7 +79,7 @@
       "device selection and independent route modes",
       "emergency mute and explicit bypass, accessible UI"
     ],
-    "notes": "VoxBridge Studio local browser UI implements independent routes and stop, phoneme practice, echo settings, diagnostics and secured loopback API. Actual browser and accessibility validation pending."
+    "notes": "VoxBridge Studio local browser UI implements independent routes and stop, phoneme practice, echo settings, diagnostics and secured loopback API. Actual browser and accessibility validation pending. Studio UX/robustness pass landed: distinct theme buttons and compacted spacing (PR #43), emergency stop via Escape with visible hint (PR #44), WCAG AA contrast and 11-12px text floor (PR #45), contextual help disclosures and guide link (PR #46), slop-tell cleanup with same-origin favicon and idle-hero collapse (PR #47), client-disconnect and stale-server guards (PRs #48, #49), fail-closed integrity and capture-lifecycle tests (PR #50) and a quieter typographic sidebar (PR #58). Tauri+React criterion was superseded by the local browser UI; see notes above."
   },
   {
     "id": "F2-01",
@@ -172,7 +172,7 @@
       "verify model hashes/licenses",
       "no automatic cloud fallback, opt-in hybrid"
     ],
-    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Model manifests now require hash-verified license provenance records (LICENSE/model-card artifacts with upstream URLs) covering every staged component; bundles installed before this check must be reinstalled. Namespace unavailable here; local dependencies and OS policies require target-host validation."
+    "notes": "Strict Linux network namespace now supports practice/assessment and blocks Hex host integration in strict mode. Model manifests now require hash-verified license provenance records (LICENSE/model-card artifacts with upstream URLs) covering every staged component; bundles installed before this check must be reinstalled. Namespace unavailable here; local dependencies and OS policies require target-host validation. Hybrid cloud providers are now configurable from Studio (OpenAI, OpenAI-compatible gateways, Anthropic, Gemini) with API keys in the OS keyring or an explicit env var, HTTPS-or-loopback base URLs, per-session consent and no silent fallback (PRs #53, #55); per-provider egress contracts assert zero connections before consent and during local processing (PR #57)."
   },
   {
     "id": "F5-02",
@@ -200,7 +200,7 @@
       "background interruption handling",
       "real device audio tests; no third-party call injection"
     ],
-    "notes": "WebRTC/Web Audio mobile call client, signed-TLS host contract, consent-gated private-host inference, Android/iOS WebView app hosts and CI build targets implemented. HTTP/WS and PCM contracts tested. Native SDK/device acceptance, handset-local inference, signed builds and real media tests remain open."
+    "notes": "WebRTC/Web Audio mobile call client, signed-TLS host contract, consent-gated private-host inference, Android/iOS WebView app hosts and CI build targets implemented. HTTP/WS and PCM contracts tested. Native SDK/device acceptance, handset-local inference, signed builds and real media tests remain open. Mobile call client reviewed against the product mockup at 390x844 (setup and active-call views): design complies; app copy and explicit consent panel intentionally kept over mockup wording (session decision, no code change)."
   },
   {
     "id": "F6-02",
@@ -233,6 +233,6 @@
       "test egress, latency, accessibility and privacy",
       "document compatibility and known limitations"
     ],
-    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. In-process egress contract tests (local processing makes no external connections; cloud rejected before any connection) and static Studio accessibility contracts (named controls/buttons, valid label references, live regions) added. Platform signing, runtime accessibility in browser, mobile and hardware acceptance remain open."
+    "notes": "Source install scripts and deterministic ZIP/SHA256, target-host provider and PulseAudio test scripts, stage benchmarks and CI source candidate workflow. In-process egress contract tests (local processing makes no external connections; cloud rejected before any connection) and static Studio accessibility contracts (named controls/buttons, valid label references, live regions) added. Platform signing, runtime accessibility in browser, mobile and hardware acceptance remain open. Egress contracts extended per cloud provider (PR #57); mobile design review closed without gaps (session); GitHub Actions runner provisioning still blocks CI on every branch and remains the open readiness item."
   }
 ]
