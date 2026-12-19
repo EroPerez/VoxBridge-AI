@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T00:00:00Z",
+  "title": "Design System: VoxBridge Studio",
+  "extensions": {
+    "colorMeta": {
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Fondo azul-noche",
+        "canonical": "#0b101c",
+        "tonalRamp": [
+          "#060a12",
+          "#0b101b",
+          "#101624",
+          "#151c2d",
+          "#1b2335",
+          "#20293e",
+          "#252f47",
+          "#2a3550"
+        ]
+      },
+      "neutral-panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#131c2c",
+        "tonalRamp": [
+          "#0d1523",
+          "#101929",
+          "#141e2f",
+          "#172235",
+          "#1b273c",
+          "#1e2b42",
+          "#223048",
+          "#25344e"
+        ]
+      },
+      "neutral-line": {
+        "role": "neutral",
+        "displayName": "Línea hairline",
+        "canonical": "#263247",
+        "tonalRamp": [
+          "#1f2a3c",
+          "#243045",
+          "#29364e",
+          "#2e3c57",
+          "#32435f",
+          "#374968",
+          "#3c4f71",
+          "#41557a"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Texto",
+        "canonical": "#eff4ff",
+        "tonalRamp": [
+          "#8fa3bf",
+          "#9fb0c8",
+          "#afbdd1",
+          "#bfcada",
+          "#cfd8e4",
+          "#dfe5ed",
+          "#eff2f6",
+          "#ffffff"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#9baac0",
+        "tonalRamp": [
+          "#3c4a61",
+          "#4e5c73",
+          "#606e84",
+          "#728096",
+          "#8391a7",
+          "#95a3b9",
+          "#a7b5ca",
+          "#b9c7dc"
+        ]
+      },
+      "signal-blue": {
+        "role": "primary",
+        "displayName": "Azul de señal",
+        "canonical": "#6c9dff",
+        "tonalRamp": [
+          "#16305e",
+          "#2f4875",
+          "#48608c",
+          "#6178a3",
+          "#7a8fba",
+          "#93a7d1",
+          "#acbfe8",
+          "#c5d7ff"
+        ]
+      },
+      "signal-blue-deep": {
+        "role": "primary",
+        "displayName": "Azul profundo (CTA)",
+        "canonical": "#3b6ae0",
+        "tonalRamp": [
+          "#17306b",
+          "#243e80",
+          "#314d95",
+          "#3e5baa",
+          "#4b6ac0",
+          "#5878d5",
+          "#6587ea",
+          "#7295ff"
+        ]
+      },
+      "local-green": {
+        "role": "secondary",
+        "displayName": "Verde esmeralda (local)",
+        "canonical": "#57d9a6",
+        "tonalRamp": [
+          "#0e2a22",
+          "#204539",
+          "#336051",
+          "#457b68",
+          "#589780",
+          "#6ab297",
+          "#7dcdaf",
+          "#8fe8c6"
+        ]
+      },
+      "focus-violet": {
+        "role": "tertiary",
+        "displayName": "Violeta (marca)",
+        "canonical": "#b7a3ff",
+        "tonalRamp": [
+          "#2c2150",
+          "#453a69",
+          "#5f5482",
+          "#786d9b",
+          "#9186b4",
+          "#aa9fcd",
+          "#c4b9e6",
+          "#ddd2ff"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Solo el h1 de página; un display por vista."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Marca en sidebar; caption STUDIO en 11px/600."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Encabezados de tarjeta."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Párrafos y controles; apoyo a 12px."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tags, niveles y timestamps; piso funcional 11px."
+      }
+    },
+    "shadows": [
+      {
+        "name": "cta-lift",
+        "value": "0 3px 11px #4e77e12c",
+        "purpose": "Único lift de elevación: botón primario."
+      },
+      {
+        "name": "popover",
+        "value": "0 12px 30px #03070dcc",
+        "purpose": "Popover de opciones de dispositivo."
+      },
+      {
+        "name": "dialog",
+        "value": "0 24px 90px #050914ad",
+        "purpose": "Diálogo de consentimiento (capa flotante)."
+      },
+      {
+        "name": "active-bar",
+        "value": "inset 2px 0 0 #6c9dff",
+        "purpose": "Barra de acento del nav activo (señal, no sombra)."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 2px #7295ff33",
+        "purpose": "Anillo de foco/selección en pickers y checks."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-transition",
+        "value": "border-color .15s, background .15s",
+        "purpose": "Hover/pressed en mode-cards, device-trigger y theme-switch."
+      },
+      {
+        "name": "chevron-rotate",
+        "value": "transform .15s",
+        "purpose": "Chevron del device-picker al expandir."
+      },
+      {
+        "name": "dialog-enter",
+        "value": "consent-in .15s ease-out (opacity+translateY 7px)",
+        "purpose": "Entrada del diálogo, solo con prefers-reduced-motion: no-preference."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sidebar-narrow",
+        "value": "1100px"
+      },
+      {
+        "name": "mobile",
+        "value": "760px"
+      },
+      {
+        "name": "dialog-compact",
+        "value": "480px"
+      },
+      {
+        "name": "tiny",
+        "value": "380px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "CTA único por vista (iniciar sesión, unirse). Único componente con sombra de elevación.",
+      "html": "<button class=\"ds-btn-primary\">Iniciar sesión</button>",
+      "css": ".ds-btn-primary { background: #3b6ae0; color: #fff; border: 1px solid #7295ff; border-radius: 8px; padding: 12px 15px; font-size: 13px; font-weight: 650; box-shadow: 0 3px 11px #4e77e12c; cursor: pointer; transition: background .15s; } .ds-btn-primary:hover { background: #2f57c9; } .ds-btn-primary:focus-visible { outline: 2px solid #8cb4ff; outline-offset: 3px; } .ds-btn-primary:active { background: #2f57c9; } .ds-btn-primary:disabled { opacity: .68; box-shadow: none; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acciones de apoyo y botones de ícono; tono hundido sobre hairline.",
+      "html": "<button class=\"ds-btn-secondary\">Actualizar</button>",
+      "css": ".ds-btn-secondary { background: #1c293d; color: #b9c9e2; border: 1px solid #34445d; border-radius: 8px; padding: 8px 11px; font-size: 12px; cursor: pointer; transition: background .15s; } .ds-btn-secondary:hover { background: #2b3b55; } .ds-btn-secondary:focus-visible { outline: 2px solid #8cb4ff; outline-offset: 3px; } .ds-btn-secondary:active { background: #223349; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Parada de sesión; burdeos con atajo kbd visible (Esc).",
+      "html": "<button class=\"ds-btn-danger\">Detener <kbd>Esc</kbd></button>",
+      "css": ".ds-btn-danger { background: #3a232f; color: #ffb5c3; border: 1px solid #74465a; border-radius: 8px; padding: 12px 15px; font-size: 13px; font-weight: 650; cursor: pointer; } .ds-btn-danger:hover:not(:disabled) { background: #552c3c; } .ds-btn-danger:focus-visible { outline: 2px solid #8cb4ff; outline-offset: 3px; } .ds-btn-danger kbd { margin-left: 7px; padding: 2px 6px; border-radius: 6px; background: #ffffff24; font-family: inherit; font-size: 11px; font-weight: 700; letter-spacing: .5px; }"
+    },
+    {
+      "name": "Input / Select",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Superficie hundida con hairline; placeholder 12px calmado.",
+      "html": "<input class=\"ds-input\" placeholder=\"Pega el ID de la invitación\" />",
+      "css": ".ds-input { background: #0d1523; border: 1px solid #324158; border-radius: 7px; color: #eff4ff; padding: 10px 9px; font-size: 12px; width: 100%; } .ds-input::placeholder { color: #7b8da9; } .ds-input:focus-visible { outline: 2px solid #8cb4ff; outline-offset: 3px; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Panel base de Studio; jerarquía por superficie + hairline, sin sombra.",
+      "html": "<section class=\"ds-card\"><h3>Audio</h3><p>Dispositivos de la llamada.</p></section>",
+      "css": ".ds-card { background: #131c2c; border: 1px solid #263247; border-radius: 13px; padding: 14px 16px; color: #eff4ff; } .ds-card h3 { margin: 0; font-size: 16px; letter-spacing: -.3px; } .ds-card p { color: #9baac0; margin: 7px 0 0; font-size: 13px; line-height: 1.5; }"
+    },
+    {
+      "name": "Nav Item (active)",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Navegación de la cabina; el activo usa relleno tranquilo + barra inset de 2px, nunca caja saturada.",
+      "html": "<nav><button class=\"ds-nav\">Sesión</button><button class=\"ds-nav ds-nav-active\">Estudio</button></nav>",
+      "css": ".ds-nav { color: #93a3ba; background: none; border: 1px solid transparent; width: 100%; text-align: left; padding: 9px 10px; border-radius: 8px; display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s; } .ds-nav:hover { background: #16233a; color: #c2d2ea; } .ds-nav:focus-visible { outline: 2px solid #8cb4ff; outline-offset: 3px; } .ds-nav-active { background: #1a2740; color: #d7e4ff; box-shadow: inset 2px 0 0 #6c9dff; } .ds-nav-active:hover { background: #1a2740; }"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "Píldora de estado con punto; el estado nunca es solo color (punto + texto).",
+      "html": "<span class=\"ds-pill\"><i class=\"ds-pill-dot ds-pill-online\"></i>En línea</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 8px; background: #172332; border: 1px solid #2b3b51; border-radius: 30px; padding: 8px 13px; font-size: 12px; color: #eff4ff; white-space: nowrap; } .ds-pill-dot { width: 8px; height: 8px; border-radius: 100%; background: #7d8ca1; } .ds-pill-online { background: #57d9a6; }"
+    },
+    {
+      "name": "Privacy Card",
+      "kind": "card",
+      "description": "Firma de la cabina: grid de dos filas; la promesa local siempre en una línea.",
+      "html": "<aside class=\"ds-privacy\"><span class=\"ds-privacy-icon\" aria-hidden=\"true\">🛡</span><strong>Privacidad primero</strong><small>Sin grabación automática</small></aside>",
+      "css": ".ds-privacy { background: #141d2c; border: 1px solid #242f42; border-radius: 10px; padding: 12px 10px; display: grid; grid-template-columns: 16px 1fr; column-gap: 8px; row-gap: 3px; align-items: center; color: #eff4ff; } .ds-privacy-icon { color: #57d9a6; font-size: 16px; } .ds-privacy strong { font-size: 12px; font-weight: 600; letter-spacing: -.1px; } .ds-privacy small { display: block; color: #9bb4c9; font-size: 12px; grid-column: 1 / -1; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La Cabina de Intérprete",
+    "overview": "Como los auriculares de un intérprete en vivo: la señal siempre es visible, el control es sobrio, y nada decorativo compite con la conversación. Studio es una cabina instrumental — paneles que informan, no que venden; acentos que señalan, no que adornan. La densidad viene de las métricas y los estados, nunca del ornamento.\n\nEl sistema es *quieto y tipográfico* por decisión explícita de esta iteración: peso y espacio hacen el trabajo que antes hacía el gradiente. La identidad (marca con su mark degradado, verde local, azul de señal) se preserva; el ruido se retira. Dos temas — oscuro por defecto (color-scheme: dark) y claro persistido — son primera clase: cada token tiene par oscuro/claro y ningún color vive fuera de los tokens.",
+    "keyCharacteristics": [
+      "Estructura por hairlines (1px) y superficies tonales; sombras solo para capas flotantes.",
+      "Verde = lo que se queda en tu máquina (privacidad, OK, motor local). Azul = señal e interacción. Nunca color solo como estado: icono + texto.",
+      "Piso de accesibilidad duro: texto funcional ≥11px, cuerpo ≥12px, contraste ≥4.5:1 (WCAG AA), focus rings visibles de 2px."
+    ],
+    "rules": [
+      {
+        "name": "La Regla del Hairline",
+        "body": "La estructura en reposo son bordes de 1px y saltos tonales de superficie; una sombra fuera de página (<dialog>), popover de picker y el CTA primario es una violación del sistema.",
+        "section": "elevation"
+      },
+      {
+        "name": "La Regla del Verde Local",
+        "body": "El verde solo señala lo que permanece local o está en orden. Un estado nunca se comunica solo con color: siempre punto/ícono + texto (contrato probado en tests/test_ui_accessibility.py).",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do reservar el verde esmeralda (#57d9a6 / light #087550) para lo local y lo en orden; el azul de señal (#6c9dff / light #245bc1) para interacción.",
+      "Do construir jerarquía con la escalera tonal --bg → --panel → input y hairlines de 1px (--line).",
+      "Do mantener el piso AA: 11px mínimo funcional, 12px de cuerpo, contraste ≥4.5:1, y estado siempre con icono/etiqueta además de color.",
+      "Do marcar el nav activo con relleno tranquilo + barra inset de 2px; marcar selección con aria-pressed/aria-selected y anillo de foco de 2px.",
+      "Do usar font-variant-numeric: tabular-nums en toda métrica o cronómetro.",
+      "Do mantener la barra inset de 2px del nav activo: es la excepción consciente del sistema al antipatrón \"side-tab\" (dirección confirmada en PR #58 — relleno tranquilo + barra, nunca caja saturada)."
+    ],
+    "donts": [
+      "Don't añadir sombras ambientales a tarjetas o paneles en reposo; la elevación es solo para CTA primario, popovers y diálogos.",
+      "Don't volver el nav activo una caja con borde saturado ni gradientes decorativos nuevos (el gradiente vive solo en la hero y el mark de marca).",
+      "Don't comunicar estado solo con color, ni bajar de 11px en texto funcional.",
+      "Don't usar el violeta (#b7a3ff) como color funcional; es acento de marca.",
+      "Don't escribir valores de color fuera de los tokens :root/[data-theme=light] en las superficies compartidas."
+    ]
+  }
+}
