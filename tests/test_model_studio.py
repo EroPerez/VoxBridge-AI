@@ -134,6 +134,29 @@ class ModelStudioTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "boolean"):
             build_command("start", dict(base, streamCaptions="yes"))
 
+    def test_hex_cli_path_uses_which_then_standard_locations(self):
+        from voxbridge.studio import hex_cli_path
+        with patch("voxbridge.studio.shutil.which", return_value="/found/hex"):
+            self.assertEqual(hex_cli_path(), "/found/hex")
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with patch("voxbridge.studio.shutil.which", return_value=None):
+                # Nothing installed in this home: standard locations decide.
+                self.assertIsNone(hex_cli_path(home=home))
+                bindir = home / ".local/bin"
+                bindir.mkdir(parents=True)
+                fake = bindir / "hex"
+                fake.write_text("#!/bin/sh\n")
+                fake.chmod(0o755)
+                self.assertEqual(hex_cli_path(home=home), str(fake))
+            extra = Path(tmp) / "extra-hex"
+            extra.write_text("#!/bin/sh\n")
+            extra.chmod(0o755)
+            with patch("voxbridge.studio.shutil.which", return_value=None):
+                empty = Path(tmp) / "empty-home"
+                empty.mkdir()
+                self.assertEqual(hex_cli_path(home=empty, extra=(str(extra),)), str(extra))
+
     def test_hex_and_translation_keep_glossary_and_isolation(self):
         from voxbridge.model_studio import compose
         from voxbridge.studio import build_command
