@@ -111,7 +111,7 @@
    <div class="hex-status"><span id="hex-api" role="status" aria-live="polite">API sin comprobar</span>
     <button class="secondary" id="hex-check">Consultar modelos</button>
    </div>
-   <div id="hex-live-catalog" hidden></div>
+   <div id="hex-live-catalog" class="hex-models" role="list" aria-label="Modelos de Hex" hidden></div>
    <label for="hex-use">Aplicar a</label>
    <select id="hex-use"><option value="call">Llamadas</option><option value="listen">Contenido multimedia</option></select>
    <p id="hex-current"></p>
@@ -130,8 +130,13 @@
   </div>
   <h4 id="stage-heading"></h4>
   <div id="model-cards"></div>
-  <div id="hex-tools"><button id="discover-hex" class="secondary">Consultar modelos de Hex</button>
-   <div id="hex-catalog" role="status"></div>
+  <div id="hex-tools">
+   <div class="hex-models-head"><h4 id="hex-models-title">Modelos de Hex</h4>
+    <button id="discover-hex" class="secondary">Consultar modelos de Hex</button>
+   </div>
+   <p id="hex-catalog-status" role="status" aria-live="polite"></p>
+   <div id="hex-catalog" class="hex-models" role="list" aria-labelledby="hex-models-title" hidden></div>
+   <p class="hex-models-note">Se gestionan en Hex; Studio solo los muestra y no permite eliminarlos.</p>
   </div>
  </article>
  <article class="card model-panel model-profile" aria-labelledby="profile-title">

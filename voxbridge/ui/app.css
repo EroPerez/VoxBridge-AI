@@ -415,7 +415,6 @@ footer{margin-top:9px}
 .hex-ready{color:var(--green);font-weight:600}
 #hex-api.hex-error{color:var(--error-ink);font-weight:600}
 [data-theme=light] #hex-api.hex-error{color:var(--error-ink-light)}
-#hex-live-catalog{max-height:155px;overflow:auto;overflow-wrap:anywhere;padding:0 10px 8px}
 .hex-card select,.hex-card button{min-height:40px}
 #hex-current,#hex-progress{padding-bottom:14px;font-size:var(--fs-caption);overflow-wrap:anywhere}
 #hex-run,#hex-models{margin-top:auto;white-space:normal;min-height:44px}
@@ -517,3 +516,20 @@ footer{margin-top:9px}
 #output-result{font-size:var(--fs-caption);line-height:1.45;color:var(--muted)}
 #output-result:not(:empty){font-weight:600;color:var(--text)}
 #output-result:empty{display:none}
+
+/* Hex streaming models: same card language as local models, listed read-only
+   (Hex owns its models; Studio only lists them and offers no removal). */
+.hex-models-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:16px 0 2px;padding-top:12px;border-top:1px solid var(--line)}
+.hex-models-head h4{margin:0}
+#hex-catalog-status{font-size:var(--fs-caption);color:var(--muted);margin:6px 0 0}
+#hex-catalog-status:empty{display:none}
+#hex-catalog-status.hex-error{color:var(--error-ink);font-weight:600}
+[data-theme=light] #hex-catalog-status.hex-error{color:var(--error-ink-light)}
+#hex-catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));grid-auto-rows:max-content;gap:8px;margin:10px 0 8px}
+#hex-live-catalog{display:grid;grid-template-columns:1fr;grid-auto-rows:max-content;gap:7px;max-height:280px;overflow:auto;padding:0 2px 8px;margin:8px 0 0}
+.hex-models-note{font-size:var(--fs-caption);color:var(--muted);margin:8px 0 0;overflow-wrap:anywhere}
+.studio-layout #hex-catalog .mode-card{padding:10px;gap:8px;align-items:center}
+.mode-card.hex-model,.mode-card.hex-model:hover{background:var(--field);border-color:var(--control-edge);color:var(--text)}
+.mode-card.hex-model.installed .mode-check{color:#163d34;background:var(--check-done);border-color:var(--check-done);font-weight:800}
+[data-theme=light] .mode-card.hex-model,[data-theme=light] .mode-card.hex-model:hover{background:#fff;border-color:var(--line);color:var(--text)}
+[data-theme=light] .mode-card.hex-model.installed .mode-check{color:#fff;background:var(--green);border-color:var(--green);font-weight:800}
