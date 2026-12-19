@@ -314,6 +314,38 @@ class DrainTest(unittest.TestCase):
         self.assertTrue(any(event["kind"] == "log" and "canceled" in event["text"]
                             for event in session.events))
 
+    def test_studio_surfaces_partial_captions_as_transient_events(self):
+        session = Session()
+        lines = ["VB_EVENT " + json.dumps({"type": "caption_partial", "channel": 0,
+                                           "text": "Hola mun", "latency_ms": 120.0})]
+        class Child:
+            stdout = io.StringIO("\n".join(lines))
+            def wait(self):
+                return 0
+        session.status = "active"
+        session.read(Child())
+        partials = [event for event in session.events if event["kind"] == "partial"]
+        self.assertEqual(len(partials), 1)
+        self.assertEqual(partials[0]["text"], "Hola mun")
+        self.assertEqual(partials[0]["channel"], 0)
+        # Clearing the transcript removes the transient previews too.
+        session.clear()
+        self.assertFalse([event for event in session.events if event["kind"] == "partial"])
+
+    def test_studio_truncates_and_ignores_malformed_partials(self):
+        session = Session()
+        lines = ["VB_EVENT " + json.dumps({"type": "caption_partial", "channel": 1, "text": "x" * 5000}),
+                 "VB_EVENT " + json.dumps({"type": "caption_partial", "channel": 5, "text": "nope"})]
+        class Child:
+            stdout = io.StringIO("\n".join(lines))
+            def wait(self):
+                return 0
+        session.status = "active"
+        session.read(Child())
+        partials = [event for event in session.events if event["kind"] == "partial"]
+        self.assertEqual(len(partials), 1)          # invalid channel ignored silently
+        self.assertEqual(len(partials[0]["text"]), 4000)  # bounded like final captions
+
     def test_worker_failure_and_unknown_events_stop_session(self):
         proc = make_processor()
         proc.results.put(("error", "ValueError"))

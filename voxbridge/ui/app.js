@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const token = location.hash.slice(1) || sessionStorage.getItem("voxbridge-token") || "";
 if (location.hash) { sessionStorage.setItem("voxbridge-token", token); history.replaceState(null, "", "/"); }
 const names = {models:["Model Studio","Perfiles de voz y traducción"],live:["Conversación en vivo","Habla con naturalidad, sin barreras de idioma."],practice:["Practicar pronunciación","Escucha una voz local y practica tus frases."],files:["Archivos de audio","Traduce y sintetiza audio desde tu equipo."],hex:["Integración Hex","Conecta tu motor de reconocimiento local."],settings:["Configuración","Controla los modelos y la privacidad."]};
-let info = null, lastEvents = [], lastState = null, polling = false, sessionBusy=false, activeEndpoints={};
+let info = null, lastEvents = [], lastState = null, polling = false, sessionBusy=false, activeEndpoints={}, announcedCaption=null;
 function showError(message) { document.querySelector(".diagnostics").classList.toggle("has-error",!!message); $("error").textContent=message; $("error").hidden=!message; $("diag-error").textContent=message; $("diag-error").hidden=!message; }
 async function api(path, body) {
  const opts = {headers:{"X-VoxBridge-Token":token}};
@@ -256,7 +256,7 @@ async function refreshDevices(){
 }
 $("refresh").onclick=refreshDevices;
 $("mic").onchange=$("headphones").onchange=()=>{deviceDetails();for(const id of Object.keys(pickerGroups))refreshPicker(id);};
-$("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
+$("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked,streamCaptions:true};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
 // Emergency stop: Escape ends a live session when no dialog, device list or text field claims it first.
 document.addEventListener("keydown",event=>{
@@ -481,7 +481,7 @@ function displayDiagnosticStatus(state,states){
  $("diag-state").textContent=states[state.status]||state.status;$("diag-state").dataset.status=state.status;
  const active=state.status==="active",peaks=state.levels;
  $("diag-signal").hidden=!active;
- const waiting=active&&!state.events.some(e=>e.kind==="caption"||e.kind==="metrics");
+ const waiting=active&&!state.events.some(e=>e.kind==="caption"||e.kind==="partial"||e.kind==="metrics");
  $("input-hint").hidden=!waiting;
  if(waiting){
   const silent=Array.isArray(peaks)&&(listening()?peaks[1]===0:peaks.every(p=>p===0));
@@ -584,9 +584,20 @@ function render(state){
   error:"No se completó la transcripción. Consulta Actividad y diagnóstico."
  })[state.status]||"";
  const captions=state.events.filter(e=>e.kind==="caption");$("export").disabled=!captions.length;
- if(captions.length){$("transcript").replaceChildren(...captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;}));$("transcript").scrollTop=$("transcript").scrollHeight;}
+ // In-progress phrases: the newest partial per channel that no final caption has superseded.
+ const partials=[];
+ for(const ch of [0,1]){const last=state.events.filter(e=>e.kind==="partial"&&e.channel===ch).at(-1);const lastFinal=captions.filter(e=>e.channel===ch).at(-1);if(last&&(!lastFinal||last.id>lastFinal.id))partials.push(last);}
+ const rows=captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;});
+ for(const e of partials){const row=document.createElement("div");row.className="utterance provisional";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const text=document.createElement("p");text.textContent=e.text;const hint=document.createElement("small");hint.textContent="en curso…";row.append(title,text,hint);rows.push(row);}
+ if(rows.length){$("transcript").replaceChildren(...rows);$("transcript").scrollTop=$("transcript").scrollHeight;}
  else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent=state.status==="starting"?"Preparando motores…":active?"Esperando voz":state.status==="error"?"No se pudo mantener la sesión":"La conversación aparecerá aquí";const p=document.createElement("p");p.textContent=state.status==="starting"?"El primer inicio puede tardar unos segundos.":active?($("captions").checked?(listening()?"Reproduce contenido y conéctalo a la salida virtual. Los subtítulos aparecen por frases.":"Habla y haz una pausa breve. Para oír la traducción en la llamada, conecta los dispositivos virtuales."):"Los subtítulos están desactivados en esta sesión."):state.status==="error"?"Consulta Actividad y diagnóstico para corregir el problema.":"Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
  displayMetrics(state);renderLogs();
+ // Final captions are announced to screen readers through a dedicated status
+ // region; the per-second partial previews stay visual-only on purpose.
+ if(state.status==="starting"){announcedCaption=null;}
+ else{const newest=captions.at(-1);
+ if(newest&&newest.id!==announcedCaption){announcedCaption=newest.id;
+ $("transcript-live").textContent=(newest.channel===0?"Tú":listening()?"Contenido":"Interlocutor")+": "+newest.original+(newest.original!==newest.translated?" → "+newest.translated:"");}}
 }
 async function poll(){if(polling)return;polling=true;try{render(await api("status"));}catch(e){showError("Conexión local no disponible: "+e.message);}finally{polling=false;}}
 const systemTheme=matchMedia("(prefers-color-scheme: light)");

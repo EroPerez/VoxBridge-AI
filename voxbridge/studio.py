@@ -425,6 +425,12 @@ class Session:
                                                                  "translated": str(event["translated"])[:4000],
                                                                  "time": datetime.now(timezone.utc).isoformat()})
                                 continue
+                            if event.get("type") == "caption_partial" and event.get("channel") in (0, 1):
+                                # Transient preview of the phrase in progress; never
+                                # recorded, exported, or announced to screen readers.
+                                self.append("partial", channel=event["channel"], text=str(event["text"])[:4000],
+                                           latency=event.get("latency_ms"))
+                                continue
                             if event.get("type") == "metrics" and event.get("channel") in (0,1):
                                 keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms")
                                 values={k:event[k] for k in keys if type(event.get(k)) in (int,float) and 0<=event[k]<=120000}
@@ -549,11 +555,11 @@ class Session:
 
     def clear(self):
         with self.lock:
-            self.events=deque((event for event in self.events if event["kind"]!="caption"),maxlen=500)
+            self.events=deque((event for event in self.events if event["kind"] not in ("caption","partial")),maxlen=500)
 
     def clear_diagnostics(self):
         with self.lock:
-            self.events=deque((event for event in self.events if event["kind"]=="caption"),maxlen=500)
+            self.events=deque((event for event in self.events if event["kind"] in ("caption","partial")),maxlen=500)
 
 
 class Server(ThreadingHTTPServer):
