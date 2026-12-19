@@ -55,7 +55,13 @@ def load_library():
 
 
 class JackServer:
-    """Thin ctypes surface over the libjack calls discovery needs."""
+    """Thin ctypes surface over the libjack calls discovery needs.
+
+    jack2 (and the PipeWire libjack clone) expose ``jack_get_ports`` as a
+    NULL-terminated array of port *name* strings; port handles are small ids
+    resolved with ``jack_port_by_name``. Passing name pointers where handles
+    are expected fails validation, so the two are kept strictly apart here.
+    """
 
     def __init__(self, lib):
         self.lib = lib
@@ -65,6 +71,8 @@ class JackServer:
         lib.jack_get_ports.restype = ctypes.c_void_p
         lib.jack_get_ports.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                        ctypes.c_char_p, ctypes.c_uint]
+        lib.jack_port_by_name.restype = ctypes.c_void_p
+        lib.jack_port_by_name.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.jack_port_name.restype = ctypes.c_char_p
         lib.jack_port_name.argtypes = [ctypes.c_void_p]
         lib.jack_port_flags.restype = ctypes.c_uint
@@ -81,24 +89,27 @@ class JackServer:
             )
         return client
 
-    def ports(self, client):
+    def port_names(self, client) -> list:
         table = self.lib.jack_get_ports(client, None, None, 0)
         out = []
         if not table:
             return out
-        holder = ctypes.cast(table, ctypes.POINTER(ctypes.c_void_p))
+        holder = ctypes.cast(table, ctypes.POINTER(ctypes.c_char_p))
         index = 0
         while holder[index] and index < 4096:
-            out.append(holder[index])
+            out.append(holder[index].decode(errors="replace"))
             index += 1
         return out
 
-    def name(self, port):
-        raw = self.lib.jack_port_name(port)
+    def resolve(self, client, name: str):
+        return self.lib.jack_port_by_name(client, name.encode())
+
+    def name(self, handle):
+        raw = self.lib.jack_port_name(handle)
         return raw.decode(errors="replace") if raw else None
 
-    def flags(self, port):
-        return self.lib.jack_port_flags(port)
+    def flags(self, handle):
+        return self.lib.jack_port_flags(handle)
 
     def close(self, client):
         self.lib.jack_client_close(client)
@@ -115,30 +126,26 @@ def discover(server: JackServer | None = None) -> dict:
     client = server.open(VIRTUAL_PREFIX + "jack_discovery")
     try:
         sources, sinks, seen = [], [], set()
-        introspection = True
-        for port in server.ports(client):
-            full = server.name(port)
-            if full is None:
-                introspection = False
-                continue
-            client_name = full.rsplit(":", 1)[0]
+        for name in server.port_names(client):
+            client_name = name.rsplit(":", 1)[0]
             if client_name.startswith(VIRTUAL_PREFIX):
                 continue  # our own virtual endpoints stay out of the listing
+            handle = server.resolve(client, name)
+            if not handle:
+                raise JackError(
+                    "El servidor JACK listó el puerto %r pero no lo resolvió; "
+                    "introspección no fiable. Reintenta con otro servidor JACK."
+                    % name
+                )
+            full = server.name(handle) or name
             if full in seen:
                 continue
             seen.add(full)
-            flags = server.flags(port)
+            flags = server.flags(handle)
             if flags & JACK_PORT_IS_OUTPUT:
                 sources.append(_entry(full))
             elif flags & JACK_PORT_IS_INPUT:
                 sinks.append(_entry(full))
-        if not introspection:
-            raise JackError(
-                "El servidor JACK no expone la introspección de puertos "
-                "(jack_port_name vacío); este build de libjack no sirve para el "
-                "backend JACK. Usa jackd completo o PipeWire con soporte JACK "
-                "verificado, y reintenta."
-            )
         return {"sources": sources, "sinks": sinks}
     finally:
         server.close(client)

@@ -247,7 +247,7 @@
       "opt-in registration and documented fallback when no JACK server"
     ],
     "done": [],
-    "notes": "Phase 1 (discovery + conformance + opt-in seam) started this session; libjack is reachable on the dev host through PipeWire's JACK compatibility (pw-jack). Phase 2 (session/audio bridging) follows. Live validation measured on Fedora 45: pipewire libjack resolves no port names and the distro jackd 1.9.22 has no master-capable driver here, so run_conformance skips there by design; re-run on a host with a working JACK server."
+    "notes": "Phase 1 (discovery + conformance + opt-in seam) started this session; libjack is reachable on the dev host through PipeWire's JACK compatibility (pw-jack). Phase 2 (session/audio bridging) follows. An earlier note here claimed pipewire libjack lacked port introspection; that was the adapter misusing the jack2 API (jack_get_ports returns names, handles come from jack_port_by_name). With the API corrected, live run_conformance passes on Fedora 45 against PipeWire's JACK compatibility."
   },
   {
     "id": "F7-02",

@@ -1,8 +1,9 @@
 """JACK backend (phase 1) contract tests, driven by a fake libjack server.
 
-Live conformance (``run_conformance``) runs only where a JACK server with
-working port introspection exists; PipeWire's libjack builds whose
-``jack_port_name`` resolves nothing fail closed and skip here.
+Live conformance (``run_conformance``) runs wherever a JACK server with a
+usable libjack is reachable — PipeWire's JACK compatibility or jackd. The
+bridge treats port names (what ``jack_get_ports`` returns) and port handles
+(what ``jack_port_by_name`` resolves) as strictly separate things.
 """
 import io
 import json
@@ -29,11 +30,11 @@ class FakeFunc:
 
 
 class FakeServer:
-    """JackServer surface: scripted ports as (full_name, flags)."""
+    """JackServer surface over a scripted (name, flags) table."""
 
-    def __init__(self, ports, names=None, fail_open=False):
-        self.table = ports
-        self.names = names or {name: name for name, _ in ports}
+    def __init__(self, ports, unresolvable=(), fail_open=False):
+        self.table = list(ports)
+        self.unresolvable = set(unresolvable)
         self.fail_open = fail_open
         self.closed = []
 
@@ -42,14 +43,22 @@ class FakeServer:
             raise bridge.JackError("No hay servidor JACK accesible (estado 512).")
         return "client"
 
-    def ports(self, client):
+    def port_names(self, client):
         return [name for name, _ in self.table]
 
-    def name(self, port):
-        return self.names.get(port)
+    def resolve(self, client, name):
+        if name in self.unresolvable:
+            return None
+        for index, (listed, _) in enumerate(self.table):
+            if listed == name:
+                return index + 1
+        return None
 
-    def flags(self, port):
-        return dict(self.table)[port]
+    def name(self, handle):
+        return self.table[handle - 1][0]
+
+    def flags(self, handle):
+        return self.table[handle - 1][1]
 
     def close(self, client):
         self.closed.append(client)
@@ -80,12 +89,12 @@ class DiscoveryTest(unittest.TestCase):
         devices = bridge.discover(server)
         self.assertEqual(devices["sources"][0]["id"], "bluez_output.AA_BB_CC:capture_1")
 
-    def test_server_without_introspection_fails_closed(self):
+    def test_listed_but_unresolvable_port_fails_closed(self):
         server = FakeServer([("Some:port", bridge.JACK_PORT_IS_OUTPUT)],
-                            names={"Some:port": None})
+                            unresolvable=["Some:port"])
         with self.assertRaises(bridge.JackError) as caught:
             bridge.discover(server)
-        self.assertIn("introspección", str(caught.exception))
+        self.assertIn("no lo resolvió", str(caught.exception))
 
     def test_missing_server_fails_closed(self):
         server = FakeServer([], fail_open=True)
@@ -105,6 +114,7 @@ class JackServerTest(unittest.TestCase):
         lib = type("L", (), {})()
         lib.jack_client_open = FakeFunc(None)
         lib.jack_get_ports = FakeFunc(None)
+        lib.jack_port_by_name = FakeFunc(None)
         lib.jack_port_name = FakeFunc(None)
         lib.jack_port_flags = FakeFunc(0)
         lib.jack_client_close = FakeFunc(0)
