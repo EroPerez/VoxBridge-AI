@@ -24,13 +24,15 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       base: ${{ steps.version.outputs.base }}
       build: ${{ steps.version.outputs.build }}
+      matrix: ${{ steps.version.outputs.matrix }}
     steps:
       - id: version
         env:
           REQUESTED: ${{ inputs.version }}
+          ENABLE_ARM: ${{ vars.ENABLE_ARM_BUILDS }}
         run: |
           python - <<'PY'
-          import os, re
+          import json, os, re
           version = os.environ["GITHUB_REF_NAME"][1:] if os.environ["GITHUB_EVENT_NAME"] == "push" else os.environ["REQUESTED"]
           match = re.fullmatch(r"(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", version)
           if not match:
@@ -39,35 +41,44 @@ jobs:
           build = int(os.environ["GITHUB_RUN_NUMBER"])
           if not 0 < build <= 2100000000:
               raise SystemExit("Build number outside Android limits")
+          # Native hosts per platform. ARM builds are experimental and need ARM runners
+          # (not offered for private repositories on standard plans), so they are opt-in:
+          # set the repository variable ENABLE_ARM_BUILDS=true to build them.
+          include = [
+              {"os": "ubuntu-22.04", "platform": "linux-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
+              {"os": "windows-2022", "platform": "windows-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
+              {"os": "macos-15-intel", "platform": "macos-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
+              {"os": "macos-15", "platform": "macos-arm64", "arch": "arm64", "vs_arch": "arm64", "optional": False},
+          ]
+          if os.environ.get("ENABLE_ARM") == "true":
+              include += [
+                  {"os": "ubuntu-22.04-arm", "platform": "linux-arm64", "arch": "arm64", "vs_arch": "arm64", "optional": True},
+                  {"os": "windows-11-arm", "platform": "windows-arm64", "arch": "arm64", "vs_arch": "arm64", "optional": True},
+              ]
+          matrix = json.dumps({"include": include}, separators=(",", ":"))
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              print(f"version={version}\nbase={major}.{minor}.{patch}\nbuild={build}", file=out)
+              print(f"version={version}\nbase={major}.{minor}.{patch}\nbuild={build}\nmatrix={matrix}", file=out)
           PY
 
   desktop:
     needs: version
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            platform: linux-x64
-          - os: windows-2022
-            platform: windows-x64
-          - os: macos-15-intel
-            platform: macos-x64
-          - os: macos-15
-            platform: macos-arm64
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Experimental (ARM) legs never block the release; they are validated only if produced.
+    continue-on-error: ${{ matrix.optional }}
+    timeout-minutes: 90
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio-utils libspeexdsp1 dpkg-dev
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio-utils libspeexdsp1 dpkg-dev rpm
       - if: runner.os == 'macOS'
         run: brew install ffmpeg portaudio speexdsp
       - if: runner.os == 'Windows'
@@ -89,10 +100,12 @@ jobs:
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $install) { throw 'MSVC not found' }
+          $arch = '${{ matrix.vs_arch }}'
+          $component = if ($arch -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+          $install = & $vswhere -latest -products '*' -requires $component -property installationPath
+          if (-not $install) { throw "MSVC for $arch not found" }
           Import-Module (Join-Path $install 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
-          Enter-VsDevShell -VsInstallPath $install -SkipAutomaticLocation -DevCmdArguments '-arch=x64'
+          Enter-VsDevShell -VsInstallPath $install -SkipAutomaticLocation -DevCmdArguments "-arch=$arch"
           & ./adapters/windows/build.ps1 -Test
       - if: runner.os == 'Linux'
         run: python -m unittest discover -s tests -v
@@ -101,8 +114,15 @@ jobs:
         run: python scripts/frozen_smoke.py dist/VoxBridge/VoxBridge
       - if: runner.os == 'Windows'
         run: python scripts/frozen_smoke.py dist/VoxBridge/VoxBridge.exe
+      # Windows only: a single-file executable published as the portable .exe.
+      - if: runner.os == 'Windows'
+        run: python scripts/build_executable.py --onefile --dist dist-portable
+      - if: runner.os == 'Windows'
+        run: python scripts/frozen_smoke.py dist-portable/VoxBridge.exe
       - shell: bash
-        run: python scripts/package_desktop.py --version "$VERSION"
+        env:
+          PORTABLE: ${{ runner.os == 'Windows' && 'dist-portable/VoxBridge.exe' || '' }}
+        run: python scripts/package_desktop.py --version "$VERSION" ${PORTABLE:+--portable-exe "$PORTABLE"}
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -111,7 +131,7 @@ jobs:
             choco install innosetup -y
             if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
           }
-          & $iscc "/DAppVersion=$env:VERSION" packaging/windows/VoxBridge.iss
+          & $iscc "/DAppVersion=$env:VERSION" "/DAppArch=$env:ARCH" packaging/windows/VoxBridge.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
       - uses: actions/upload-artifact@v4
         with:
@@ -140,8 +160,8 @@ jobs:
       - run: |
           mkdir -p release-assets
           gradle -p mobile/android assembleDebug "-PvoxVersionCode=$BUILD" "-PvoxVersionName=$VERSION"
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "release-assets/VoxBridge-$VERSION-android-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "release-assets/VoxBridge-$VERSION-android-debug.apk"
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "release-assets/voxbridge-$VERSION-android-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "release-assets/voxbridge-$VERSION-android-debug.apk"
       - name: Build signed release APK when signing secrets are configured
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -156,10 +176,10 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$keyfile"
           gradle -p mobile/android assembleRelease "-PvoxVersionCode=$BUILD" "-PvoxVersionName=$VERSION"
           tool="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$tool" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "release-assets/VoxBridge-$VERSION-android.apk" mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$tool" verify --verbose "release-assets/VoxBridge-$VERSION-android.apk"
+          "$tool" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "release-assets/voxbridge-$VERSION-android.apk" mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tool" verify --verbose "release-assets/voxbridge-$VERSION-android.apk"
           # The signed release is preferred; do not confuse it with the debug package.
-          rm -f "release-assets/VoxBridge-$VERSION-android-debug.apk" release-assets/*.idsig
+          rm -f "release-assets/voxbridge-$VERSION-android-debug.apk" release-assets/*.idsig
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
@@ -183,7 +203,7 @@ jobs:
         run: |
           mkdir -p release-assets
           xcodebuild -project mobile/ios/VoxBridge.xcodeproj -scheme VoxBridge -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath mobile/ios/build MARKETING_VERSION="$BASE_VERSION" CURRENT_PROJECT_VERSION="$BUILD" CODE_SIGNING_ALLOWED=NO build
-          ditto -c -k --keepParent mobile/ios/build/Build/Products/Release-iphonesimulator/VoxBridge.app "release-assets/VoxBridge-$VERSION-ios-simulator.zip"
+          ditto -c -k --keepParent mobile/ios/build/Build/Products/Release-iphonesimulator/VoxBridge.app "release-assets/voxbridge-$VERSION-ios-simulator.zip"
       - name: Compile signed device IPA when signing secrets are configured
         env:
           CERTIFICATE: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
@@ -221,7 +241,7 @@ jobs:
               plistlib.dump({"method":"release-testing", "signingStyle":"manual", "teamID":os.environ["TEAM"], "provisioningProfiles":{"com.voxbridge.mobile":os.environ["PROFILE_NAME"]}},file)
           PY
           xcodebuild -exportArchive -archivePath "$tmp/VoxBridge.xcarchive" -exportPath "$tmp/export" -exportOptionsPlist "$tmp/export.plist"
-          cp "$tmp/export/VoxBridge.ipa" "release-assets/VoxBridge-$VERSION-ios.ipa"
+          cp "$tmp/export/VoxBridge.ipa" "release-assets/voxbridge-$VERSION-ios.ipa"
       - uses: actions/upload-artifact@v4
         with:
           name: release-ios
@@ -248,10 +268,19 @@ jobs:
       - name: Validate platform files and checksums
         run: |
           cd release-assets
-          for pattern in '*linux-x64.deb' '*linux-x64.tar.gz' '*windows-x64.zip' '*windows-x64-setup.exe' '*macos-x64.dmg' '*macos-arm64.dmg' '*android*.apk' '*ios-simulator.zip'; do
-            compgen -G "$pattern" >/dev/null || { echo "Missing $pattern"; exit 1; }
-          done
-          sha256sum VoxBridge-* > SHA256SUMS.txt
+          need() { compgen -G "$1" >/dev/null || { echo "Missing $1"; exit 1; }; }
+          for pattern in 'voxbridge-*-linux-x64.deb' 'voxbridge-*-linux-x64.rpm' 'voxbridge-*-linux-x64.tar.gz' \
+              'voxbridge-*-windows-x64.zip' 'voxbridge-[0-9]*-windows-x64.exe' 'voxbridge-setup-*-windows-x64.exe' \
+              'voxbridge-*-macos-x64.dmg' 'voxbridge-*-macos-x64.zip' 'voxbridge-*-macos-arm64.dmg' 'voxbridge-*-macos-arm64.zip' \
+              'voxbridge-*android*.apk' 'voxbridge-*-ios-simulator.zip'; do need "$pattern"; done
+          # Experimental ARM builds: when a platform produced anything, it must be complete.
+          if compgen -G 'voxbridge-*-linux-arm64.*' >/dev/null; then
+            for ext in deb rpm tar.gz; do need "voxbridge-*-linux-arm64.$ext"; done
+          fi
+          if compgen -G '*windows-arm64*' >/dev/null; then
+            need 'voxbridge-*-windows-arm64.zip'; need 'voxbridge-[0-9]*-windows-arm64.exe'; need 'voxbridge-setup-*-windows-arm64.exe'
+          fi
+          sha256sum voxbridge-* > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Create draft GitHub Release
         run: |
@@ -261,6 +290,10 @@ jobs:
           fi
           cat > /tmp/notes.md <<'NOTES'
           Compiled distribution; no separate Python installation is needed for desktop.
-          Desktop packages are not developer-signed/notarized. FFmpeg and host audio routing dependencies remain required; model weights must be installed explicitly. Android filename indicates whether it is debug or release signed. The iOS simulator archive is not installable on an iPhone; a device IPA is included only when valid signing credentials were configured. Review the assets and acceptance evidence before publishing.
+          Desktop packages are not developer-signed/notarized. FFmpeg and host audio routing dependencies remain required; model weights must be installed explicitly. Android filename indicates whether it is debug or release signed. The iOS simulator archive is not installable on an iPhone; a device IPA is included only when valid signing credentials were configured. Windows and Linux ARM64 builds are experimental and appear only when they were built. Review the assets and acceptance evidence before publishing.
           NOTES
-          gh release create "$tag" release-assets/* --verify-tag --draft --title "VoxBridge AI $VERSION" --notes-file /tmp/notes.md
+          # The header above is followed by GitHub's generated changelog (merged PRs
+          # grouped by label, see .github/release.yml). Pre-release tags are flagged.
+          flags=(--verify-tag --draft --title "VoxBridge AI $VERSION" --notes-file /tmp/notes.md --generate-notes)
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$tag" release-assets/* "${flags[@]}"

@@ -19,21 +19,52 @@ git tag -a v0.3.0-rc.1 -m "VoxBridge AI 0.3.0 release candidate"
 git push origin v0.3.0-rc.1
 ```
 
-All platform build and smoke jobs must succeed before a draft release is created.
+All required platform build and smoke jobs must succeed before a draft release is created.
 The version is taken from the tag. SHA256SUMS.txt accompanies every asset.
 The workflow refuses to replace an existing release; review and publish the draft
-in GitHub Releases. The repository and release remain private.
+in GitHub Releases. Tags with a suffix (`v0.3.0-rc.1`) are marked as pre-releases.
+The repository and release remain private.
+
+Release notes start with a fixed header (distribution caveats) followed by the
+changelog GitHub generates from the merged pull requests since the previous tag,
+grouped by label (`enhancement`/`feature` → New, `bug`/`fix` → Fixes,
+`documentation` → Docs, everything else → Other changes). Configure the groups in
+`.github/release.yml`; add the `skip-changelog` label to leave a PR out.
 
 ## Outputs
 
-| Platform | Artifact |
+Assets are named `voxbridge-<version>-<os>-<arch>.<ext>` (the Windows installer is
+`voxbridge-setup-<version>-windows-<arch>.exe`), the same scheme as the Hex releases.
+
+| Platform | Assets |
 |---|---|
-| Linux x64 (glibc 2.35+, Ubuntu 22.04 build base) | .deb and .tar.gz containing ELF executable and runtime |
-| Windows x64 | setup.exe and portable .zip containing VoxBridge.exe |
-| macOS Intel | .dmg containing VoxBridge.app |
-| macOS Apple Silicon | .dmg containing VoxBridge.app |
+| Linux x64 (glibc 2.35+, Ubuntu 22.04 build base) | `.deb`, `.rpm` and `.tar.gz` containing ELF executable and runtime |
+| Linux arm64 (experimental) | `.deb`, `.rpm` and `.tar.gz` |
+| Windows x64 | `voxbridge-setup-…-windows-x64.exe` installer, portable `.zip` (folder) and single-file portable `.exe` |
+| Windows arm64 (experimental) | installer, `.zip` and portable `.exe` |
+| macOS Intel | `.dmg` and `.zip` containing VoxBridge.app |
+| macOS Apple Silicon | `.dmg` and `.zip` containing VoxBridge.app |
 | Android | Installable universal debug APK if no signing secret, otherwise release-signed APK |
 | iOS | Simulator .app ZIP; signed ad-hoc IPA for provisioned devices when signing configured |
+
+The desktop bundles are built `--onedir` (a folder with the runtime) and every
+package except the portable `.exe` is generated from it. The portable `.exe` is a
+separate PyInstaller `--onefile` build: it is one file, but it unpacks itself to a
+temporary folder on each launch, so it starts more slowly than the installed app.
+`.rpm` requires `pulseaudio-utils` and recommends `ffmpeg` (on Fedora-family
+systems FFmpeg comes from RPM Fusion). The macOS `.zip` keeps the ad-hoc signature
+and is the file a Homebrew cask or updater would consume.
+
+### ARM64 builds
+
+ARM64 builds are opt-in. GitHub's ARM runners (`ubuntu-22.04-arm`,
+`windows-11-arm`) are not available to private repositories on standard plans, and a
+job that waits for a runner that does not exist would hang the workflow. Set the
+repository variable `ENABLE_ARM_BUILDS` to `true` (Settings → Secrets and variables →
+Actions → Variables) to add them. They never block the release: if a leg fails, the
+release continues without that platform's assets, and a platform that produced any
+asset must have produced all of them. Python wheels for Windows ARM64 (for example
+CTranslate2) may be missing; the leg then fails and the other assets are unaffected.
 
 Desktop packages are not developer-signed/notarized. Windows may show
 SmartScreen and macOS Gatekeeper may block unsigned software. Do not bypass

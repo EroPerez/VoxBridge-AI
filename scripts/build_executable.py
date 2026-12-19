@@ -14,12 +14,15 @@ from voxbridge.runtime import MODULES
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+    parser.add_argument("--onefile", action="store_true",
+                        help="Build one self-extracting executable (used for the portable Windows .exe)")
     args = parser.parse_args()
     require_model_python()
     target = args.dist.resolve()
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-           "--onedir", "--console", "--name", "VoxBridge", "--distpath", str(target),
-           "--workpath", str(ROOT / "build/freeze"), "--specpath", str(ROOT / "build"),
+           "--onefile" if args.onefile else "--onedir", "--console", "--name", "VoxBridge", "--distpath", str(target),
+           "--workpath", str(ROOT / ("build/freeze-onefile" if args.onefile else "build/freeze")),
+           "--specpath", str(ROOT / "build"),
            "--paths", str(ROOT), "--exclude-module", "TTS", "--exclude-module", "torch",
            "--exclude-module", "tensorflow", "--exclude-module", "transformers"]
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
@@ -48,6 +51,8 @@ def main():
     cmd += [str(ROOT / "scripts/desktop_entry.py")]
     (ROOT / "build").mkdir(exist_ok=True)
     subprocess.run(cmd, cwd=ROOT, check=True)
+    if args.onefile:
+        return  # No _internal folder to inspect; scripts/frozen_smoke.py exercises the binary.
     contents = target / "VoxBridge" / "_internal"
     if not any((contents / package / "espeak-ng-data" / "phontab").is_file()
                for package in ("piper_tts", "piper")):
