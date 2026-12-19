@@ -5,11 +5,15 @@ usable libjack is reachable — PipeWire's JACK compatibility or jackd. The
 bridge treats port names (what ``jack_get_ports`` returns) and port handles
 (what ``jack_port_by_name`` resolves) as strictly separate things.
 """
+import argparse
 import io
 import json
+import os
 import subprocess
 import sys
+import time
 import unittest
+from pathlib import Path
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
@@ -112,12 +116,12 @@ class DiscoveryTest(unittest.TestCase):
 class JackServerTest(unittest.TestCase):
     def test_open_reports_server_state(self):
         lib = type("L", (), {})()
-        lib.jack_client_open = FakeFunc(None)
-        lib.jack_get_ports = FakeFunc(None)
-        lib.jack_port_by_name = FakeFunc(None)
-        lib.jack_port_name = FakeFunc(None)
-        lib.jack_port_flags = FakeFunc(0)
-        lib.jack_client_close = FakeFunc(0)
+        for name in ("jack_client_open", "jack_get_ports", "jack_port_by_name",
+                     "jack_port_name", "jack_port_flags", "jack_client_close",
+                     "jack_set_process_callback", "jack_port_register", "jack_connect",
+                     "jack_port_get_buffer", "jack_activate", "jack_deactivate",
+                     "jack_get_sample_rate"):
+            setattr(lib, name, FakeFunc(None))
         server = bridge.JackServer(lib)
         with self.assertRaises(bridge.JackError) as caught:
             server.open("x")
@@ -142,12 +146,113 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("caída", err.getvalue())
 
-    def test_start_is_phase_two_and_fails_closed(self):
+    def test_start_without_endpoints_fails_closed(self):
         err = io.StringIO()
         with redirect_stderr(err):
-            code = bridge.main(["start", "--config", "x.json"])
+            code = bridge.main(["start"])
         self.assertEqual(code, 1)
-        self.assertIn("fase 2", err.getvalue())
+        self.assertIn("Select required physical audio endpoints", err.getvalue())
+
+
+class ResamplerTest(unittest.TestCase):
+    def test_downsample_matches_ideal_ramp(self):
+        res = bridge.Resampler(48000, 16000)
+        out = res.process(list(range(97)))
+        self.assertEqual(len(out), 33)
+        self.assertEqual(out[0], 0)
+        self.assertAlmostEqual(out[1], 3, delta=1)
+        self.assertAlmostEqual(out[-1], 96, delta=1)
+
+    def test_identity_rate_is_passthrough(self):
+        res = bridge.Resampler(16000, 16000)
+        self.assertEqual(res.process([5, 6, 7, 8]), [5, 6, 7, 8])
+
+    def test_carry_keeps_continuity_across_calls(self):
+        whole = bridge.Resampler(48000, 16000).process(list(range(97)))
+        split = bridge.Resampler(48000, 16000)
+        first = split.process(list(range(48)))
+        second = split.process(list(range(48, 97)))
+        self.assertEqual(len(first) + len(second), len(whole))
+        self.assertAlmostEqual(second[-1], whole[-1], delta=1)
+
+
+def make_args(**overrides):
+    args = argparse.Namespace(
+        listen_only=False, headphones="spk:x", mic="mic:x", config=None,
+        echo_delay_ms=None, out_mode="translate", in_mode="translate",
+        confirm_processed_audio=False, confirm_original_audio=False,
+        my_language="es", their_language="en", allow_cloud=False,
+        vad_threshold=350, show_captions=False, json_events=False, library=None)
+    for key, value in overrides.items():
+        setattr(args, key, value)
+    return args
+
+
+class StartValidationTest(unittest.TestCase):
+    def server(self):
+        return FakeServer([("mic:x", bridge.JACK_PORT_IS_OUTPUT),
+                           ("spk:x", bridge.JACK_PORT_IS_INPUT)])
+
+    def test_missing_consent_fails_closed(self):
+        with self.assertRaises(bridge.JackError) as caught:
+            bridge.start(make_args(), server=self.server())
+        self.assertIn("confirm-original-audio", str(caught.exception))
+
+    def test_listen_mode_rejects_microphone(self):
+        args = make_args(listen_only=True, mic=None, config=None,
+                         confirm_original_audio=True)
+        with self.assertRaises(bridge.JackError) as caught:
+            bridge.start(args, server=self.server())
+        self.assertIn("Listening mode", str(caught.exception))
+
+    def test_monitor_sink_is_rejected(self):
+        args = make_args(headphones="spk:monitor_FL", confirm_original_audio=True)
+        with self.assertRaises(bridge.JackError) as caught:
+            bridge.start(args, server=self.server())
+        self.assertIn("non-monitor", str(caught.exception))
+
+    def test_echo_cancellation_deferred(self):
+        args = make_args(echo_delay_ms=60, confirm_original_audio=True)
+        with self.assertRaises(bridge.JackError) as caught:
+            bridge.start(args, server=self.server())
+        self.assertIn("phase 2b", str(caught.exception))
+
+
+@unittest.skipUnless(
+    os.environ.get("VOXBRIDGE_JACK_LIVE_SESSION") == "1" and bridge.jack_available(),
+    "live JACK session opt-in (avoid speaker feedback on real servers)")
+class LiveSessionTest(unittest.TestCase):
+    def test_passthrough_session_lifecycle(self):
+        devices = bridge.discover()
+        src = next((s["id"] for s in devices["sources"] if ":monitor" not in s["id"]), None)
+        snk = next((s["id"] for s in devices["sinks"] if ":monitor" not in s["id"]), None)
+        if not src or not snk:
+            self.skipTest("sin puertos JACK disponibles")
+        root = Path(__file__).resolve().parents[1]
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "adapters.jack.bridge", "start",
+             "--confirm-original-audio", "--mic", src, "--headphones", snk,
+             "--json-events"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(root))
+        lines, deadline = [], time.monotonic() + 6
+        while time.monotonic() < deadline:
+            line = proc.stdout.readline()
+            if not line:
+                break
+            lines.append(line.strip())
+            if line.startswith("ACTIVE"):
+                break
+        proc.terminate()
+        rest = proc.stdout.read()
+        err = proc.stderr.read()
+        code = proc.wait(timeout=5)
+        self.assertEqual(code, 0, err + rest)
+        events = [json.loads(line[len("VB_EVENT "):]) for line in lines + rest.splitlines()
+                  if line.startswith("VB_EVENT ")]
+        self.assertTrue(any(e.get("type") == "call_routes" and e.get("listen_only") is False
+                            for e in events), events)
+        self.assertTrue(any(line.startswith("ACTIVE") for line in lines))
+
 
 
 @unittest.skipUnless(bridge.jack_available(), "no JACK server with port introspection")
