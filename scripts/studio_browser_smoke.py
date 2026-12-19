@@ -235,6 +235,23 @@ def main(screenshots=None):
             assert desktop.locator("#mine").input_value() == "en"
             desktop.locator("#file-clear").click()
             assert desktop.locator("#file-run").is_disabled()
+            assert desktop.locator("#platform svg").count() == 1
+            assert desktop.locator("#platform").get_attribute("aria-label")
+            desktop.route("**/api/hex-status", lambda route: route.fulfill(json={"cli": True}))
+            desktop.route("**/api/hex-models", lambda route: route.fulfill(
+                json={"models":[{"name":"Local EN","installed":True}]}))
+            desktop.locator('[data-tab="hex"]').click()
+            desktop.get_by_text("Comando de Hex disponible").wait_for()
+            assert desktop.locator("#hex-run").is_disabled()
+            desktop.locator("#hex-input").fill("meeting.wav")
+            assert desktop.locator("#hex-run").is_enabled()
+            desktop.locator("#hex-check").click()
+            desktop.locator("#hex-live-catalog").get_by_text("Local EN", exact=False).wait_for()
+            capture(desktop,"hex-connected")
+            desktop.locator("#hex-use").select_option("listen")
+            desktop.locator("#hex-models").click()
+            assert desktop.locator("#model-use").input_value()=="listen"
+            assert desktop.locator("#config").input_value()=="installed.example"
             desktop.locator('[data-tab="practice"]').click()
             assert desktop.locator(".path-picker").count() == 5
             with patch("voxbridge.studio.pick_path", side_effect=["/tmp/Mi modelo", "/tmp/Frase 1.wav", None]):

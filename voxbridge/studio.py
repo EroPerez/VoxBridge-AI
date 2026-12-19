@@ -9,6 +9,7 @@ import os
 import json
 from pathlib import Path
 import secrets
+import shutil
 import re
 import signal
 import subprocess
@@ -570,6 +571,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.server.session.snapshot())
             if self.path == "/api/model-job":
                 return self.reply(200, self.server.model_job)
+            if self.path == "/api/hex-status":
+                return self.reply(200, {"cli": shutil.which("hex") is not None})
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":

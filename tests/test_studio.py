@@ -114,6 +114,18 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(json.load(response)["path"], picker.return_value)
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
 
+    def test_hex_status_needs_token_and_only_reports_command_presence(self):
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/hex-status", token=False)
+        self.assertEqual(error.exception.code, 403)
+        for command in (None, "/private/path/hex"):
+            with patch("voxbridge.studio.shutil.which", return_value=command) as which, \
+                 patch("voxbridge.studio.hex_catalog") as catalog:
+                with self.request("/api/hex-status") as response:
+                    self.assertEqual(json.load(response), {"cli": bool(command)})
+                which.assert_called_once_with("hex")
+                catalog.assert_not_called()
+
     def test_assets_and_status(self):
         with self.request("/", token=False) as response:
             self.assertIn(b"VoxBridge", response.read())
