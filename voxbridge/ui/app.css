@@ -360,3 +360,30 @@ footer{margin-top:9px}
  #library #bundle-items .studio-row button[data-operation=add]{grid-area:3/1}
  #library #bundle-items .studio-row button[data-operation=import]{grid-area:3/2}
 }
+
+.path-picker{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;
+ align-items:stretch;min-width:0
+}
+.path-picker input{min-width:0;width:100%;margin:0;text-overflow:ellipsis}
+.path-picker input:focus{text-overflow:clip}
+.path-picker .path-browse{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ min-width:44px;min-height:40px;padding:8px 12px;font-weight:600
+}
+.path-picker .path-browse svg{
+ width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;
+ stroke-linecap:round;stroke-linejoin:round;color:var(--blue)
+}
+.path-picker:focus-within .path-browse{border-color:var(--blue)}
+.path-picker .path-status{grid-column:1/-1;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.path-picker .path-status:not(:empty){margin-top:5px}
+.path-picker .path-error{color:#ffb599}
+[data-theme=light] .path-picker .path-error{color:#9e321a}
+@media(max-width:760px){
+ .path-picker .path-browse,.path-picker input{min-height:44px}
+}
+@media(max-width:430px){
+ .path-picker .path-browse{padding:8px}
+ .path-picker .path-browse span{display:none}
+}

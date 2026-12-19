@@ -19,6 +19,7 @@ import webbrowser
 
 from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, compose, bundle_info
 from .pipeline import Route
+from .path_picker import pick_path
 from .providers import load_config, text_limit
 from .history import HistoryStore, default_db, unlock_passphrase
 
@@ -38,7 +39,7 @@ def build_command(action, data):
         raise ValueError("Invalid request")
     if action == "hex":
         if data.get("strict"):raise ValueError("Hex host integration cannot run under strict network isolation")
-        return child_command("voxbridge", "hex-import", Path(data["input"]).expanduser().resolve())
+        return child_command("voxbridge", "hex-import", (ROOT / Path(data["input"]).expanduser()).resolve())
     config = data.get("config")
     if config not in CONFIGS:
         raise ValueError("Select a configuration")
@@ -422,6 +423,7 @@ class Server(ThreadingHTTPServer):
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.session = Session()
         self.speech_lock = threading.Lock()
+        self.picker_lock = threading.Lock()
         self.model_job = {"state": "idle", "message": ""}
         self.closed_event = threading.Event()
         def monitor():
@@ -459,7 +461,8 @@ class Server(ThreadingHTTPServer):
             if action != "upgrade":
                 cmd.extend(["--component", component])
             if action == "import":
-                folder = Path(data["source"]).expanduser().resolve()
+                folder = Path(data["source"]).expanduser()
+                folder = (ROOT / folder).resolve()
                 if not (folder / "manifest.json").is_file():
                     raise ValueError("Selecciona una carpeta con manifest.json")
                 cmd.extend(["--source", str(folder)])
@@ -536,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.host_ok():
             return self.reply(403, {"error": "Forbidden"})
-        assets = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/favicon.svg": ("favicon.svg", "image/svg+xml")}
+        assets = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/path-picker.js": ("path-picker.js", "text/javascript"), "/favicon.svg": ("favicon.svg", "image/svg+xml")}
         if self.path in assets:
             name, mime = assets[self.path]
             return self.reply(200, (ASSETS / name).read_bytes(), mime)
@@ -614,6 +617,16 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             data = json.loads(self.rfile.read(length))
             action = self.path.removeprefix("/api/")
+            if self.path == "/api/pick-path":
+                if not isinstance(data, dict) or set(data) != {"kind"}:
+                    raise ValueError("Solicitud de selección no válida.")
+                if not self.server.picker_lock.acquire(blocking=False):
+                    return self.reply(409, {"error": "Ya hay un selector abierto en el equipo."})
+                try:
+                    path = pick_path(data["kind"])
+                finally:
+                    self.server.picker_lock.release()
+                return self.reply(200, {"path": path})
             if action == "manage-models":
                 self.server.manage_models(data)
                 return self.reply(200, self.server.model_job)
@@ -627,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Speech task already running")
                 try:
                     if self.server.session.child is not None:raise ValueError("Stop the running session first")
-                    cmd=child_command("voxbridge.pronunciation","--model",data["model"],
+                    cmd=child_command("voxbridge.pronunciation","--model",str(Path(data["model"]).expanduser()),
                          "--reference",data["reference"],"--attempt",data["attempt"])
                     if data.get("strict"):
                         from .offline import isolate

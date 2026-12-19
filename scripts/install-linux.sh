@@ -30,7 +30,7 @@ if [ "$system_deps" = 1 ]; then
     command -v sudo >/dev/null 2>&1 || { echo "sudo not available; install packages manually." >&2; exit 1; }
     if command -v apt-get >/dev/null 2>&1; then
         sudo apt-get update
-        sudo apt-get install -y ffmpeg build-essential pulseaudio-utils libspeexdsp1 bubblewrap
+        sudo apt-get install -y ffmpeg build-essential pulseaudio-utils libspeexdsp1 bubblewrap zenity
         if [ -z "${VOXBRIDGE_PYTHON:-}" ]; then
             found=0
             for version in 3.12 3.11; do
@@ -47,7 +47,7 @@ if [ "$system_deps" = 1 ]; then
             fi
         fi
     elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y python3.12 ffmpeg-free gcc-c++ make pulseaudio-utils speexdsp bubblewrap
+        sudo dnf install -y python3.12 ffmpeg-free gcc-c++ make pulseaudio-utils speexdsp bubblewrap zenity
     else
         echo "Automatic dependencies supported for apt/dnf only. Install Python 3.11/3.12, FFmpeg, C++/make, PulseAudio tools, SpeexDSP and Bubblewrap." >&2
         exit 1
