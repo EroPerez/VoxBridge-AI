@@ -98,3 +98,23 @@ A previously installed model directory is never overwritten.
 A successful native import check is not a full end-to-end model test.
 Platform builds, physical audio routing, signed installers and complete model
 inference remain distinct release acceptance gates.
+
+## Readiness doctor
+
+Every installer ends with `scripts/check_install.py`, a one-pass report of the
+pieces the desktop needs: Python, the repo-local venv, pip consistency,
+FFmpeg, platform audio tools, the compiled native PCM core (loaded and
+exercised, not just present), backend device discovery, the default-output
+capability and the local model bundle. Required gaps fail the install with the
+exact command that fixes each one; optional gaps (models, default output on
+experimental platforms) only warn.
+
+Run it any time, standalone:
+
+```bash
+.venv/bin/python scripts/check_install.py          # human report
+.venv/bin/python scripts/check_install.py --json   # machine-readable
+```
+
+A source install is complete when the doctor prints `Ready.`; anything else
+names the missing piece and its fix instead of failing later at runtime.
