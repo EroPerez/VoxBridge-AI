@@ -765,13 +765,13 @@ function cloudUi(state){
  $("cloud-base").value=state.base_url;
  $("cloud-asr").value=state.asr_model;
  $("cloud-translation").value=state.translation_model;
- $("cloud-base-group").hidden=state.provider!=="openai-compatible";
+ $("cloud-base-group").hidden=state.provider==="openai";
  $("cloud-status").textContent=state.key_source==="keyring"?"Clave guardada en el keyring del sistema.":
   state.key_source==="env"?"Clave tomada del entorno ("+state.api_key_env+").":
   "Falta la clave: guárdala abajo o exporta "+state.api_key_env+".";
 }
 async function refreshCloud(){try{cloudUi(await api("cloud-config"));}catch(e){$("cloud-fields").hidden=true;}}
-$("cloud-provider").onchange=()=>$("cloud-base-group").hidden=$("cloud-provider").value!=="openai-compatible";
+$("cloud-provider").onchange=()=>$("cloud-base-group").hidden=$("cloud-provider").value==="openai";
 $("cloud-save").onclick=async()=>{
  prefs.cloud={provider:$("cloud-provider").value,base_url:$("cloud-base").value.trim(),
   asr_model:$("cloud-asr").value.trim(),translation_model:$("cloud-translation").value.trim(),
