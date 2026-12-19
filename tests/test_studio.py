@@ -108,6 +108,7 @@ class StudioTest(unittest.TestCase):
             handler._headers_buffer = []
             handler.wfile = DeadPipe(error)
             handler.reply(200, {"ok": True})
+
     def test_token_origin_and_host(self):
         for path, body, token, origin in [("/api/status", None, False, True),
                                           ("/api/clear", {}, False, True),
@@ -290,6 +291,10 @@ class StudioTest(unittest.TestCase):
         config.update(cloud=True, strict=True)
         with self.assertRaisesRegex(ValueError, "Strict isolation"):
             build_command("start", config)
+
+    def test_info_reports_the_audio_backend(self):
+        with self.request("/api/info") as response:
+            self.assertIn("backend", json.load(response))
 
 if __name__ == "__main__":
     unittest.main()

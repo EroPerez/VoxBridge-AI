@@ -28,6 +28,9 @@ ROOT = data_root()
 ASSETS = Path(__file__).parent / "ui"
 CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
 LIVE_SUPPORTED = sys.platform.startswith("linux") or sys.platform in ("win32", "darwin")
+# Audio backends Studio drives. Each one must satisfy the CLI contract in
+# docs/audio-backends.md (discovery JSON + session protocol + invariants).
+BACKENDS = {"linux": "pipewire-pulse", "darwin": "coreaudio", "win32": "wasapi"}
 
 
 def build_command(action, data):
@@ -530,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             self.reply(404, {"error": "Not found"})

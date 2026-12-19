@@ -1,0 +1,94 @@
+# Audio backend contract
+
+VoxBridge Studio drives local audio through a **backend adapter**: a small CLI
+program (a module in this repository or an external one) that VoxBridge spawns
+as a child process. The seam exists so another compatible backend — JACK, an
+ASIO/WASAPI variant, a CoreAudio wrapper, a PipeWire-Pulse clone — can replace
+or complement the shipped ones without touching Studio.
+
+The active backend is reported by `/api/info` (`backend`) and shown in the
+diagnostics chip. Current registrations live in `voxbridge/studio.py`:
+
+| Platform  | Backend          | Adapter                          |
+|-----------|------------------|----------------------------------|
+| Linux     | `pipewire-pulse` | `adapters/linux/bridge.py`       |
+| macOS     | `coreaudio`      | `adapters/macos/bridge.py`       |
+| Windows   | `wasapi`         | native adapter via `voxbridge.windows_devices` |
+
+## 1. Discovery contract
+
+Command: `<backend> devices --json-devices` (or `<backend> devices` printing
+the same JSON). Must exit `0` and print **one** JSON object on stdout:
+
+```json
+{
+  "sources": [{"id": "alsa_input.pci-…", "name": "Ryzen HD Audio Controller",
+               "default": true, "state": "SUSPENDED", "muted": false, "kind": "audio"}],
+  "sinks":   [ …same shape… ]
+}
+```
+
+Field rules (validated by `tests/test_backend_contract.py`):
+
+- `id`: unique non-empty string; never starts with `voxbridge_` (reserved for
+  virtual endpoints) and, for sources, never ends with `.monitor`.
+- `name`: human-readable display name. Unnamed endpoints must **never** surface
+  as `"(null)"`, `"n/a"` or empty — derive a label (card/port + suffix) or fall
+  back to the `id`. (PipeWire reports unset descriptions as the literal string
+  `"(null)"`; the Linux adapter translates it.)
+- `default`: bool; `muted`: bool; `state`: one of `RUNNING`, `IDLE`, `SUSPENDED`.
+- `kind`: `audio` or `bluetooth`.
+- Fail closed: any discovery problem exits non-zero with a human message on
+  stderr and prints **no** partial JSON.
+
+## 2. Session contract
+
+`<backend> start --config … --mic … --headphones …` with the explicit consent
+flags Studio passes (processed-audio confirmation, original-audio opt-in,
+echo delay). Requirements:
+
+- **No implicit egress and no recording.** Capture starts only with the
+  explicit consent arguments; meeting history is a separate, opt-in, encrypted
+  path (`voxbridge/history.py`).
+- stdout is the diagnostic channel: plain log lines plus `VB_EVENT {json}`
+  lines for captions/metrics/cancellation. Studio classifies known lines and
+  ignores unknown ones (never crashes on them).
+- Exit codes: `0` clean finish; non-zero means capture is **off** and the
+  session ends in an error state with a diagnostic event.
+- A backend must die or exit if its capture children die; Studio additionally
+  enforces a 30 s watchdog from the client heartbeat.
+- Device names passed back to `--mic`/`--headphones` must be validated against
+  the discovery listing; ambiguous, virtual (`voxbridge_*`) or monitor entries
+  are rejected.
+
+## 3. Invariants (all backends)
+
+- Loopback-only control plane; tokens, CSP and host checks stay in Studio.
+- Virtual endpoints use the `voxbridge_` prefix and are excluded from
+  discovery listings.
+- Runtime directories (sockets, spools) must be private and user-owned; the
+  Linux adapter enforces this and refuses fallbacks to remote servers.
+- Bounded buffers and deadlines; stale phrases are canceled visibly, never
+  replayed silently.
+
+## 4. Conformance
+
+`tests/test_backend_contract.py` exposes `run_conformance(discovery_cmd)` and
+`assert_device_schema(devices)`. A new backend conforms when:
+
+```python
+from tests.test_backend_contract import run_conformance
+run_conformance(["/path/to/your-backend"])   # discovery + schema + invariants
+```
+
+The shipped Linux adapter runs the same suite in CI. Session-protocol
+behaviour is covered by `tests/test_linux_bridge.py` and
+`tests/test_live_streaming.py`; mirror those expectations for a new backend.
+
+## 5. Registering a backend
+
+1. Implement the CLI above (or a module exposing the same surface).
+2. Add an entry to `BACKENDS` in `voxbridge/studio.py` and map it in
+   `list_devices()` / `build_command()` beside the existing adapters.
+3. Run the conformance suite; add any backend-specific tests.
+4. Document the backend in this file's table.
