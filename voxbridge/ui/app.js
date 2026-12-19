@@ -387,9 +387,10 @@ async function poll(){if(polling)return;polling=true;try{render(await api("statu
 const systemTheme=matchMedia("(prefers-color-scheme: light)");
 let prefs={}, stage="engine", saving=Promise.resolve();
 function applyTheme(){
- const theme=value("theme");
+ const theme=prefs.theme||"dark";
  document.documentElement.dataset.theme=theme==="system"?(systemTheme.matches?"light":"dark"):theme;
 }
+function syncTheme(){for(const button of document.querySelectorAll(".theme-switch button"))button.setAttribute("aria-pressed",String(button.dataset.theme===prefs.theme));}
 systemTheme.addEventListener("change",applyTheme);
 function savePreferences(){
  const data={...prefs};
@@ -456,7 +457,7 @@ function renderModels(){
   cards.append(button);
  }
 }
-$("theme").onchange=()=>{prefs.theme=value("theme");applyTheme();savePreferences();};
+document.querySelectorAll(".theme-switch button").forEach(button=>button.onclick=()=>{prefs.theme=button.dataset.theme;applyTheme();syncTheme();savePreferences();});
 $("model-use").onchange=renderModels;
 $("config").onchange=()=>{const use=value("session-mode");prefs[use]=value("config");
  delete prefs[use+"Translation"];delete prefs[use+"Voice"];syncProfile();savePreferences();};
@@ -537,6 +538,6 @@ $("strict").addEventListener("change",lockBundle);
 function initializeProfiles(){
  const fallback=value("config");
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
- $("theme").value=prefs.theme;applyTheme();syncProfile();renderBundle();trackJob();
+ syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
 }
 (async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));$("practice-config").replaceChildren(...info.configs.filter(x=>!info.cloud_configs.includes(x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));if(info.platform.startsWith("linux")&&info.configs.includes("flite-en"))$("practice-config").value="flite-en";else if(info.configs.includes("installed.example"))$("practice-config").value="installed.example";if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
