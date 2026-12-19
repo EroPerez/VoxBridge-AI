@@ -30,7 +30,10 @@ OPUS_MODELS = {
     "es-en": ("https://object.pouta.csc.fi/Tatoeba-MT-models/spa-eng/opus-2021-02-19.zip",
               "9e8424c19bc86992b7d723c23d07193933e7c53d67f551ae3471af6065cc64f6"),
 }
+WHISPER = ("whisper-tiny", "whisper-base", "whisper-small")
 HF_REVISIONS = {
+    "Systran/faster-whisper-tiny": "d90ca5fe260221311c53c58e660288d3deb8d356",
+    "Systran/faster-whisper-small": "536b0662742c02347bc0e980a01041f333bce120",
     "Systran/faster-whisper-base": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
     "rhasspy/piper-voices": "f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7",
 }
@@ -44,11 +47,12 @@ def license_records(stage):
     def present(*names):
         return [n for n in names if (stage / n).is_file()]
     records = []
-    whisper = present("whisper-base/LICENSE", "whisper-base/README.md")
-    if whisper:
-        records.append({"component": "whisper-base",
-                        "source": "https://huggingface.co/Systran/faster-whisper-base",
-                        "artifacts": whisper, "components": ["whisper-base"]})
+    for component in WHISPER:
+        whisper = present(f"{component}/LICENSE", f"{component}/README.md")
+        if whisper:
+            records.append({"component": component,
+                            "source": f"https://huggingface.co/Systran/faster-{component}",
+                            "artifacts": whisper, "components": [component]})
     for pair, (url, _) in OPUS_MODELS.items():
         found = present(f"{pair}/LICENSE", f"{pair}/README.md")
         if found:
@@ -113,16 +117,16 @@ def extract_archive(archive, source):
 
 
 
-def fetch_whisper(stage, records):
+def fetch_whisper(stage, records, component="whisper-base"):
     from huggingface_hub import snapshot_download
-    repo="Systran/faster-whisper-base"
+    repo="Systran/faster-"+component
     print(f"Downloading speech recognition: {repo}",flush=True)
     patterns=["config.json","model.bin","tokenizer.json","vocabulary.*","preprocessor_config.json","README.md","LICENSE"]
     # Use the standard Hugging Face cache, so a failed later stage does not
     # force a second transfer of Whisper. Copy files, not cache symlinks.
     snapshot=Path(snapshot_download(repo_id=repo,revision=HF_REVISIONS[repo],
         allow_patterns=patterns,token=False))
-    whisper=stage/"whisper-base";whisper.mkdir()
+    whisper=stage/component;whisper.mkdir()
     for pattern in patterns:
         for path in snapshot.glob(pattern):
             if path.is_file():shutil.copyfile(path,whisper/path.name)
@@ -169,8 +173,8 @@ def fetch_voice(stage, records, name):
 
 def fetch(stage, records, component, cache=None):
     require_model_python()
-    if component == "whisper-base":
-        fetch_whisper(stage, records)
+    if component in WHISPER:
+        fetch_whisper(stage, records, component)
     elif component in OPUS_MODELS:
         fetch_pair(stage, records, component, cache)
     else:
@@ -186,7 +190,7 @@ def install(destination):
     with tempfile.TemporaryDirectory(prefix="vox-models-", dir=destination.parent) as temp:
         stage = Path(temp) / "models"
         stage.mkdir()
-        for component in COMPONENTS:
+        for component in DEFAULT_COMPONENTS:
             fetch(stage, records, component)
         for cache in stage.rglob(".cache"):
             if cache.is_dir():shutil.rmtree(cache)
@@ -196,11 +200,12 @@ def install(destination):
         verify_manifest(stage)
         stage.rename(destination)
 
-COMPONENTS = ("whisper-base", *OPUS_MODELS, *(name for _, name in VOICES))
+DEFAULT_COMPONENTS = ("whisper-base", *OPUS_MODELS, *(name for _, name in VOICES))
+COMPONENTS = (*WHISPER, *DEFAULT_COMPONENTS[1:])
 
 
 def belongs(name, component):
-    return name.startswith(component + "/") if component in ("whisper-base", *OPUS_MODELS) else name in {
+    return name.startswith(component + "/") if component in (*WHISPER, *OPUS_MODELS) else name in {
         component + suffix for suffix in (".onnx", ".onnx.json", ".MODEL_CARD")}
 
 
@@ -265,8 +270,8 @@ def change_bundle(root, action, component=None, source=None):
                         raise ValueError("Imported model changed during copy")
                 records.update(imported.get("repositories", {}))
             if action in ("add", "import"):
-                if component == "whisper-base":
-                    required = ["whisper-base/" + f for f in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")]
+                if component in WHISPER:
+                    required = [component + "/" + f for f in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")]
                 elif component in OPUS_MODELS:
                     required = [component + "/" + f for f in ("source.spm", "target.spm", "ct2/model.bin", "ct2/config.json", "ct2/shared_vocabulary.json")]
                 else:

@@ -1,5 +1,6 @@
 """Real integrated model smoke test; requires explicit installed model bundle."""
 import sys
+import argparse
 from time import perf_counter
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -9,8 +10,11 @@ from voxbridge.pipeline import process,Route
 from voxbridge.runtime import data_root
 ROOT=data_root()
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=Path, default=ROOT/"configs/installed.example.json")
+    config = parser.parse_args().config
     start = perf_counter()
-    p=load_providers(ROOT/"configs/installed.example.json")
+    p=load_providers(config)
     # Spoken input is synthesized locally, with no user data or secrets.
     signal=p.tts.speak("Good morning. I have no blockers today.","en")
     first = perf_counter()

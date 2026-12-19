@@ -135,6 +135,72 @@ class ModelStudioTest(unittest.TestCase):
             self.assertEqual(request.call_args.args[0].get_header("Range"),"bytes=3-")
             self.assertEqual(file.read_bytes(),b"abcdef")
 
+    def test_optional_whisper_variants_install_and_remove_independently(self):
+        from scripts import install_models
+        from voxbridge.model_studio import bundle_info, compose
+        import types
+        import sys
+        self.assertEqual(len(install_models.DEFAULT_COMPONENTS), 5)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot = root / "snapshot"
+            snapshot.mkdir()
+            for filename in ("vocabulary.txt", "model.bin", "config.json", "tokenizer.json", "README.md"):
+                (snapshot / filename).write_text("fixture")
+            downloads = []
+
+            def download(**opts):
+                downloads.append(opts)
+                return snapshot
+
+            hub = types.SimpleNamespace(snapshot_download=download)
+            with patch.dict(sys.modules, {"huggingface_hub": hub}), patch.object(install_models, "require_model_python"):
+                for size in ("tiny", "small"):
+                    component = "whisper-" + size
+                    self.assertNotIn(component, install_models.DEFAULT_COMPONENTS)
+                    install_models.change_bundle(root / "models", "add", component)
+                    repo = "Systran/faster-" + component
+                    self.assertEqual(downloads[-1]["repo_id"], repo)
+                    self.assertEqual(downloads[-1]["revision"], install_models.HF_REVISIONS[repo])
+                    profile = compose(ROOT, CONFIGS, dict(config=component+".example",
+                                      translation="installed.example", voice="installed.example"))
+                    self.assertEqual(profile["asr"]["model"], "../models/"+component)
+                    self.assertEqual(profile["tts"]["provider"], "piper")
+            install_models.change_bundle(root / "models", "remove", "whisper-tiny")
+            items = bundle_info(root)["items"]
+            self.assertEqual([x["id"] for x in items if x["complete"]], ["whisper-small"])
+
+    def test_benchmark_uses_selected_local_profile_and_preset(self):
+        from voxbridge.studio import Server
+        import json
+        import sys
+        server = Server()
+        try:
+            for override in (dict(config="hex.example"), dict(voice="voice-vault.example"),
+                             dict(translation="cloud.example"), dict(strict=True)):
+                with self.assertRaises(ValueError):
+                    server.manage_models(dict(operation="benchmark", **override))
+            with tempfile.TemporaryDirectory() as tmp:
+                record = Path(tmp) / "record.json"
+                script = ("import os,sys,json; from pathlib import Path; "
+                          "p=Path(sys.argv[sys.argv.index('--config')+1]); "
+                          "Path(sys.argv[1]).write_text(json.dumps([str(p),json.loads(p.read_text()),"
+                          "os.environ['VOXBRIDGE_PRESET']])); print('Benchmark · test')")
+                with patch("voxbridge.studio.child_command", return_value=[sys.executable,"-c",script,str(record)]):
+                    server.manage_models(dict(operation="benchmark", config="whisper-small.example",
+                                              preset="quality", translation="installed.example",
+                                              voice="installed.example"))
+                    self.assertTrue(server.speech_lock.acquire(timeout=8))
+                    server.speech_lock.release()
+                self.assertEqual(server.model_job["state"], "done")
+                self.assertEqual(server.model_job["config"], "whisper-small.example")
+                path, cfg, preset = json.loads(record.read_text())
+                self.assertEqual(cfg["asr"]["model"], "../models/whisper-small")
+                self.assertEqual(preset, "quality")
+                self.assertFalse(Path(path).exists())
+        finally:
+            server.server_close()
+
     def test_job_interlocks_and_whitelist(self):
         from voxbridge.studio import Server
         server = Server()

@@ -440,10 +440,17 @@ class Server(ThreadingHTTPServer):
             raise ValueError("Las descargas requieren salir del aislamiento estricto")
         if action in ("add", "remove", "import") and component not in COMPONENTS:
             raise ValueError("Modelo desconocido")
+        context = dict(operation=action, component=component)
         if action == "benchmark":
-            cfg, _ = load_config(ROOT / "configs/installed.example.json")
-            if cfg.get("profile") != "local" or cfg.get("tts", {}).get("provider") != "piper" or cfg.get("asr", {}).get("provider", "whisper") != "whisper":
-                raise ValueError("La prueba requiere el perfil local Whisper, OPUS-MT y Piper")
+            selection = {k: data.get(k, "installed.example") for k in ("config", "translation", "voice")}
+            cfg = compose(ROOT, CONFIGS, selection)
+            if (cfg.get("profile") != "local" or cfg.get("tts", {}).get("provider") != "piper"
+                    or cfg.get("asr", {}).get("provider", "whisper") != "whisper"
+                    or not {"es-en", "en-es"}.issubset(cfg.get("translation", {}))):
+                raise ValueError("La prueba requiere Whisper, OPUS-MT y Piper locales en ambos idiomas.")
+            if data.get("strict"):
+                raise ValueError("La prueba no admite aislamiento estricto.")
+            context.update(selection, preset=preset)
             cmd = child_command("scripts.model_smoke")
         elif action == "verify":
             cmd = child_command("scripts.install_models", "--verify")
@@ -463,28 +470,39 @@ class Server(ThreadingHTTPServer):
         if self.session.child is not None:
             self.speech_lock.release()
             raise ValueError("Detén la sesión antes de modificar los modelos")
-        self.model_job = {"state": "running", "message": "Preparando…"}
+        self.model_job = dict(context, state="running", message="Preparando…")
 
         def run():
+            snapshot = None
             try:
+                if action == "benchmark":
+                    with tempfile.NamedTemporaryFile(mode="w", dir=ROOT / "configs", suffix=".session",
+                                                     delete=False, encoding="utf-8") as file:
+                        snapshot = Path(file.name)
+                        json.dump(cfg, file)
+                    cmd.extend(["--config", str(snapshot)])
                 env = dict(os.environ, VOXBRIDGE_PRESET=preset)
                 with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       text=True, encoding="utf-8", errors="replace") as child:
                     last = ""
                     for line in child.stdout:
                         if line.startswith(("Downloading", "Converting", "Verifying", "Benchmark")):
-                            self.model_job = dict(state="running", message=line.strip()[:160])
+                            self.model_job = dict(context, state="running", message=line.strip()[:160])
                         if line.startswith(("Install failed:", "Benchmark", "RuntimeError:", "ModuleNotFoundError:")):
                             last = line.strip()[:240]
                     code = child.wait()
-                if code:
-                    self.model_job = dict(state="error", message=last or "Falló la operación. Revisa las dependencias y los modelos.")
+                if code or (action == "benchmark" and not last.startswith("Benchmark")):
+                    self.model_job = dict(context, state="error", message=last or "Falló la operación. Revisa las dependencias y los modelos.")
                 else:
-                    self.model_job = dict(state="done", message=last if action == "benchmark" else "Operación completada")
+                    self.model_job = dict(context, state="done", message=last if action == "benchmark" else "Operación completada")
             except Exception:
-                self.model_job = dict(state="error", message="No se pudo ejecutar el gestor de modelos")
+                self.model_job = dict(context, state="error", message="No se pudo ejecutar el gestor de modelos")
             finally:
-                self.speech_lock.release()
+                try:
+                    if snapshot:
+                        snapshot.unlink(missing_ok=True)
+                finally:
+                    self.speech_lock.release()
         threading.Thread(target=run, daemon=True).start()
 
     def server_close(self):
@@ -533,7 +551,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             self.reply(404, {"error": "Not found"})

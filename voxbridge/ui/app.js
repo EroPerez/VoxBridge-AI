@@ -507,7 +507,7 @@ function render(state){
  const elapsed=state.elapsed;$("elapsed").textContent=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
  const busy=["starting","active","working","stopping"].includes(state.status);sessionBusy=busy;lockBundle();
  document.querySelector(".hero .timer").hidden=!busy;
- for(const el of document.querySelectorAll("[data-preset], #model-cards button"))el.disabled=busy;
+ for(const el of document.querySelectorAll("[data-preset], #model-cards button"))el.disabled=busy||jobActive;
  activeEndpoints=state.endpoints||{};
  if(busy&&state.operation==="start"&&state.session_mode&&value("session-mode")!==state.session_mode){$("session-mode").value=state.session_mode;modeUI();}
  if(busy&&state.operation==="start"){for(const [id,selected] of Object.entries(activeEndpoints)){if(selected&&$(id)&&Array.from($(id).options).some(o=>o.value===selected))$(id).value=selected;}deviceDetails();}
@@ -558,8 +558,51 @@ function syncProfile(){
  $("model-use").value=use;
  renderModels();
 }
+const whisperOptions={
+ "whisper-tiny.example":["whisper-tiny","Tiny · Menor consumo"],
+ "installed.example":["whisper-base","Base · Uso general"],
+ "whisper-small.example":["whisper-small","Small · Mayor consumo"]
+};
+let lastTest=null;
+function currentTest(){
+ const use=value("model-use");
+ return {...stagesFor(use),preset:prefs[use+"Preset"]||"balanced"};
+}
+function testMatches(){
+ return lastTest&&Object.entries(currentTest()).every(([k,v])=>lastTest[k]===v);
+}
+function benchmarkState(){
+ if(!info.profileBenchmark)return "Reinicia Studio desde el terminal para probar el perfil seleccionado.";
+ const data=currentTest();
+ const find=id=>info.models.find(m=>m.id===id);
+ const asr=find(data.config),mt=find(data.translation),tts=find(data.voice);
+ if(!asr||!mt||!tts||asr.hex||usesCloud(data)||tts.voice!=="piper")
+  return "Solo para Whisper, OPUS-MT y Piper locales. No se probará otro perfil.";
+ if($("strict").checked)return "Prueba no disponible en aislamiento estricto.";
+ if(missingFor(asr,"engine").length||missingFor(mt,"translation").length||missingFor(tts,"voice").length)
+  return "Completa las descargas indicadas antes de probar.";
+ return "";
+}
+function refreshTest(){
+ if(!info)return;
+ const reason=benchmarkState();
+ const benchmark=document.querySelector('[data-operation="benchmark"]');
+ benchmark.disabled=!!reason||sessionBusy||jobActive;
+ const message=reason||(testMatches()?lastTest.message.replace("Benchmark · ",""):"Usa una frase sintética local, sin micrófono.");
+ if($("benchmark-result").textContent!==message)$("benchmark-result").textContent=message;
+}
+function iconFor(part,remote,hex){
+ const paths={cloud:"M6 19a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8Z",
+  hex:"M12 2 21 7v10l-9 5-9-5V7Z M9 8v8m6-8v8m-6-4h6",
+  engine:"M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4",
+  translation:"M3 5h12M9 2v3M5 8q2 5 8 8M13 5Q11 14 3 17m10 4 4-11 4 11m-6-4h5",
+  voice:"M3 9h4l5-5v16l-5-5H3Z M16 8q4 4 0 8m3-11q7 7 0 14",
+  clone:"M12 3a4 4 0 0 0-4 4v5a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"};
+ return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[remote?"cloud":hex?"hex":part]+'"/></svg>';
+}
 function renderModels(){
  refreshChecks();
+ if(lastTest&&$("job-message").textContent==="Prueba superada"&&!testMatches())$("job-message").textContent="";
  const use=value("model-use"), preset=prefs[use+"Preset"]||"balanced";
  const chain=stagesFor(use);
  const chosen=id=>info.models.find(m=>m.id===id);
@@ -575,7 +618,10 @@ function renderModels(){
  $("preset-details").textContent=({fast:"1 candidato por etapa para reducir la demora.",balanced:"1 candidato en Whisper y 2 en OPUS-MT.",quality:"4 candidatos por etapa. Puede aumentar la latencia."})[preset]+" Solo afecta a Whisper local y OPUS-MT.";
  document.querySelectorAll("[data-stage]").forEach(b=>b.setAttribute("aria-pressed",stage===b.dataset.stage));
  $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz"})[stage];
+ $("hex-tools").hidden=stage!=="engine";
+ refreshTest();
  const entries=info.models.filter(m=>{
+  if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
   if(m.id===chain[key] && key!=="voice")return true;
   if(stage==="clone")return m.voice==="xtts";
   if(stage==="voice")return m.voice!=="xtts"&&(!m.id.endsWith(".example")||m.id==="installed.example"||m.id===chain.voice);
@@ -596,12 +642,23 @@ function renderModels(){
   const [detail,status]=button.querySelectorAll("small");
   const remote=stage==="engine"?m.remoteAsr:stage==="translation"&&m.remoteTranslation;
   const hex=stage==="engine"&&m.hex;
+  button.querySelector(".picker-icon").innerHTML=iconFor(stage,remote,hex);
   button.title=m.id;
   detail.textContent=stage==="clone"?"Clonación local":profileName(m.id)+" · "+(remote?"Nube":hex?"API local":stage==="voice"?"ONNX":"CPU · INT8");
+  const option=stage==="engine"&&Object.hasOwn(whisperOptions,m.id)&&whisperOptions[m.id];
+  const component=option&&info.bundle.items.find(item=>item.id===option[0]);
+  if(option)detail.textContent=option[1]+" · ES / EN · CPU INT8"+(component?.complete?" · "+(component.bytes/1048576).toFixed(1)+" MiB":"");
   const missing=missingFor(m,stage);
+  const download=component&&!component.installed&&missing.includes("Whisper");
   button.classList.toggle("incomplete",missing.length>0);
-  status.textContent=(active?"Seleccionado · ":"")+(missing.length?"Requiere · "+missing.join(", "):remote?"Requiere permiso al iniciar":hex?"Se utiliza el modelo activo de Hex":"Pendiente de prueba");
+  status.textContent=(active?"Seleccionado · ":"")+(download?"Sin instalar · Ver descarga":missing.length?"Requiere · "+missing.join(", "):remote?"Requiere permiso al iniciar":hex?"Se utiliza el modelo activo de Hex":active&&testMatches()?"Prueba superada":"Pendiente de prueba");
   button.onclick=()=>{
+   if(download){
+    const target=document.querySelector('[data-operation="add"][data-component="'+component.id+'"]');
+    if(target?.disabled)$("job-message").textContent="Descarga no disponible. Revisa el aislamiento y las operaciones en curso.";
+    else target?.focus();
+    return;
+   }
    if(key==="config"){
     prefs[use+"Translation"]=chain.translation;
     prefs[use+"Voice"]=chain.voice;
@@ -609,6 +666,7 @@ function renderModels(){
     if(use===value("session-mode"))$("config").value=m.id;
    }else prefs[use+(key==="translation"?"Translation":"Voice")]=m.id;
    renderModels();savePreferences();
+   Array.from(cards.children).find(card=>card.dataset.profile===m.id)?.focus({preventScroll:true});
   };
   cards.append(button);
  }
@@ -637,12 +695,15 @@ $("discover-hex").onclick=async()=>{
   }
  }catch(e){output.textContent=e.message;}finally{hexPending=false;lockBundle();}
 };
-const packageLabels={"whisper-base":"Whisper Base","en-es":"OPUS-MT · EN → ES","es-en":"OPUS-MT · ES → EN",
+const packageLabels={"whisper-tiny":"Whisper Tiny","whisper-small":"Whisper Small","whisper-base":"Whisper Base","en-es":"OPUS-MT · EN → ES","es-en":"OPUS-MT · ES → EN",
  "en_US-lessac-medium":"Piper · Lessac (EN)","es_ES-sharvard-medium":"Piper · Sharvard (ES)"};
 let jobActive=false;
 function renderBundle(){
  const bundle=info.bundle;
- $("hardware").textContent=bundle.error||("CPU · "+bundle.cpu+" procesadores lógicos · inferencia local");
+ const gib=n=>(n/1073741824).toFixed(1)+" GiB";
+ $("hardware").textContent=bundle.error||[bundle.cpu+" CPU lógicas",bundle.ram&&gib(bundle.ram)+" RAM total",bundle.free&&gib(bundle.free)+" libres en disco"].filter(Boolean).join(" · ");
+ const total=bundle.items.reduce((sum,item)=>sum+item.bytes,0);
+ $("installed-size").textContent=bundle.items.filter(item=>item.complete).length+" instalados · "+(total/1048576).toFixed(1)+" MiB";
  const container=$("bundle-items");
  container.replaceChildren();
  for(const item of bundle.items){
@@ -655,6 +716,7 @@ function renderBundle(){
    const b=document.createElement("button");
    b.className="secondary";b.dataset.operation=operation;b.dataset.component=item.id;
    b.textContent=({add:"Descargar",remove:"Eliminar",import:"Importar"})[operation];
+   b.setAttribute("aria-label",b.textContent+" "+name.textContent);
    row.append(b);
   }
   container.append(row);
@@ -665,12 +727,19 @@ function renderBundle(){
 function lockBundle(){
  $("discover-hex").disabled=$("strict").checked||hexPending;
  for(const b of document.querySelectorAll("[data-operation]"))b.disabled=sessionBusy||jobActive||($("strict").checked&&b.dataset.operation==="add");
+ refreshTest();
 }
 async function trackJob(){
  try{
   const result=await api("model-job");
   jobActive=result.state==="running";lockBundle();
-  $("job-message").textContent=result.message;
+  if(result.operation==="benchmark"&&result.state==="done"){
+   lastTest=result;
+   $("job-message").textContent=testMatches()?"Prueba superada":"Se probó otra configuración.";
+  }else{
+   if(["add","remove","upgrade","import","benchmark"].includes(result.operation)||result.state==="error")lastTest=null;
+   $("job-message").textContent=result.message;
+  }
   if(jobActive){setTimeout(trackJob,900);return;}
   if(result.state!=="idle"){
    const fresh=requireInfoFields(await api("info"));
@@ -678,20 +747,21 @@ async function trackJob(){
   }
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;if(e.stale)showError(e.message);}
 }
-$("library").addEventListener("click",async event=>{
+$("models").addEventListener("click",async event=>{
  const button=event.target.closest("[data-operation]");
  if(!button||sessionBusy||jobActive)return;
  const {operation,component}=button.dataset;
  if(operation==="remove"&&!await askConfirmation({title:"Eliminar modelo",description:"Se eliminarán los archivos registrados de "+packageLabels[component]+". Los perfiles que los usen necesitarán reinstalarlos.",accept:"Eliminar"}))return;
- if(operation==="import"&&!value("bundle-path").trim()){$("bundle-path").focus();$("job-message").textContent="Indica la carpeta de origen.";return;}
+ if(operation==="import"&&!value("bundle-path").trim()){$("import-settings").open=true;$("bundle-path").focus();$("job-message").textContent="Indica la carpeta de origen.";return;}
  jobActive=true;lockBundle();
  try{
-  await api("manage-models",{operation,component,strict:$("strict").checked,preset:prefs[value("model-use")+"Preset"]||"balanced",source:value("bundle-path").trim()});
+  await api("manage-models",{operation,component,strict:$("strict").checked,...currentTest(),source:value("bundle-path").trim()});
   await trackJob();
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
 });
 $("strict").addEventListener("change",lockBundle);
 const profileNames={
+ "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small",
  "installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex",
  "voice-vault.example":"Muestra cifrada","voice-clone.example":"Muestra local",
  "local.example":"Perfil local","flite-en":"Inglés integrado"

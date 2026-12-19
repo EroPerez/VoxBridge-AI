@@ -1,0 +1,28 @@
+{
+  "profile": "local",
+  "glossary": "glossary.example.json",
+  "asr": {
+    "model": "../models/whisper-tiny",
+    "threads": 4
+  },
+  "translation": {
+    "en-es": {
+      "model": "../models/en-es/ct2",
+      "source_spm": "../models/en-es/source.spm",
+      "target_spm": "../models/en-es/target.spm"
+    },
+    "es-en": {
+      "model": "../models/es-en/ct2",
+      "source_spm": "../models/es-en/source.spm",
+      "target_spm": "../models/es-en/target.spm"
+    }
+  },
+  "tts": {
+    "provider": "piper",
+    "voices": {
+      "en": "../models/en_US-lessac-medium.onnx",
+      "es": "../models/es_ES-sharvard-medium.onnx"
+    }
+  },
+  "manifest": "../models/manifest.json"
+}

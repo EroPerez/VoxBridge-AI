@@ -177,7 +177,7 @@ def main(screenshots=None):
             desktop.locator(".diagnostics summary").click()
             assert desktop.locator("#live-badge").is_visible()
             capture(desktop,"04-active")
-            desktop.locator("#theme").select_option("light")
+            desktop.locator('.theme-switch [data-theme="light"]').click()
             for selector in ("#transcript .utterance p",".diag-message"):
                 assert desktop.locator(selector).first.evaluate("""node=>{
                     const L = el => {
@@ -189,7 +189,7 @@ def main(screenshots=None):
                     return (L(getComputedStyle(parent).backgroundColor)+0.05)/(L(getComputedStyle(node).color)+0.05)>=4.5;
                 }""")
             capture(desktop,"05-active-light")
-            desktop.locator("#theme").select_option("dark")
+            desktop.locator('.theme-switch [data-theme="dark"]').click()
             assert desktop.locator("#metric-latency").inner_text()=="150 ms"
             assert desktop.locator("#metric-tts").inner_text()=="—"
             assert desktop.locator("#logs").get_by_text("Modelos de IA inicializados").is_visible()
@@ -286,9 +286,11 @@ def main(screenshots=None):
             assert desktop.locator("#model-privacy").inner_text()=="Híbrido"
             desktop.locator("[data-stage=voice]").click()
             assert desktop.locator("#model-cards button[aria-pressed=true]").count()==1
-            desktop.locator("#library summary").click()
-            assert desktop.locator("#bundle-items > div").count()==5
-            desktop.locator("#theme").select_option("light")
+            assert desktop.locator('[data-operation="benchmark"]').is_disabled()
+            assert desktop.locator("#library").is_visible()
+            assert desktop.locator(".model-catalog").bounding_box()["x"] < desktop.locator(".model-profile").bounding_box()["x"]
+            assert desktop.locator("#bundle-items > div").count()==7
+            desktop.locator('.theme-switch [data-theme="light"]').click()
             desktop.wait_for_function("document.querySelector('#model-save').textContent.includes('guardadas') && document.documentElement.dataset.theme==='light'")
             desktop.evaluate("() => saving")
             desktop.reload()
