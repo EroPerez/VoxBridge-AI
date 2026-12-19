@@ -76,7 +76,7 @@ class LiveProcessor:
                     if not self.process.is_alive() or time.monotonic()>deadline:
                         raise ProviderError("Inference worker did not initialize")
                     continue
-                if msg[0]!="ready":raise ProviderError("Inference worker initialization failed; check model paths/dependencies")
+                if msg[0]!="ready":raise ProviderError("Inference worker initialization failed ("+(str(msg[1])[:60] if msg[0]=="error" and len(msg)>1 and isinstance(msg[1],str) else "unexpected")+"); check model paths/dependencies")
                 if self.json_events:
                     print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_ready"}),flush=True)
                 break
