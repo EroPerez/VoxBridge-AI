@@ -118,12 +118,12 @@ class StudioTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as error:
             self.request("/api/hex-status", token=False)
         self.assertEqual(error.exception.code, 403)
-        for command in (None, "/private/path/hex"):
-            with patch("voxbridge.studio.shutil.which", return_value=command) as which, \
+        for path in (None, "/private/path/hex"):
+            with patch("voxbridge.studio.hex_cli_path", return_value=path) as detect, \
                  patch("voxbridge.studio.hex_catalog") as catalog:
                 with self.request("/api/hex-status") as response:
-                    self.assertEqual(json.load(response), {"cli": bool(command)})
-                which.assert_called_once_with("hex")
+                    self.assertEqual(json.load(response), {"cli": bool(path)})
+                detect.assert_called_once_with()
                 catalog.assert_not_called()
 
     def test_assets_and_status(self):

@@ -45,6 +45,28 @@ def jack_opt_in() -> bool:
             and os.environ.get("VOXBRIDGE_LINUX_BACKEND", "").strip().lower() == "jack")
 
 
+HEX_BIN_CANDIDATES = (Path("/usr/local/bin/hex"), Path("/usr/bin/hex"),
+                      Path("/opt/homebrew/bin/hex"))
+
+
+def hex_cli_path(home=None, extra=()):
+    """Locate the Hex CLI even when the server runs with a minimal PATH.
+
+    Desktop/GUI launchers and service managers often ship an empty or minimal
+    PATH, so ``shutil.which`` alone reports Hex missing although it is
+    installed in a standard location. The discovery file (live API) is
+    unaffected; this only feeds the CLI availability card.
+    """
+    found = shutil.which("hex")
+    if found:
+        return found
+    for candidate in (Path(home) if home is not None else Path.home()) / ".local/bin/hex", \
+            *HEX_BIN_CANDIDATES, *(Path(e) for e in extra):
+        if candidate.exists() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
 def build_command(action, data):
     if not isinstance(data, dict):
         raise ValueError("Invalid request")
@@ -811,7 +833,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/model-job":
                 return self.reply(200, self.server.model_job)
             if self.path == "/api/hex-status":
-                return self.reply(200, {"cli": shutil.which("hex") is not None})
+                return self.reply(200, {"cli": hex_cli_path() is not None})
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":

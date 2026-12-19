@@ -68,8 +68,11 @@ The remaining floor is inherent to phrase-based interpretation: nothing dispatch
 ## Hex
 
 En **Integración Hex**, la tarjeta de archivos comprueba si Studio encuentra
-el comando local de Hex. Pulsa **Explorar** y **Transcribir con Hex** para
-procesar una grabación. El resultado se muestra en Actividad y diagnóstico.
+el comando local de Hex. La búsqueda usa el `PATH` del servidor y, si este es
+mínimo (lanzadores de escritorio o servicios), recurre a las ubicaciones
+estándar (`~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`); el acceso a
+la API local usa siempre el archivo de descubrimiento, no el `PATH`. Pulsa
+**Explorar** y **Transcribir con Hex** para procesar una grabación. El resultado se muestra en Actividad y diagnóstico.
 Para usar Hex en directo, pulsa **Consultar modelos** y comprueba su API.
 La lista muestra disponibilidad, no confirma que haya un modelo activo ni
 que su idioma sea correcto. Elige llamadas o contenido y abre Model Studio.
