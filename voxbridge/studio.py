@@ -39,6 +39,12 @@ LIVE_SUPPORTED = sys.platform.startswith("linux") or sys.platform in ("win32", "
 BACKENDS = {"linux": "pipewire-pulse", "darwin": "coreaudio", "win32": "wasapi"}
 
 
+def jack_opt_in() -> bool:
+    """Opt-in Linux JACK backend (VOXBRIDGE_LINUX_BACKEND=jack, backlog F1-06)."""
+    return (sys.platform.startswith("linux")
+            and os.environ.get("VOXBRIDGE_LINUX_BACKEND", "").strip().lower() == "jack")
+
+
 def build_command(action, data):
     if not isinstance(data, dict):
         raise ValueError("Invalid request")
@@ -97,6 +103,8 @@ def build_command(action, data):
             command = child_command("adapters.windows.bridge")
         elif sys.platform == "darwin":
             command = child_command("adapters.macos.bridge", "start")
+        elif jack_opt_in():
+            command = child_command("adapters.jack.bridge", "start")
         else:
             command = child_command("adapters.linux.bridge", "start")
         args += ["--my-language", source, "--their-language", target, "--out-mode", out_mode,
@@ -181,10 +189,13 @@ def list_devices():
             raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
         return json.loads(result.stdout)
     cmd = (child_command("voxbridge.windows_devices") if sys.platform == "win32"
+           else child_command("adapters.jack.bridge", "devices", "--json-devices") if jack_opt_in()
            else child_command("adapters.linux.bridge", "devices", "--json-devices"))
     result = discover(cmd, cwd=ROOT)
     if result.returncode:
-        raise ValueError("Device discovery failed. Check native adapter, audio service and dependencies.")
+        detail = (result.stderr or "").strip()[:240]
+        raise ValueError("Device discovery failed. " +
+                         (detail or "Check native adapter, audio service and dependencies."))
     if sys.platform.startswith("linux"):
         return json.loads(result.stdout)
     devices = {"sources": [], "sinks": []}
@@ -675,7 +686,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             if self.path == "/api/cloud-config":
