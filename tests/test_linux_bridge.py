@@ -100,6 +100,7 @@ class LinuxBridgeTests(unittest.TestCase):
             config=ROOT/"configs/installed.example.json",confirm_processed_audio=True,
             confirm_original_audio=False,out_mode="mute",in_mode="translate",my_language="es",
             their_language="en",echo_delay_ms=None,allow_cloud=False,vad_threshold=350,
+            vad_silence_ms=400,
             show_captions=True,json_events=False,library=ROOT/"build/libvox_audio.so")
         with patch.object(bridge,"Pulse",return_value=pulse),patch.object(bridge,"local_server"), \
              patch.object(bridge,"Core"),patch("voxbridge.live.LiveProcessor"),patch.object(bridge,"pump") as pump:

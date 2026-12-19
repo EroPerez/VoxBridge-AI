@@ -116,6 +116,11 @@ def build_command(action, data):
             if type(delay) is not int or not 0 <= delay <= 400:
                 raise ValueError("Echo delay must be 0–400 ms")
             args += ["--echo-delay-ms", str(delay)]
+        silence = data.get("vadSilenceMs")
+        if silence is not None:
+            if type(silence) is not int or not 100 <= silence <= 1000:
+                raise ValueError("VAD silence window must be 100–1000 ms")
+            args += ["--vad-silence-ms", str(silence)]
         if raw:
             args += ["--confirm-original-audio"]
         if data.get("captions") is True:

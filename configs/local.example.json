@@ -1,7 +1,7 @@
 {
   "profile":"local",
   "glossary":"glossary.example.json",
-  "asr":{"model":"../models/whisper-base","threads":4},
+  "asr":{"model":"../models/whisper-base"},
   "translation":{
     "en-es":{"model":"../models/en-es/ct2","source_spm":"../models/en-es/source.spm","target_spm":"../models/en-es/target.spm"},
     "es-en":{"model":"../models/es-en/ct2","source_spm":"../models/es-en/source.spm","target_spm":"../models/es-en/target.spm"}

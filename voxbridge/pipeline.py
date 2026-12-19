@@ -9,7 +9,7 @@ from .providers import ProviderError
 FRAME=640
 MAX_SEGMENT_FRAMES=300  # six seconds
 MIN_VOICE=8
-SILENCE_FRAMES=20
+SILENCE_FRAMES=20       # default trailing silence: 400 ms (20 ms frames)
 MAX_RESULT=16000*2*25
 
 @dataclass(frozen=True)
@@ -28,9 +28,18 @@ class Route:
             raise ValueError("Translation requires different languages")
 
 class Segmenter:
-    def __init__(self,threshold=350):
+    """VAD phrase segmentation with a configurable trailing-silence window.
+
+    ``silence_ms`` trades responsiveness against cut-offs: a shorter window
+    dispatches phrases sooner after the speaker pauses, but intra-phrase
+    pauses longer than the window split the phrase. Range 100–1000 ms.
+    """
+
+    def __init__(self,threshold=350,silence_ms=SILENCE_FRAMES*20):
         if not 1<=threshold<=32767:raise ValueError("Invalid VAD threshold")
+        if not 100<=silence_ms<=1000:raise ValueError("VAD silence window must be 100–1000 ms")
         self.threshold=threshold
+        self.silence_frames=max(1,silence_ms//20)
         self.pre=deque(maxlen=5)
         self.data=[]
         self.voiced=self.quiet=0
@@ -45,7 +54,7 @@ class Segmenter:
         self.data.append(frame)
         self.voiced+=int(active)
         self.quiet=0 if active else self.quiet+1
-        if self.quiet>=SILENCE_FRAMES or len(self.data)>=MAX_SEGMENT_FRAMES:
+        if self.quiet>=self.silence_frames or len(self.data)>=MAX_SEGMENT_FRAMES:
             return self.flush()
         return None
     def flush(self):

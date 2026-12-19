@@ -2,8 +2,7 @@
   "profile": "local",
   "glossary": "glossary.example.json",
   "asr": {
-    "model": "../models/whisper-base",
-    "threads": 4
+    "model": "../models/whisper-base"
   },
   "translation": {
     "en-es": {

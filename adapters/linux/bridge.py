@@ -349,6 +349,8 @@ def run(args):
             if not args.confirm_original_audio: raise BridgeError("Raw voice routes require --confirm-original-audio")
     elif not args.confirm_original_audio:
         raise BridgeError("Raw mode requires --confirm-original-audio")
+    if not 100<=args.vad_silence_ms<=1000:
+        raise BridgeError("VAD silence window must be 100–1000 ms")
     core=None
     processor=None
     echo=None
@@ -366,7 +368,7 @@ def run(args):
             from voxbridge.pipeline import Route
             routes=(Route(args.my_language,args.their_language,args.out_mode),
                     Route(args.their_language,args.my_language,args.in_mode))
-            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events)
+            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events,silence_ms=args.vad_silence_ms)
         if args.echo_delay_ms is not None:
             from voxbridge.echo import AcousticFilter
             echo=AcousticFilter(args.echo_delay_ms)
@@ -434,6 +436,8 @@ def main():
     parser.add_argument("--in-mode",choices=("original","captions","translate","normalize","mute"),default="translate")
     parser.add_argument("--echo-delay-ms",type=int,help="Enable local SpeexDSP AEC with calibrated render delay")
     parser.add_argument("--vad-threshold",type=int,default=350)
+    parser.add_argument("--vad-silence-ms",type=int,default=400,
+                        help="Trailing silence that closes a phrase (100-1000 ms); shorter is snappier but splits intra-phrase pauses")
     parser.add_argument("--show-captions",action="store_true")
     parser.add_argument("--json-events",action="store_true")
     parser.add_argument("--library",type=Path,default=resources()/"build/libvox_audio.so")
