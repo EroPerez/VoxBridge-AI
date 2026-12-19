@@ -115,3 +115,19 @@ Two failure modes measured on PipeWire-Pulse were fixed together:
   generated `sink_name` argument, falling back to the sink's `owner_module`
   when a server echoes an empty argument. Sessions that are hard-killed can
   still orphan modules; those are swept by hand, never silently.
+
+### Bluetooth profile switches and stream reconnect
+
+A headset used as both microphone and speaker (the common TWS case) cannot
+hold the A2DP and HFP profiles at once. When the microphone stream opens — or
+a call app grabs the mic — the session manager destroys the old endpoint node
+and rebuilds it under the other profile, killing every stream attached to the
+old node (*"Entity killed"*). The device **name** is stable across the switch,
+so the adapter now treats a killed stream as recoverable: it announces the
+event once on stderr, waits (bounded 5 s grace) for the endpoint to reappear,
+re-spawns the stream against the same explicit device and re-validates its
+route against the new node index. Each stream may reconnect up to 3 times per
+session; past that, or when the endpoint never returns, the session fails
+closed with an actionable message pointing at the headset profile. Privacy
+invariants are unchanged: streams stay pinned to the user-selected device with
+no-reconnect/no-fallback/no-move, and re-spawn uses the same explicit name.

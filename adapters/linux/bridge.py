@@ -20,6 +20,10 @@ RATE = 16000
 SAMPLES = 320
 FRAME_BYTES = 640
 MAX_PENDING = FRAME_BYTES * 8
+# A killed stream (e.g. a Bluetooth profile switch destroying its endpoint
+# node) is re-spawned against the same explicit device, bounded per session.
+MAX_RESPAWNS = 3
+RECONNECT_GRACE_S = 5.0
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 # PipeWire also exposes BlueZ hardware names with colon-separated addresses.
 DEVICE_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
@@ -299,6 +303,31 @@ class Pulse:
         self.modules.clear(); self.children.clear()
         if errors: print("Cleanup warning:", "; ".join(errors),file=sys.stderr)
 
+class Stream:
+    """One parec/pacat child that knows how to find its endpoint again.
+
+    Bluetooth headsets switch profiles (A2DP <-> HFP) when a call app or our
+    own microphone stream opens; the server then destroys and rebuilds the
+    endpoint node and kills the streams attached to the old node. The device
+    *name* stays stable, so a killed stream can be re-spawned against the
+    same explicit device and re-validated against the new node index. Privacy
+    invariants are unchanged: the child is always pinned to the device the
+    user selected, never to a fallback.
+    """
+    def __init__(self, pulse, role, capture, device, slot):
+        self.pulse=pulse;self.role=role;self.capture=capture
+        self.device=device;self.slot=slot
+        self.name=pulse.prefix+"_"+role
+        self.deaths=0;self.waiting=False;self.waiting_since=0.0;self.last_try=0.0
+        self.proc=None
+        self.spawn()
+    def spawn(self):
+        self.proc,_=self.pulse.spawn(self.capture,self.device,self.role)
+        return self.proc
+    def node_index(self):
+        resolve=self.pulse.index if self.device.startswith("voxbridge_") else self.pulse.device
+        return resolve("sources" if self.capture else "sinks",self.device)
+
 class Framer:
     def __init__(self): self.pending = bytearray()
     def feed(self,data):
@@ -309,24 +338,73 @@ class Framer:
             frame=bytes(self.pending[:FRAME_BYTES]); del self.pending[:FRAME_BYTES]
             yield frame
 
-def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
+def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
     frames = [Framer(),Framer()]
     from voxbridge.playback import PlaybackQueue
     limits=[MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25 for ch in (0,1)]
     pending=[PlaybackQueue(limit,0.3 if limit==MAX_PENDING else 4) for limit in limits]
+    inputs=[None,None];outputs=[None,None]
+    cap_by_slot={st.slot:st for st in streams if st.capture}
+    out_by_slot={st.slot:st for st in streams if not st.capture}
+    for st in streams:(inputs if st.capture else outputs)[st.slot]=st.proc
     with selectors.DefaultSelector() as sel:
-        for ch,p in enumerate(inputs):
-            if p is None:continue
-            os.set_blocking(p.stdout.fileno(),False)
-            sel.register(p.stdout,selectors.EVENT_READ,("read",ch))
-        for p in outputs:
-            if p is not None:os.set_blocking(p.stdin.fileno(),False)
+        def attach_write(ch):
+            # Never touch a dead pipe: a stream awaiting reconnect keeps its
+            # backlog buffered and re-registers when its new child spawns.
+            # Empty pending must never register: writing b"" returns 0 and
+            # would be misread as "playback ended".
+            st=out_by_slot.get(ch)
+            if st is None or st.waiting or outputs[ch] is None or not pending[ch]:return
+            try:sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
+            except KeyError:pass
+        for st in streams:
+            if st.capture:
+                os.set_blocking(st.proc.stdout.fileno(),False)
+                sel.register(st.proc.stdout,selectors.EVENT_READ,("read",st.slot))
+            else:
+                os.set_blocking(st.proc.stdin.fileno(),False)
+        def detach(st):
+            try:sel.unregister(st.proc.stdout if st.capture else st.proc.stdin)
+            except (KeyError,ValueError):pass
+            for f in (st.proc.stdout,st.proc.stdin):
+                if f is not None:
+                    try:f.close()
+                    except OSError:pass
+        def handle_death(st,now):
+            if st.deaths>=MAX_RESPAWNS:
+                raise BridgeError(f"Audio stream {st.role} died {st.deaths+1} times on {st.device}; stopped. A Bluetooth headset switching profiles can kill streams; use a wired headset or separate microphone and speaker.")
+            print(f"VoxBridge: Audio stream {st.role} terminated; reconnecting to {st.device} ({st.deaths+1}/{MAX_RESPAWNS}).",file=sys.stderr)
+            st.deaths+=1;st.waiting=True;st.waiting_since=now;st.last_try=0.0
+            detach(st)
+            expected[0 if st.capture else 1][2].pop(st.name,None)
+            st.proc=None
+        def revive(st,now):
+            idx=st.node_index()
+            st.spawn()
+            (inputs if st.capture else outputs)[st.slot]=st.proc
+            expected[0 if st.capture else 1][2][st.name]=idx
+            st.waiting=False
+            if st.capture:
+                frames[st.slot]=Framer() # never splice pre-gap audio into a new frame
+                os.set_blocking(st.proc.stdout.fileno(),False)
+                sel.register(st.proc.stdout,selectors.EVENT_READ,("read",st.slot))
+            else:
+                os.set_blocking(st.proc.stdin.fileno(),False)
+                attach_write(st.slot)
         last_check=0.0
         while not stopping():
-            if any(p.poll() is not None for p in pulse.children):
-                raise BridgeError("Audio subprocess terminated")
-            for buffer in pending:buffer.check()
             now=time.monotonic()
+            for st in streams:
+                if st.proc is not None and st.proc.poll() is not None:
+                    handle_death(st,now)
+                elif st.waiting:
+                    if now-st.waiting_since>RECONNECT_GRACE_S:
+                        raise BridgeError(f"Audio stream {st.role} could not reconnect to {st.device}; stopped.")
+                    if now-st.last_try<0.25:continue
+                    st.last_try=now
+                    try:revive(st,now)
+                    except BridgeError:pass # endpoint not rebuilt yet; keep waiting
+            for buffer in pending:buffer.check()
             if now-last_check>=0.5:
                 pulse.validate_routes(expected)
                 last_check=now
@@ -336,14 +414,17 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
                     if len(pending[ch])+len(audio)>16000*2*25:
                         raise BridgeError("Synthesized playback backlog; stopping")
                     pending[ch].extend(audio)
-                    try:sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
-                    except KeyError:pass
+                    attach_write(ch)
             for key,_ in sel.select(0.05):
                 kind,ch=key.data
                 if kind=="read":
                     try: data=os.read(key.fd,FRAME_BYTES*4)
                     except BlockingIOError: continue
-                    if not data: raise BridgeError("Audio capture ended")
+                    if not data:
+                        st=cap_by_slot.get(ch)
+                        if st is None or st.proc is None:continue
+                        if st.proc.poll() is not None:handle_death(st,time.monotonic());continue
+                        raise BridgeError("Audio capture ended")
                     for frame in frames[ch].feed(data):
                         routed=core.route(ch,echo.capture(frame) if echo is not None and ch==0 else frame)
                         if processor is None:pending[ch].extend(routed)
@@ -351,14 +432,18 @@ def pump(pulse,core,inputs,outputs,expected,stopping,processor=None,echo=None):
                         limit=MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25
                         if len(pending[ch])>limit:
                             raise BridgeError("Playback stalled; stopping instead of replaying old audio")
-                    if pending[ch]:
-                        try: sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
-                        except KeyError: pass
+                    if pending[ch]: attach_write(ch)
                 else:
                     payload=pending[ch].peek(FRAME_BYTES*8)
+                    if not payload: continue
                     try: count=os.write(key.fd,payload)
                     except BlockingIOError: continue
-                    if count<=0: raise BridgeError("Audio playback ended")
+                    except BrokenPipeError: continue # reader died; the death check reconnects it
+                    if count<=0:
+                        st=out_by_slot.get(ch)
+                        if st is None or st.proc is None:continue
+                        if st.proc.poll() is not None:handle_death(st,time.monotonic());continue
+                        raise BridgeError("Audio playback ended")
                     if echo is not None and ch==1:echo.rendered(payload[:count])
                     pending[ch].consume(count)
                     if not pending[ch]: sel.unregister(key.fileobj)
@@ -396,8 +481,9 @@ def run(args):
         stop=True
     old={sig:signal.signal(sig,request_stop) for sig in (signal.SIGINT,signal.SIGTERM)}
     try:
-        mic=None if listen else pulse.device("sources",args.mic)
-        headphones=pulse.device("sinks",args.headphones)
+        # Fail fast on a bad endpoint name before loading heavyweight models.
+        if not listen:pulse.device("sources",args.mic)
+        pulse.device("sinks",args.headphones)
         core=Core(args.library)
         if args.config:
             from voxbridge.live import LiveProcessor
@@ -409,29 +495,27 @@ def run(args):
             from voxbridge.echo import AcousticFilter
             echo=AcousticFilter(args.echo_delay_ms)
         if stop:return
-        # Device IDs can change while heavyweight models initialize. Resolve
-        # the same explicit hardware name again before opening any stream.
-        mic=None if listen else pulse.device("sources",args.mic)
-        headphones=pulse.device("sinks",args.headphones)
+        # Stream construction resolves the same explicit hardware names again
+        # (device IDs can change while heavyweight models initialize) and pins
+        # each child to them before opening any stream.
         outgoing=None if listen else pulse.virtual_sink("microphone")
         incoming=pulse.virtual_sink("call_audio")
-        out_idx=None if listen else pulse.index("sinks",outgoing)
-        in_idx=pulse.index("sources",incoming+".monitor")
         if stop: return
-        a,an=(None,None) if listen else pulse.spawn(True,args.mic,"capture_mic")
-        b,bn=pulse.spawn(True,incoming+".monitor","capture_remote")
-        c,cn=(None,None) if listen else pulse.spawn(False,outgoing,"send_to_call")
-        d,dn=pulse.spawn(False,args.headphones,"listen_remote")
-        capture_routes={bn:in_idx}
-        playback_routes={dn:headphones}
-        if not listen:
-            capture_routes[an]=mic
-            playback_routes[cn]=out_idx
+        streams=[]
+        if not listen:streams.append(Stream(pulse,"capture_mic",True,args.mic,0))
+        streams.append(Stream(pulse,"capture_remote",True,incoming+".monitor",1))
+        if not listen:streams.append(Stream(pulse,"send_to_call",False,outgoing,0))
+        streams.append(Stream(pulse,"listen_remote",False,args.headphones,1))
+        capture_routes={st.name:st.node_index() for st in streams if st.capture}
+        playback_routes={st.name:st.node_index() for st in streams if not st.capture}
         expected=[("source-outputs","source",capture_routes),("sink-inputs","sink",playback_routes)]
         deadline=time.monotonic()+3
         while not pulse.validate_routes(expected,allow_missing=True):
             if stop:return
-            if time.monotonic()>deadline or any(p.poll() is not None for p in pulse.children):
+            dead=next((st for st in streams if st.proc.poll() is not None),None)
+            if dead is not None:
+                raise BridgeError(f"Audio stream {dead.role} terminated while starting; stopped.")
+            if time.monotonic()>deadline:
                 raise BridgeError("Could not verify audio stream routes")
             time.sleep(.05)
         if stop:return
@@ -441,7 +525,7 @@ def run(args):
                                          "speaker":incoming,"listen_only":listen}),flush=True)
         if not listen:print(f"Call microphone: {outgoing}.monitor",flush=True)
         print(f"Call speaker: {incoming}",flush=True)
-        pump(pulse,core,[a,b],[c,d],expected,lambda:stop,processor,echo)
+        pump(pulse,core,streams,expected,lambda:stop,processor,echo)
     finally:
         try:
             try:
