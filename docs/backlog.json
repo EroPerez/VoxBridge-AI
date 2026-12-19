@@ -26,7 +26,7 @@
       "virtual mic and playback sink",
       "real-device duplex, loss and restart tests"
     ],
-    "notes": "Experimental PipeWire-Pulse subprocess adapter implemented locally, including endpoint selection, separate virtual routes and tests. Real hardware and native relocation prevention remain open. Placeholder device names reported by pactl JSON (\"(null)\") are now translated to real hardware descriptions in the adapter listing (PR #44), and the discovery contract is conformance-tested against this adapter (PR #51, tests/test_backend_contract.py + docs/audio-backends.md)."
+    "notes": "Experimental PipeWire-Pulse subprocess adapter implemented locally, including endpoint selection, separate virtual routes and tests. Real hardware and native relocation prevention remain open. Placeholder device names reported by pactl JSON (\"(null)\") are now translated to real hardware descriptions in the adapter listing (PR #44), and the discovery contract is conformance-tested against this adapter (PR #51, tests/test_backend_contract.py + docs/audio-backends.md). The session default-output control (PR #62) drives the PipeWire-Pulse sink through this bridge's pactl surface and keeps its contract tests untouched after the cross-platform refactor (PR #65)."
   },
   {
     "id": "F1-02",
@@ -39,7 +39,7 @@
       "document signed virtual endpoint installation",
       "no audio leakage on failure and hotplug tests"
     ],
-    "notes": "Experimental native WASAPI adapter source and Windows build/CI configuration implemented locally; shared PCM router tested on Linux. Windows SDK build, signed driver integration and live duplex tests remain open."
+    "notes": "Experimental native WASAPI adapter source and Windows build/CI configuration implemented locally; shared PCM router tested on Linux. Windows SDK build, signed driver integration and live duplex tests remain open. A guarded WASAPI default-output adapter (pycaw) now exists in voxbridge/system_output.py behind the cross-platform seam (PR #65); it stays gated off in capability() until real-hardware validation, alongside the still-open --listen-only support in the Windows bridge."
   },
   {
     "id": "F1-03",
@@ -52,7 +52,7 @@
       "approved virtual audio endpoint",
       "test device changes and permission denial"
     ],
-    "notes": "macOS CoreAudio adapter implemented via PortAudio/sounddevice with device discovery, four explicitly selected endpoints and virtual call routes; macOS CI build job included. ScreenCaptureKit is intentionally out of scope (see docs/macos-audio.md). Real Mac hardware and permission-denial validation remain open."
+    "notes": "macOS CoreAudio adapter implemented via PortAudio/sounddevice with device discovery, four explicitly selected endpoints and virtual call routes; macOS CI build job included. ScreenCaptureKit is intentionally out of scope (see docs/macos-audio.md). Real Mac hardware and permission-denial validation remain open. A guarded CoreAudio default-output adapter (pyobjc) now exists in voxbridge/system_output.py behind the cross-platform seam (PR #65); it stays gated off until an approved virtual endpoint and real-hardware validation, alongside the still-open --listen-only support in the macOS bridge."
   },
   {
     "id": "F1-04",
@@ -79,7 +79,7 @@
       "device selection and independent route modes",
       "emergency mute and explicit bypass, accessible UI"
     ],
-    "notes": "VoxBridge Studio local browser UI implements independent routes and stop, phoneme practice, echo settings, diagnostics and secured loopback API. Actual browser and accessibility validation pending. Studio UX/robustness pass landed: distinct theme buttons and compacted spacing (PR #43), emergency stop via Escape with visible hint (PR #44), WCAG AA contrast and 11-12px text floor (PR #45), contextual help disclosures and guide link (PR #46), slop-tell cleanup with same-origin favicon and idle-hero collapse (PR #47), client-disconnect and stale-server guards (PRs #48, #49), fail-closed integrity and capture-lifecycle tests (PR #50) and a quieter typographic sidebar (PR #58). Tauri+React criterion was superseded by the local browser UI; see notes above."
+    "notes": "VoxBridge Studio local browser UI implements independent routes and stop, phoneme practice, echo settings, diagnostics and secured loopback API. Actual browser and accessibility validation pending. Studio UX/robustness pass landed: distinct theme buttons and compacted spacing (PR #43), emergency stop via Escape with visible hint (PR #44), WCAG AA contrast and 11-12px text floor (PR #45), contextual help disclosures and guide link (PR #46), slop-tell cleanup with same-origin favicon and idle-hero collapse (PR #47), client-disconnect and stale-server guards (PRs #48, #49), fail-closed integrity and capture-lifecycle tests (PR #50) and a quieter typographic sidebar (PR #58). Tauri+React criterion was superseded by the local browser UI; see notes above. Studio gained the session default-output switch (PR #62, reworked per review into a role=switch toggle with an active-output pill and identifiers behind a disclosure), capability-driven via /api/info (PR #65), on top of the documented design system (DESIGN.md + tokenized CSS, PRs #61/#63/#64)."
   },
   {
     "id": "F2-01",
