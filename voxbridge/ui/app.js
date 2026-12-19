@@ -798,6 +798,13 @@ $("discover-hex").onclick=$("hex-check").onclick=consultHex;
 const packageLabels={"whisper-tiny":"Whisper Tiny","whisper-small":"Whisper Small","whisper-base":"Whisper Base","en-es":"OPUS-MT · EN → ES","es-en":"OPUS-MT · ES → EN",
  "en_US-lessac-medium":"Piper · Lessac (EN)","es_ES-sharvard-medium":"Piper · Sharvard (ES)"};
 let jobActive=false;
+const actionPaths={
+ add:"M12 3v12m-5-5 5 5 5-5M4 20h16",
+ remove:"M4 7h16M9 7V4h6v3m-9 0 1 13h8l1-13M10 11v5m4-5v5",
+ import:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10v6m-3-3 3 3 3-3"};
+function actionIcon(operation){
+ return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+actionPaths[operation]+'"/></svg>';
+}
 function renderBundle(){
  const bundle=info.bundle;
  const gib=n=>(n/1073741824).toFixed(1)+" GiB";
@@ -815,8 +822,10 @@ function renderBundle(){
   for(const operation of item.installed?["remove"]:["add","import"]){
    const b=document.createElement("button");
    b.className="secondary";b.dataset.operation=operation;b.dataset.component=item.id;
-   b.textContent=({add:"Descargar",remove:"Eliminar",import:"Importar"})[operation];
-   b.setAttribute("aria-label",b.textContent+" "+name.textContent);
+   const label=({add:"Descargar",remove:"Eliminar",import:"Importar"})[operation];
+   b.classList.add("icon-btn");b.innerHTML=actionIcon(operation);
+   b.title=label+" "+name.textContent;
+   b.setAttribute("aria-label",b.title);
    row.append(b);
   }
   container.append(row);
