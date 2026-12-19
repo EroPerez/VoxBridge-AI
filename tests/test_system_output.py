@@ -14,8 +14,11 @@ from voxbridge.studio import Session
 
 class FakeOutput:
     platform = "fake"
+    supports_input = True
 
-    def __init__(self, fail_set=False):
+    def __init__(self, fail_set=False, fail_input=False):
+        self.default_in = "orig_mic"
+        self.fail_input = fail_input
         self.default = "orig"
         self.calls = []
         self.fail_set = fail_set
@@ -26,6 +29,18 @@ class FakeOutput:
 
     def verify(self, name, virtual=False):
         self.calls.append(("verify", name, virtual))
+
+    def current_input(self):
+        return self.default_in
+
+    def verify_input(self, name, virtual=False):
+        self.calls.append(("verify_in", name, virtual))
+
+    def set_default_input(self, name):
+        self.calls.append(("set_in", name))
+        if self.fail_input:
+            raise RuntimeError("boom")
+        self.default_in = name
 
     def set_default(self, name):
         self.calls.append(("set", name))
@@ -112,11 +127,202 @@ class SystemOutputFlowTest(unittest.TestCase):
         self.assertEqual(fake.calls, [])
 
 
+class CallSessionOutputTest(unittest.TestCase):
+    def session(self):
+        return make_session(session_mode="call",
+                            call_routes={"speaker": "vox_out", "microphone": "vox_mic.monitor", "listen_only": False})
+
+    def request(self, enable=True, **extra):
+        return dict(speaker="vox_out", microphone="vox_mic.monitor", enable=enable, consent=True, **extra)
+
+    def test_call_session_steers_output_and_input_and_restores_both(self):
+        fake = FakeOutput()
+        session = self.session()
+        with patch("voxbridge.system_output.controller", return_value=fake):
+            session.change_output(self.request())
+            self.assertEqual((fake.default, fake.default_in), ("vox_out", "vox_mic.monitor"))
+            self.assertTrue(session.snapshot()["temporary_output"])
+            session.change_output(self.request(enable=False))
+        self.assertEqual((fake.default, fake.default_in), ("orig", "orig_mic"))
+        self.assertFalse(session.snapshot()["temporary_output"])
+
+    def test_failed_input_change_rolls_back_the_output_too(self):
+        fake = FakeOutput(fail_input=True)
+        session = self.session()
+        with patch("voxbridge.system_output.controller", return_value=fake):
+            with self.assertRaises(RuntimeError):
+                session.change_output(self.request())
+        self.assertEqual((fake.default, fake.default_in), ("orig", "orig_mic"))
+        self.assertFalse(session.snapshot()["temporary_output"])
+
+    def test_user_changed_microphone_is_respected(self):
+        fake = FakeOutput()
+        session = self.session()
+        with patch("voxbridge.system_output.controller", return_value=fake):
+            session.change_output(self.request())
+            fake.default_in = "usb_mic"
+            session.change_output(self.request(enable=False))
+        self.assertEqual(fake.default_in, "usb_mic")
+        self.assertEqual(fake.default, "orig")
+
+    def test_call_requires_the_session_microphone_and_input_support(self):
+        fake = FakeOutput()
+        with patch("voxbridge.system_output.controller", return_value=fake):
+            with self.assertRaises(ValueError):
+                self.session().change_output(dict(self.request(), microphone="otro"))
+            with self.assertRaises(ValueError):
+                self.session().change_output({k: v for k, v in self.request().items() if k != "microphone"})
+            fake.supports_input = False
+            with self.assertRaises(ValueError):
+                self.session().change_output(self.request())
+        self.assertEqual(fake.calls, [])
+
+    def test_listen_session_never_touches_the_input(self):
+        fake = FakeOutput()
+        session = make_session()
+        with patch("voxbridge.system_output.controller", return_value=fake):
+            session.change_output(dict(speaker="vox_out", enable=True, consent=True))
+        self.assertEqual(fake.default_in, "orig_mic")
+        self.assertFalse([c for c in fake.calls if c[0] in ("set_in", "verify_in")])
+
+
+class FakePulse:
+    """In-memory pactl: sink-inputs and source-outputs that can be moved."""
+
+    def __init__(self):
+        self.streams = {
+            "sink-inputs": [
+                {"index": 1, "sink": 10, "properties": {"application.name": "Zoom", "media.name": "playback"}},
+                {"index": 2, "sink": 10, "properties": {"application.name": "Spotify"}},
+                {"index": 3, "sink": 10, "properties": {"application.name": "VoxBridge", "media.name": "voxbridge_ab_listen_remote"}},
+            ],
+            "source-outputs": [
+                {"index": 7, "source": 20, "properties": {"application.name": "Zoom"}},
+            ],
+        }
+        self.endpoints = {"sinks": {"vox_out": 50}, "sources": {"vox_mic.monitor": 60}}
+        self.commands = []
+
+    def listing(self, kind):
+        return [dict(s) for s in self.streams[kind]]
+
+    def index(self, group, name):
+        return self.endpoints[group][name]
+
+    def command(self, *args):
+        self.commands.append(args)
+        kind = "sink-inputs" if args[0] == "move-sink-input" else "source-outputs"
+        field = "sink" if kind == "sink-inputs" else "source"
+        group = "sinks" if kind == "sink-inputs" else "sources"
+        dest = args[2]
+        dest = self.endpoints[group][dest] if dest in self.endpoints[group] else int(dest)
+        for stream in self.streams[kind]:
+            if stream["index"] == int(args[1]):
+                stream[field] = dest
+        return ""
+
+
+def linux_output(pulse):
+    output = object.__new__(system_output.LinuxOutput)
+    output.pulse = pulse
+    return output
+
+
+class AppRoutingTest(unittest.TestCase):
+    def test_lists_apps_without_voxbridge_streams(self):
+        apps = linux_output(FakePulse()).apps()
+        self.assertEqual([a["name"] for a in apps], ["Spotify", "Zoom"])
+        zoom = next(a for a in apps if a["name"] == "Zoom")
+        self.assertEqual((zoom["playback"], zoom["capture"]), (1, 1))
+
+    def test_moves_only_the_chosen_app_and_restores_it(self):
+        pulse = FakePulse()
+        output = linux_output(pulse)
+        moved = output.move_app("Zoom", "vox_out", "vox_mic.monitor")
+        self.assertEqual(len(moved), 2)
+        sinks = {s["index"]: s["sink"] for s in pulse.streams["sink-inputs"]}
+        self.assertEqual(sinks, {1: 50, 2: 10, 3: 10})
+        self.assertEqual(pulse.streams["source-outputs"][0]["source"], 60)
+        output.restore_apps(moved)
+        self.assertEqual(pulse.streams["sink-inputs"][0]["sink"], 10)
+        self.assertEqual(pulse.streams["source-outputs"][0]["source"], 20)
+
+    def test_restore_respects_a_stream_the_user_moved_again(self):
+        pulse = FakePulse()
+        output = linux_output(pulse)
+        moved = output.move_app("Zoom", "vox_out", "vox_mic.monitor")
+        pulse.streams["sink-inputs"][0]["sink"] = 99
+        output.restore_apps(moved)
+        self.assertEqual(pulse.streams["sink-inputs"][0]["sink"], 99)
+
+
+class AppSessionTest(unittest.TestCase):
+    def session(self):
+        return make_session(session_mode="call",
+                            call_routes={"speaker": "vox_out", "microphone": "vox_mic.monitor", "listen_only": False})
+
+    def request(self, enable=True, **extra):
+        return dict(speaker="vox_out", microphone="vox_mic.monitor", app="Zoom", enable=enable, consent=True, **extra)
+
+    def controller(self):
+        pulse = FakePulse()
+        return pulse, linux_output(pulse)
+
+    def test_route_and_restore_through_the_session(self):
+        pulse, output = self.controller()
+        session = self.session()
+        with patch("voxbridge.system_output.controller", return_value=output):
+            session.change_apps(self.request())
+            self.assertEqual(session.snapshot()["routed_app"], "Zoom")
+            self.assertTrue(session.snapshot()["temporary_output"])
+            session.change_apps(self.request(enable=False))
+        self.assertEqual(session.snapshot()["routed_app"], "")
+        self.assertEqual(pulse.streams["sink-inputs"][0]["sink"], 10)
+
+    def test_stopping_the_session_returns_the_app(self):
+        pulse, output = self.controller()
+        session = self.session()
+        with patch("voxbridge.system_output.controller", return_value=output):
+            session.change_apps(self.request())
+            session.restore_output(closing=True)
+        self.assertEqual(pulse.streams["sink-inputs"][0]["sink"], 10)
+        self.assertFalse(session.snapshot()["temporary_output"])
+
+    def test_app_without_open_audio_is_reported(self):
+        _, output = self.controller()
+        with patch("voxbridge.system_output.controller", return_value=output):
+            with self.assertRaises(ValueError) as caught:
+                self.session().change_apps(dict(self.request(), app="Firefox"))
+        self.assertIn("no tiene audio abierto", str(caught.exception))
+
+    def test_gates_and_consent(self):
+        _, output = self.controller()
+        with patch("voxbridge.system_output.controller", return_value=output):
+            with self.assertRaises(ValueError):
+                make_session().change_apps(self.request())  # listen session
+            with self.assertRaises(ValueError):
+                self.session().change_apps(dict(self.request(), consent=False))
+            with self.assertRaises(ValueError):
+                self.session().change_apps(dict(self.request(), microphone="otro"))
+
+    def test_system_defaults_and_single_app_are_mutually_exclusive(self):
+        pulse, output = self.controller()
+        fake = FakeOutput()
+        session = self.session()
+        with patch("voxbridge.system_output.controller", return_value=output):
+            session.change_apps(self.request())
+        with patch("voxbridge.system_output.controller", return_value=fake):
+            with self.assertRaises(ValueError):
+                session.change_output(dict(speaker="vox_out", microphone="vox_mic.monitor", enable=True, consent=True))
+        self.assertEqual(fake.calls, [])
+
+
 class AdapterContractTest(unittest.TestCase):
     def test_every_adapter_exposes_the_contract(self):
         for adapter in (system_output.LinuxOutput, system_output.WindowsOutput,
                         system_output.MacOutput):
-            for method in ("current", "verify", "set_default"):
+            for method in ("current", "verify", "set_default",
+                           "current_input", "verify_input", "set_default_input"):
                 self.assertTrue(callable(getattr(adapter, method, None)), adapter)
 
     def test_capability_reports_shape_and_fails_closed(self):

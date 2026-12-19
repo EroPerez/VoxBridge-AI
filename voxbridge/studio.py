@@ -230,6 +230,19 @@ def list_devices():
 
 
 # Only known lifecycle codes can become structured child diagnostics.
+def preview_failure(stderr, strict):
+    """Actionable reason for a failed voice preview without echoing arbitrary child output."""
+    lines = (stderr or b"").decode("utf-8", errors="replace").strip().splitlines()
+    last = lines[-1] if lines else ""
+    base = "Speech preview failed; check model paths and dependencies"
+    if last.startswith("Speech preview failed:"):
+        reason = re.sub(r"(?:[A-Za-z]:)?[\\/][^\s:;,)\"']+", "<ruta>", last.split(":", 1)[1]).strip()[:160]
+        base += " (" + reason + ")" if reason else ""
+    if strict:
+        base += ". El aislamiento estricto está activo: desactívalo en Configuración si tu sistema no admite el sandbox"
+    return base
+
+
 ENGINE_DIAGNOSTICS = {
     "engine_loading": ("info", "engine", "Loading inference providers"),
     "engine_ready": ("success", "engine", "Inference providers initialized"),
@@ -264,6 +277,9 @@ class Session:
         self.sequence = 0
         self.call_routes = None
         self.previous_output = None
+        self.previous_input = None
+        self.moved_apps = []
+        self.routed_app = ""
         self.levels = None
         self.session_mode = "call"
         self.endpoints = {}
@@ -284,7 +300,8 @@ class Session:
     def snapshot(self):
         with self.lock:
             return dict(status=self.status, operation=self.operation, events=list(self.events),
-                        temporary_output=bool(self.previous_output),
+                        temporary_output=bool(self.previous_output or self.previous_input or self.moved_apps),
+                        routed_app=self.routed_app,
                         call_routes=self.call_routes if self.status == "active" else None,
                         session_mode=self.session_mode, endpoints=self.endpoints if self.status in ("starting","active","stopping") else {},
                         levels=self.levels if self.status == "active" else None,
@@ -436,6 +453,12 @@ class Session:
                                 values={k:event[k] for k in keys if type(event.get(k)) in (int,float) and 0<=event[k]<=120000}
                                 self.append("metrics",channel=event["channel"],**values)
                                 continue
+                            if event.get("type") == "dropped" and event.get("channel") in (0,1):
+                                total=event.get("total")
+                                # Throttled: report the first skipped phrase and then every 10th.
+                                if type(total) is int and (total==1 or total%10==0):
+                                    self.log("A phrase was skipped because speech backlog is full","warning","engine","phrase_dropped")
+                                continue
                             if event.get("type") == "canceled":
                                 self.append("log", text="Stale phrase canceled mid-synthesis; session continues.")
                                 continue
@@ -464,30 +487,51 @@ class Session:
                          "success" if code==0 else "error", code="session_finished", exit_code=code)
 
     def change_output(self, data):
-        """Limit default changes to the authenticated session's own playback sink."""
+        """Limit default changes to the authenticated session's own endpoints.
+
+        Listen sessions steer only the default output; call sessions also steer
+        the default input so the meeting app talks to VoxBridge. Every change is
+        temporary and restored when the session ends.
+        """
         with self.lock:
             route = self.call_routes or {}
             target = route.get("speaker")
-            if (self.status != "active"
-                    or self.operation != "start" or self.session_mode != "listen"
-                    or not route.get("listen_only") or not target or self.child is None
+            mic = route.get("microphone")
+            listen = self.session_mode == "listen"
+            shape_ok = ((listen and route.get("listen_only") is True)
+                        or (self.session_mode == "call" and route.get("listen_only") is False and bool(mic)))
+            if (self.status != "active" or self.operation != "start" or not shape_ok
+                    or not target or self.child is None
                     or self.child.poll() is not None or not isinstance(data, dict)
-                    or data.get("speaker") != target or type(data.get("enable")) is not bool):
-                raise ValueError("La sesión de escucha ya no está disponible.")
+                    or data.get("speaker") != target or type(data.get("enable")) is not bool
+                    or (not listen and data.get("microphone") != mic)):
+                raise ValueError("La sesión ya no está disponible.")
             if not data["enable"]:
                 self.restore_output()
                 return
             if data.get("consent") is not True:
-                raise ValueError("Confirma el cambio de salida del sistema.")
-            if self.previous_output:
+                raise ValueError("Confirma el cambio de los dispositivos del sistema.")
+            if self.moved_apps:
+                raise ValueError("Devuelve primero la aplicación enrutada para cambiar los dispositivos del sistema.")
+            if self.previous_output or self.previous_input:
                 return
             try:
                 out = system_output.controller()
             except system_output.OutputUnavailable as exc:
                 raise ValueError(str(exc))
+            if not listen and not out.supports_input:
+                raise ValueError("Esta plataforma no puede cambiar el micrófono predeterminado; elige los dispositivos en tu app de llamadas.")
             previous = out.current()
             out.verify(previous)
             out.verify(target, virtual=True)
+            previous_in = None
+            if not listen:
+                try:
+                    previous_in = out.current_input()
+                    out.verify_input(previous_in)
+                    out.verify_input(mic, virtual=True)
+                except system_output.OutputUnavailable as exc:
+                    raise ValueError(str(exc))
             if out.current() != previous:
                 raise ValueError("La salida ha cambiado. Vuelve a intentarlo.")
             self.previous_output = (target, previous)
@@ -495,30 +539,98 @@ class Session:
                 out.set_default(target)
                 if out.current() != target:
                     raise ValueError("El sistema no confirmó el cambio de salida.")
+                if not listen:
+                    self.previous_input = (mic, previous_in)
+                    out.set_default_input(mic)
+                    if out.current_input() != mic:
+                        raise ValueError("El sistema no confirmó el cambio de micrófono.")
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
                 self.restore_output()
                 raise
-            self.log("VoxBridge recibe la salida predeterminada del sistema.", code="default_output")
+            self.log("VoxBridge recibe la salida y el micrófono predeterminados del sistema." if not listen
+                     else "VoxBridge recibe la salida predeterminada del sistema.", code="default_output")
 
-    def restore_output(self, closing=False):
-        if not self.previous_output:
-            return
-        target, previous = self.previous_output
+    def list_apps(self):
         try:
             out = system_output.controller()
-            if out.current() == target:
-                out.verify(previous)
-                if out.current() == target:
-                    out.set_default(previous)
-                    if out.current() != previous:
-                        raise ValueError("El sistema no confirmó la restauración de la salida.")
+            return out.apps() if out.supports_apps else []
+        except system_output.OutputUnavailable:
+            return []
+
+    def change_apps(self, data):
+        """Route only one application (the meeting client) through a call session."""
+        with self.lock:
+            route = self.call_routes or {}
+            if (self.status != "active" or self.operation != "start" or self.session_mode != "call"
+                    or route.get("listen_only") is not False or not route.get("microphone")
+                    or self.child is None or self.child.poll() is not None or not isinstance(data, dict)
+                    or data.get("speaker") != route.get("speaker") or data.get("microphone") != route.get("microphone")
+                    or type(data.get("enable")) is not bool):
+                raise ValueError("La sesión de llamada ya no está disponible.")
+            if not data["enable"]:
+                self.restore_output()
+                return
+            app = data.get("app")
+            if data.get("consent") is not True:
+                raise ValueError("Confirma el cambio de aplicación.")
+            if not isinstance(app, str) or not 0 < len(app) <= 80:
+                raise ValueError("Selecciona una aplicación.")
+            if self.previous_output or self.previous_input:
+                raise ValueError("Desactiva primero el cambio de dispositivos del sistema.")
+            if self.moved_apps:
+                self.restore_output()
+            try:
+                out = system_output.controller()
+            except system_output.OutputUnavailable as exc:
+                raise ValueError(str(exc))
+            if not out.supports_apps:
+                raise ValueError("Esta plataforma no puede enrutar una sola aplicación.")
+            try:
+                moved = out.move_app(app, route["speaker"], route["microphone"])
+            except system_output.OutputUnavailable as exc:
+                raise ValueError(str(exc))
+            if not moved:
+                raise ValueError("«" + app + "» no tiene audio abierto. Inicia la llamada o el audio en esa aplicación y vuelve a intentarlo.")
+            self.moved_apps = moved
+            self.routed_app = app
+            self.log("VoxBridge recibe el audio de una sola aplicación; el resto del sistema no cambia.", code="default_output")
+
+    def restore_output(self, closing=False):
+        if not self.previous_output and not self.previous_input and not self.moved_apps:
+            return
+        try:
+            out = system_output.controller()
+            if self.moved_apps:
+                out.restore_apps(self.moved_apps)
+                self.moved_apps = []
+                self.routed_app = ""
+            steps = ((self.previous_output, out.current, out.verify, out.set_default, "la salida"),
+                     (self.previous_input, getattr(out, "current_input", None), getattr(out, "verify_input", None),
+                      getattr(out, "set_default_input", None), "el micrófono"))
+            for pair, current, verify, setter, label in steps:
+                if not pair:
+                    continue
+                target, previous = pair
+                # A device the user changed meanwhile is respected, never overwritten.
+                if current() == target:
+                    verify(previous)
+                    if current() == target:
+                        setter(previous)
+                        if current() != previous:
+                            raise ValueError("El sistema no confirmó la restauración de " + label + ".")
             self.previous_output = None
-            self.log("Finalizó el uso de VoxBridge como salida predeterminada.", code="default_output_end")
+            self.previous_input = None
+            self.moved_apps = []
+            self.routed_app = ""
+            self.log("Finalizó el uso de VoxBridge como dispositivo predeterminado.", code="default_output_end")
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
-            self.log("No se pudo restaurar la salida. Revisa la salida predeterminada del sistema.", "warning", code="default_output_error")
+            self.log("No se pudo restaurar el audio. Revisa la salida y el micrófono predeterminados del sistema.", "warning", code="default_output_error")
             if not closing:
-                raise ValueError("Comprueba la salida anterior en la configuración de sonido y vuelve a intentarlo.") from exc
+                raise ValueError("Comprueba la salida y el micrófono anteriores en la configuración de sonido y vuelve a intentarlo.") from exc
             self.previous_output = None
+            self.previous_input = None
+            self.moved_apps = []
+            self.routed_app = ""
 
     def stop(self):
         with self.lock:
@@ -704,6 +816,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
                 return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+            if self.path == "/api/audio-apps":
+                return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             if self.path == "/api/cloud-config":
@@ -837,9 +951,9 @@ class Handler(BaseHTTPRequestHandler):
                         cmd=isolate(cmd)
                     result = subprocess.run(cmd,
                                             input=text.encode("utf-8"), stdout=subprocess.PIPE,
-                                            stderr=subprocess.DEVNULL, cwd=ROOT, timeout=90)
+                                            stderr=subprocess.PIPE, cwd=ROOT, timeout=90)
                     if result.returncode or not result.stdout.startswith(b"RIFF") or len(result.stdout) > 2_000_000:
-                        raise ValueError("Speech preview failed; check model paths and dependencies")
+                        raise ValueError(preview_failure(result.stderr, bool(data.get("strict"))))
                     return self.reply(200, result.stdout, "audio/wav")
                 finally:
                     self.server.speech_lock.release()
@@ -848,6 +962,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Speech task already running")
                 try:self.server.session.start(action, data)
                 finally:self.server.speech_lock.release()
+            elif action == "session-apps":
+                self.server.session.change_apps(data)
             elif action == "session-output":
                 self.server.session.change_output(data)
             elif action == "stop":

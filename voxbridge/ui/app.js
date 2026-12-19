@@ -256,7 +256,7 @@ async function refreshDevices(){
 }
 $("refresh").onclick=refreshDevices;
 $("mic").onchange=$("headphones").onchange=()=>{deviceDetails();for(const id of Object.keys(pickerGroups))refreshPicker(id);};
-$("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked,streamCaptions:true};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
+$("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked,streamCaptions:true};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(data.strict&&info.models.find(m=>m.id===data.config)?.hex){showError("Hex necesita acceso local y el aislamiento de red estricto lo bloquea. Desactiva el aislamiento en Configuración o elige un modelo Faster Whisper.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
 // Emergency stop: Escape ends a live session when no dialog, device list or text field claims it first.
 document.addEventListener("keydown",event=>{
@@ -434,7 +434,8 @@ const logComponents={session:"Sesión",engine:"Motor IA",audio:"Audio",routing:"
 const logMessages={
  session_start:"Operación iniciada",engine_loading:"Cargando los modelos de IA…",engine_ready:"Modelos de IA inicializados",
  capture_active:"Captura de audio activa · sin grabación automática",stop_requested:"Deteniendo la sesión",
- invalid_event:"Evento interno inválido descartado",watchdog:"Studio desconectado durante 30 s; deteniendo captura"
+ invalid_event:"Evento interno inválido descartado",
+ phrase_dropped:"El audio llega más rápido de lo que se interpreta; se omitieron frases para no detener la sesión. Prueba un modelo más ligero o desactiva los subtítulos en curso.",watchdog:"Studio desconectado durante 30 s; deteniendo captura"
 };
 function logMessage(e){
  if(e.code==="route_microphone")return "Micrófono virtual: "+e.text.slice("Call microphone:".length).trim();
@@ -509,30 +510,84 @@ $("log-copy").onclick=async()=>{
  catch(e){fallback.value=report;fallback.hidden=false;fallback.focus();fallback.select();$("copy-status").textContent="No se pudo acceder al portapapeles. Copia manualmente el texto seleccionado.";}
  $("copy-status").hidden=false;
 };
-let outputTarget="",outputPending=false,outputTemporary=false;
+let outputTarget="",outputMic="",outputPending=false,outputTemporary=false,appPending=false;
+async function loadApps(){
+ const select=$("app-select"),previous=select.value;
+ try{
+  const {apps}=await api("audio-apps");
+  select.replaceChildren(...apps.map(a=>{const o=document.createElement("option");o.value=a.name;o.textContent=a.name+" · "+[a.playback?"audio":"",a.capture?"micrófono":""].filter(Boolean).join(" + ");return o;}));
+  if(apps.some(a=>a.name===previous))select.value=previous;
+  $("app-apply").disabled=!apps.length;
+  $("app-result").textContent=apps.length?"":"No hay aplicaciones con audio abierto. Inicia la llamada y pulsa ↻.";
+ }catch(e){$("app-result").textContent="No se pudo leer las aplicaciones. "+e.message;}
+}
+$("app-refresh").onclick=loadApps;
+$("app-apply").onclick=async()=>{
+ if(!outputTarget||!outputMic||appPending)return;
+ const routed=currentRouted,app=routed||$("app-select").value;
+ if(!app)return;
+ const enable=!routed;
+ if(enable&&!await askConfirmation({
+  title:"¿Enrutar «"+app+"» por VoxBridge?",
+  description:"Solo el audio de esa aplicación (lo que oyes de la llamada y tu voz) pasará por VoxBridge. El resto del sistema no cambia. Si la aplicación abre nuevos flujos de audio más tarde, vuelve a pulsar Enrutar.",
+  summary:[["Aplicación",app],["Escucharás por",$("headphones-current").textContent]],
+  privacyTitle:"Durante esta sesión",
+  privacyText:"El audio de esa aplicación podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se devuelve a sus dispositivos.",
+  accept:"Enrutar aplicación"
+ }))return;
+ appPending=true;$("app-apply").disabled=true;$("app-result").textContent="Aplicando…";
+ try{
+  render(await api("session-apps",{speaker:outputTarget,microphone:outputMic,app,enable,consent:enable}));
+  $("app-result").textContent=enable?"«"+app+"» usa ahora VoxBridge.":"La aplicación volvió a sus dispositivos.";
+ }catch(e){$("app-result").textContent="No se pudo enrutar. "+e.message;}
+ finally{appPending=false;$("app-apply").disabled=false;await poll();}
+};
+let currentRouted="";
 function renderOutput(state){
  const route=state.call_routes;
- const target=info?.system_output?.available&&state.status==="active"&&state.session_mode==="listen"&&route?.listen_only?route.speaker:"";
+ const so=info?.system_output;
+ const active=state.status==="active"&&!!route;
+ const listen=active&&so?.available&&state.session_mode==="listen"&&route.listen_only===true;
+ // Calls also need the default microphone, which not every platform can steer.
+ const call=active&&so?.available&&so?.input===true&&state.session_mode==="call"&&route.listen_only===false&&!!route.microphone;
+ const target=listen||call?route.speaker:"";
+ const mic=call?route.microphone:"";
  if(target!==outputTarget)$("output-result").textContent="";
- outputTarget=target;
- outputTemporary=!!state.temporary_output;
+ outputTarget=target;outputMic=mic;
+ outputTemporary=!!state.temporary_output&&!state.routed_app;
  $("system-output").hidden=!target;
- $("output-switch").disabled=outputPending;
+ const appsOn=call&&so.apps===true;
+ const routed=state.routed_app||"";currentRouted=routed;
+ if(appsOn&&$("app-route").hidden)loadApps();
+ $("app-route").hidden=!appsOn;
+ $("app-apply").textContent=routed?"Devolver":"Enrutar";
+ $("app-select").disabled=!!routed||appPending;
+ $("app-refresh").disabled=!!routed||appPending;
+ if(routed)$("app-select").value=routed;
+ $("output-switch-label").textContent=mic?"Usar como micrófono y altavoz predeterminados":"Usar como salida predeterminada";
+ $("output-switch").disabled=outputPending||!!state.routed_app;
  $("output-switch").checked=outputTemporary;
  $("output-pill").hidden=!outputTemporary;
  $("output-note").textContent=outputTemporary?
   "Temporal: se restaura al detener la sesión.":
-  "Cambio temporal; se restaura al detener la sesión.";
+  mic?"Tu app de llamadas usará VoxBridge sin elegir dispositivos a mano. Cambio temporal; se restaura al detener la sesión.":"Cambio temporal; se restaura al detener la sesión.";
 }
 $("output-switch").onchange=async()=>{
  if(!outputTarget||outputPending){$("output-switch").checked=outputTemporary;return;}
- const speaker=outputTarget,enable=$("output-switch").checked;
- if(enable&&!await askConfirmation({
+ const speaker=outputTarget,microphone=outputMic,enable=$("output-switch").checked;
+ if(enable&&!await askConfirmation(microphone?{
+  title:"¿Usar VoxBridge como micrófono y altavoz predeterminados?",
+  description:"El sistema enviará a esta sesión el sonido de las aplicaciones que usen la salida predeterminada, incluidas las notificaciones, y tu app de llamadas oirá la voz procesada de VoxBridge en lugar del micrófono físico.",
+  summary:[["Dispositivos temporales","VoxBridge · Llamada"],["Escucharás por",$("headphones-current").textContent]],
+  privacyTitle:"Durante esta sesión",
+  privacyText:"Todo ese audio podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se intentará recuperar la salida y el micrófono anteriores, salvo que elijas otros en el sistema.",
+  accept:"Cambiar dispositivos"
+ }:{
   title:"¿Usar VoxBridge como salida predeterminada?",
-  description:"Linux enviará a esta sesión el sonido de las aplicaciones que usen la salida predeterminada, incluidas las notificaciones. El micrófono seguirá apagado.",
+  description:"El sistema enviará a esta sesión el sonido de las aplicaciones que usen la salida predeterminada, incluidas las notificaciones. El micrófono seguirá apagado.",
   summary:[["Salida temporal","VoxBridge · Escuchar contenido"],["Escucharás por",$("headphones-current").textContent]],
   privacyTitle:"Durante esta sesión",
-  privacyText:"Todo ese audio podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se intentará recuperar la salida anterior, salvo que elijas otra en Linux.",
+  privacyText:"Todo ese audio podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se intentará recuperar la salida anterior, salvo que elijas otra en el sistema.",
   accept:"Cambiar salida"
  })){$("output-switch").checked=outputTemporary;return;}
  if(speaker!==outputTarget)return;
@@ -540,10 +595,10 @@ $("output-switch").onchange=async()=>{
  $("output-switch").disabled=true;
  $("output-result").textContent="Aplicando cambio…";
  try{
-  const result=await api("session-output",{speaker,enable,consent:enable});
+  const result=await api("session-output",{speaker,...(microphone?{microphone}:{}),enable,consent:enable});
   render(result);
-  $("output-result").textContent=enable?"Se aplicó el cambio de salida en Linux.":"VoxBridge ya no controla la salida del sistema.";
- }catch(e){$("output-switch").checked=outputTemporary;$("output-result").textContent="No se pudo cambiar la salida. "+e.message;}
+  $("output-result").textContent=enable?"Cambio aplicado: la sesión usa los dispositivos de VoxBridge.":"VoxBridge ya no controla los dispositivos del sistema.";
+ }catch(e){$("output-switch").checked=outputTemporary;$("output-result").textContent="No se pudo cambiar. "+e.message;}
  finally{outputPending=false;$("output-switch").disabled=false;await poll();}
 };
 function render(state){

@@ -18,6 +18,12 @@
 <div id="system-output" hidden>
  <div class="switch-row"><label for="output-switch" id="output-switch-label">Usar como salida predeterminada</label><input id="output-switch" type="checkbox" role="switch" aria-describedby="output-note"><small id="output-note"></small></div>
  <span id="output-result" role="status"></span>
+ <div id="app-route" hidden>
+  <label for="app-select">O enruta solo una aplicación</label>
+  <div class="app-row"><select id="app-select" aria-describedby="app-note"></select><button id="app-refresh" class="secondary" type="button" aria-label="Actualizar aplicaciones">↻</button><button id="app-apply" class="secondary" type="button">Enrutar</button></div>
+  <small id="app-note">Mueve solo esa aplicación a VoxBridge; el resto del sistema no cambia. Inicia primero la llamada en ella.</small>
+  <span id="app-result" role="status"></span>
+ </div>
 </div></div><div id="live-check" class="model-check" role="status" hidden></div><div class="session-buttons"><button id="start" class="primary"><span>▶</span> Iniciar sesión</button><button id="stop" class="danger" disabled title="Detener la sesión · atajo: Esc" aria-keyshortcuts="Escape">■ Detener <kbd>Esc</kbd></button></div></article></div></div></section>
 <section id="practice" class="page" hidden>
   <article class="card workspace" aria-labelledby="listen-heading">

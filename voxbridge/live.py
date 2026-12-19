@@ -14,6 +14,10 @@ MAX_QUEUE=4
 # carries pending work so they can never push a phrase segment into a
 # queue.Full session stop.
 PARTIAL_HEADROOM=2
+# A full queue means content arrives faster than it can be interpreted (a
+# video or music has no pauses). The newest phrase is skipped and reported;
+# the session only stops when the worker makes no progress for this long.
+STALL_SECONDS=MAX_AGE
 
 def safe_detail(exc,limit=160):
     """Curated ProviderError text only; other exception types never leak their message."""
@@ -79,6 +83,8 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         except queue.Full:pass
 
 class LiveProcessor:
+    dropped=0
+    last_progress=None
     def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20,stream_captions=False,stream_interval_ms=1000):
         if len(routes)!=2:raise ValueError("Two routes required")
         if not 200<=stream_interval_ms<=5000:raise ValueError("Stream interval must be 200–5000 ms")
@@ -100,6 +106,7 @@ class LiveProcessor:
         self.results=ctx.Queue(MAX_QUEUE)
         self.process=ctx.Process(target=worker,args=(str(config),allow_cloud,routes,self.requests,self.results),daemon=True)
         self.closed=False
+        self.last_progress=time.monotonic()
         if self.json_events:
             print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_loading"}),flush=True)
         self.process.start()
@@ -132,7 +139,15 @@ class LiveProcessor:
                 self.acc[ch].clear()
                 self.next_partial[ch]=now
                 try:self.requests.put_nowait(("segment",ch,now,segment))
-                except queue.Full:raise ProviderError("Speech queue full; session stopped") from None
+                except queue.Full:
+                    if self.last_progress is None:self.last_progress=now
+                    if now-self.last_progress>STALL_SECONDS:
+                        raise ProviderError("Speech worker stalled; session stopped") from None
+                    self.dropped+=1
+                    if self.json_events:
+                        print("VB_EVENT "+json.dumps({"type":"dropped","channel":ch,"total":self.dropped}),flush=True)
+                    elif self.show_captions:
+                        print("[skipped] phrase dropped: speech backlog",flush=True)
             elif self.stream_captions and self.streams[ch]:
                 # Mirror the accumulating segment so the worker can transcribe
                 # it live; bounded by the segmenter's own frame cap.
@@ -155,6 +170,7 @@ class LiveProcessor:
             try:msg=self.results.get_nowait()
             except queue.Empty:break
             kind=msg[0]
+            self.last_progress=time.monotonic()
             if kind=="error":raise ProviderError("Inference worker failed; session stopped")
             if kind=="text":
                 _,ch,created,original,translation,_metrics=msg
