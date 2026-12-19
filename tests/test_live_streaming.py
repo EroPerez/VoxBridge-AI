@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from voxbridge.live import MAX_AGE, LiveProcessor, worker
+from voxbridge.live import MAX_AGE, MAX_QUEUE, PARTIAL_HEADROOM, LiveProcessor, worker
 from voxbridge.pipeline import Route, Segmenter, process, process_stream
 from voxbridge.providers import ProviderError, Providers
 from voxbridge.studio import Session
@@ -64,6 +64,7 @@ def make_processor(json_events=False, show_captions=True):
     proc.partial_text = ["", ""]
     proc.partial_interval = 1.0
     proc.requests = Mock()
+    proc.requests.qsize.return_value = 0
     return proc
 
 
@@ -457,6 +458,23 @@ class PartialStreamTest(unittest.TestCase):
         self.assertEqual([j[0] for j in jobs], ["segment"])
         self.assertEqual(len(jobs[0][3]), 30 * 640)  # 10 voiced + 20 trailing silence
         self.assertEqual(len(proc.acc[0]), 0)
+
+    def test_partials_back_off_when_queue_carries_pending_work(self):
+        # Regression: a slow worker used to let partials fill the bounded
+        # queue until the next phrase segment hit queue.Full and killed the
+        # session ("Speech queue full; session stopped"). Partials must back
+        # off instead — they are best effort by contract.
+        proc = self.processor()
+        voiced = struct.pack("<320h", *([1000] * 320))
+        proc.next_partial = [0.0, 0.0]
+        proc.requests.qsize.return_value = MAX_QUEUE - PARTIAL_HEADROOM
+        with patch("voxbridge.live.time.monotonic", return_value=5.0):
+            proc.accept(0, voiced)
+        proc.requests.put_nowait.assert_not_called()
+        proc.requests.qsize.return_value = 0
+        with patch("voxbridge.live.time.monotonic", return_value=5.0):
+            proc.accept(0, voiced)
+        self.assertEqual(proc.requests.put_nowait.call_count, 1)
 
     def test_original_and_mute_routes_never_stream_partials(self):
         proc = self.processor()
