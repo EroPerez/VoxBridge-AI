@@ -1,8 +1,12 @@
 """Cloud provider configuration: schema, base-url rules and fail-closed key resolution."""
+import base64
+import io
+import json
 import os
 import sys
 import types
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import voxbridge.providers as providers
@@ -30,7 +34,7 @@ class CloudProviderConfigTest(unittest.TestCase):
         self.assertTrue(valid("cloud", good, {}))
         self.assertTrue(valid("cloud", {**good, "base_url": "http://127.0.0.1:8080/v1"}, {}))
         self.assertTrue(valid("cloud", {**good, "provider": "openai-compatible", "base_url": "https://gw.example/v1"}, {}))
-        for bad in ({**good, "provider": "gemini"},
+        for bad in ({**good, "provider": "claude"},
                     {**good, "base_url": "http://evil.example/v1"},
                     {**good, "asr_model": ""},
                     {**good, "api_key_env": "lower-case"},
@@ -41,10 +45,12 @@ class CloudProviderConfigTest(unittest.TestCase):
 
     def test_base_url_rules(self):
         self.assertEqual(providers.cloud_base_url({}), "https://api.openai.com/v1")
+        self.assertEqual(providers.cloud_base_url({"provider": "anthropic"}), "https://api.anthropic.com/v1")
+        self.assertEqual(providers.cloud_base_url({"provider": "gemini"}), "https://generativelanguage.googleapis.com/v1beta")
         self.assertEqual(
             providers.cloud_base_url({"provider": "openai-compatible", "base_url": "https://gw.example/v1/"}),
             "https://gw.example/v1")
-        for bad in ({"provider": "gemini"},
+        for bad in ({"provider": "claude"},
                     {"provider": "openai-compatible"},
                     {"provider": "openai-compatible", "base_url": "http://evil.example/v1"}):
             with self.subTest(bad=bad), self.assertRaises(providers.ProviderError):
@@ -80,6 +86,84 @@ class CloudProviderConfigTest(unittest.TestCase):
         self.assertEqual(captured["base_url"], "https://gw.example/v1")
         self.assertEqual(captured["api_key"], "ring-key")
         self.assertEqual(captured["max_retries"], 0)
+
+
+class CloudAdapterTest(unittest.TestCase):
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = json.dumps(payload).encode()
+
+        def read(self):
+            return self.payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def setUp(self):
+        self.calls = []
+
+    def record(self, payload):
+        def run(request, timeout=None):
+            self.calls.append(request)
+            assert timeout == 30
+            return self.FakeResponse(payload)
+        return run
+
+    def keys(self, name, value):
+        return patch.dict(os.environ, {name: value})
+
+    def test_gemini_translate_and_transcribe_shapes(self):
+        with patch("voxbridge.voice_vault.trusted_keyring", side_effect=ValueError), self.keys("GEMINI_API_KEY", "k"):
+            cloud = providers.Cloud({"provider": "gemini", "translation_model": "gemini-test", "asr_model": "gemini-test"})
+            with patch("voxbridge.providers.urllib.request.urlopen", side_effect=self.record(
+                    {"candidates": [{"content": {"parts": [{"text": "  hola  "}]}}]})):
+                self.assertEqual(cloud.translate("hello", "en", "es"), "hola")
+            request = self.calls[-1]
+            self.assertTrue(request.full_url.endswith("/models/gemini-test:generateContent"))
+            self.assertEqual(request.get_header("X-goog-api-key"), "k")
+            self.assertTrue(json.loads(request.data)["contents"][0]["parts"][0]["text"].startswith("Translate from en to es"))
+            with patch("voxbridge.providers.urllib.request.urlopen", side_effect=self.record(
+                    {"candidates": [{"content": {"parts": [{"text": "hi"}]}}]})):
+                self.assertEqual(cloud.transcribe(b"\x00\x00" * 160, "es"), "hi")
+            body = json.loads(self.calls[-1].data)
+            self.assertEqual(body["contents"][0]["parts"][1]["inline_data"]["mime_type"], "audio/wav")
+            self.assertTrue(base64.b64decode(body["contents"][0]["parts"][1]["inline_data"]["data"]))
+
+    def test_anthropic_translate_and_asr_refusal(self):
+        with patch("voxbridge.voice_vault.trusted_keyring", side_effect=ValueError), self.keys("ANTHROPIC_API_KEY", "k"):
+            with self.assertRaisesRegex(providers.ProviderError, "no expone transcripción"):
+                providers.Cloud({"provider": "anthropic", "asr": True})
+            cloud = providers.Cloud({"provider": "anthropic", "translation_model": "claude-test"})
+            with patch("voxbridge.providers.urllib.request.urlopen", side_effect=self.record(
+                    {"content": [{"type": "text", "text": "hola"}]})):
+                self.assertEqual(cloud.translate("hello", "en", "es"), "hola")
+            request = self.calls[-1]
+            self.assertTrue(request.full_url.endswith("/messages"))
+            self.assertEqual(request.get_header("X-api-key"), "k")
+            self.assertEqual(request.get_header("Anthropic-version"), "2023-06-01")
+            body = json.loads(request.data)
+            self.assertEqual(body["model"], "claude-test")
+            self.assertEqual(body["max_tokens"], 1500)
+            with patch("voxbridge.providers.urllib.request.urlopen", side_effect=self.record({"content": "bad"})):
+                with self.assertRaisesRegex(providers.ProviderError, "no válida"):
+                    cloud.translate("hello", "en", "es")
+
+    def test_http_errors_fail_closed(self):
+        with patch("voxbridge.voice_vault.trusted_keyring", side_effect=ValueError), self.keys("GEMINI_API_KEY", "k"):
+            cloud = providers.Cloud({"provider": "gemini", "translation_model": "m"})
+
+            def boom(request, timeout=None):
+                raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, io.BytesIO(b"slow down"))
+
+            with patch("voxbridge.providers.urllib.request.urlopen", side_effect=boom):
+                with self.assertRaisesRegex(providers.ProviderError, "429"):
+                    cloud.translate("hi", "en", "es")
+            with patch("voxbridge.providers.urllib.request.urlopen", side_effect=self.record({"candidates": []})):
+                with self.assertRaisesRegex(providers.ProviderError, "no válida"):
+                    cloud.translate("hi", "en", "es")
 
 
 if __name__ == "__main__":
