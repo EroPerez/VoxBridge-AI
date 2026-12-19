@@ -19,6 +19,18 @@ def main(screenshots=None):
             screenshots.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screenshots / (name + ".png")), full_page=True, animations="disabled")
 
+    def check_practice_layout(page, stacked):
+        cards = page.locator("#practice article")
+        assert cards.count() == 2
+        first, second = [cards.nth(i).bounding_box() for i in range(2)]
+        if stacked:
+            assert second["y"] - first["y"] - first["height"] >= 15.9
+        else:
+            assert second["x"] - first["x"] - first["width"] >= 15.9
+            assert abs(first["height"] - second["height"]) < 1
+            assert abs(first["y"] - second["y"]) < 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
     fixture={"sources":[{"id":"alsa_input.test","name":"Micrófono integrado","default":True,"state":"RUNNING"},
                         {"id":"bluez_input.00:11:22:33:44:55","name":"Auriculares","kind":"bluetooth","muted":True,"state":"SUSPENDED"}],
              "sinks":[{"id":"alsa_output.test","name":"Altavoces","default":True}]}
@@ -197,6 +209,11 @@ def main(screenshots=None):
             desktop.locator("#mine").select_option("en")
             assert desktop.locator("#outMode").input_value() == "normalize"
             desktop.locator('[data-tab="practice"]').click()
+            check_practice_layout(desktop, stacked=False)
+            desktop.set_viewport_size({"width":942,"height":847})
+            check_practice_layout(desktop, stacked=False)
+            capture(desktop,"practice-942")
+            desktop.set_viewport_size({"width":1440,"height":920})
             assert not desktop.locator('#practice-config option[value="glossary.example"]').count()
             desktop.locator("#practice-language").select_option("es")
             assert not desktop.locator('#practice-config option[value="flite-en"]').count()
@@ -220,6 +237,9 @@ def main(screenshots=None):
             capture(mobile,"06-narrow")
             for tab in ("settings", "files", "hex", "practice", "live"):
                 mobile.locator(f'[data-tab="{tab}"]').click()
+                if tab == "practice":
+                    check_practice_layout(mobile, stacked=True)
+                    capture(mobile,"practice-390")
                 assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
             mobile.locator('[data-tab="models"]').click()
             capture(mobile,"07-narrow-models")

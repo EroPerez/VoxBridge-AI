@@ -185,12 +185,33 @@ footer{margin-top:9px}
 [data-theme=light] :is(#model-cards .incomplete small:last-child,#voice-help,.session .notice){color:#814800}
 #file-languages,#hex-models{margin-top:10px}
 #file-direction{color:var(--text);white-space:nowrap}
-#practice audio{max-width:100%}
-#practice .workspace{min-width:0;margin:0}
-#practice:not([hidden]){display:grid;gap:12px;align-items:start}
-@media(min-width:1050px){
- #practice:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+/* Account for the sidebar and scrollbar when deciding if two cards fit. */
+#practice:not([hidden]){
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));
+ gap:16px;
+ max-width:1200px;
 }
+#practice .workspace{
+ display:flex;flex-direction:column;min-width:0;max-width:none;
+ margin:0;padding:clamp(14px,1.6vw,22px);overflow-wrap:anywhere
+}
+#practice h3{display:flex;align-items:center;gap:10px}
+#practice h3 svg{
+ width:34px;height:34px;flex:none;padding:7px;border-radius:10px;
+ fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+ background:#203756;color:#a6caff
+}
+#practice .workspace + .workspace h3 svg{background:#332c55;color:#cbbaff}
+[data-theme=light] #practice h3 svg{background:#e5efff;color:#174eae}
+[data-theme=light] #practice .workspace + .workspace h3 svg{background:#eee9ff;color:#5a3ea5}
+.practice-fields{flex:1}
+.practice-fields label{margin:12px 0 5px}
+.practice-fields :is(input,textarea,select){display:block;width:100%;min-width:0;min-height:40px}
+#practice .primary{width:100%;min-height:44px}
+#practice audio{width:100%;min-width:0;margin-top:12px}
+#phone-result:not(:empty){max-height:240px;overflow:auto;margin-top:12px}
+#voice-help:empty{margin:0}
 @media(min-width:761px) and (max-width:1199px){
  .nav{font-size:12px;gap:6px;padding-inline:5px}
  .nav span{width:17px}
