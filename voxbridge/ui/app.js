@@ -112,7 +112,6 @@ document.querySelectorAll(".mode-card[data-mode]").forEach(button=>button.onclic
 function modeUI(){
  if(info) syncProfile();
  const media=listening();syncModeCards();
- $("hero-mode").textContent=media?"AUDIO DEL SISTEMA":"INTÉRPRETE BIDIRECCIONAL";
  $("hero-title").textContent=media?"Escucha contenido en tu idioma.":"Tu voz, en otro idioma.";
  $("listen-help").hidden=!media;$("outgoing-mode").hidden=media;$("mic-controls").hidden=media;
  $("mine-title").textContent=media?"Tu idioma":"Tu voz";$("mine-subtitle").textContent=media?"Escuchar en":"Salida a la llamada";
@@ -500,6 +499,7 @@ function render(state){
  $("status-text").textContent=states[state.status]||state.status;$("status-dot").className=state.status==="active"?"online":state.status==="error"?"failed":state.status==="idle"?"":"busy";$("rec-dot").hidden=!state.recording;
  const elapsed=state.elapsed;$("elapsed").textContent=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
  const busy=["starting","active","working","stopping"].includes(state.status);sessionBusy=busy;lockBundle();
+ document.querySelector(".hero .timer").hidden=!busy;
  for(const el of document.querySelectorAll("[data-preset], #model-cards button"))el.disabled=busy;
  activeEndpoints=state.endpoints||{};
  if(busy&&state.operation==="start"&&state.session_mode&&value("session-mode")!==state.session_mode){$("session-mode").value=state.session_mode;modeUI();}

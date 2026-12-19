@@ -89,6 +89,9 @@ class StudioTest(unittest.TestCase):
         with self.request("/api/status") as response:
             self.assertEqual(json.load(response)["status"], "idle")
             self.assertEqual(response.headers["Cache-Control"], "no-store")
+        with self.request("/favicon.svg", token=False) as response:
+            self.assertEqual(response.headers["Content-Type"], "image/svg+xml")
+            self.assertTrue(response.read().startswith(b"<svg"))
     def test_token_origin_and_host(self):
         for path, body, token, origin in [("/api/status", None, False, True),
                                           ("/api/clear", {}, False, True),

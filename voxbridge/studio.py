@@ -506,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.host_ok():
             return self.reply(403, {"error": "Forbidden"})
-        assets = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
+        assets = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/favicon.svg": ("favicon.svg", "image/svg+xml")}
         if self.path in assets:
             name, mime = assets[self.path]
             return self.reply(200, (ASSETS / name).read_bytes(), mime)
