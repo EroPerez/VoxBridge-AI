@@ -164,7 +164,57 @@
   </details>
  </article>
 </div></section>
-<section id="settings" class="page" hidden><article class="card workspace"><h3>Procesamiento e inteligencia artificial</h3><p>Cambiar el perfil sustituye los tres motores del modo actual. En Model Studio puedes cambiarlos por separado.</p><label for="config">Perfil base · <span id="settings-use"></span></label><select id="config"><option value="installed.example">Paquete instalado</option></select><p>Transcripción → Traducción → Voz<br><strong id="current-profile"></strong></p><label class="check"><input id="cloud" type="checkbox"> Autorizar procesamiento externo para perfil híbrido</label><div id="cloud-fields"><label for="cloud-provider">Proveedor de procesamiento externo</label><select id="cloud-provider"><option value="openai">OpenAI</option><option value="openai-compatible">OpenAI-compatible (endpoint propio)</option></select><div id="cloud-base-group" hidden><label for="cloud-base">URL base del endpoint</label><input id="cloud-base" placeholder="https://gateway.example/v1" autocomplete="off"></div><label for="cloud-asr">Modelo de transcripción en la nube</label><input id="cloud-asr" autocomplete="off"><label for="cloud-translation">Modelo de traducción en la nube</label><input id="cloud-translation" autocomplete="off"><label for="cloud-key">Clave de API · se guarda en el keyring del sistema</label><input id="cloud-key" type="password" autocomplete="off"><div class="cloud-actions"><button id="cloud-save" class="secondary">Guardar proveedor</button><button id="cloud-key-save" class="secondary">Guardar clave</button><button id="cloud-key-remove" class="secondary">Quitar clave</button></div><p id="cloud-status" class="device-detail" role="status"></p></div><label class="check"><input id="strict" type="checkbox"> Aislamiento de red estricto (Linux, sin Hex)</label><details class="help"><summary>¿Qué es un perfil de modelos?</summary><p>Un perfil empaqueta los tres motores (transcripción, traducción y voz) que usan llamadas, contenido o archivos. Al cambiarlo aquí se sustituyen los tres a la vez; en Model Studio puedes ajustarlos por separado y guardar variantes rápido, equilibrado y calidad.</p></details><p class="notice">No se descargan modelos durante una sesión. La clonación requiere el perfil XTTS y una muestra de voz propia o autorizada.</p><p class="help-link">¿Primera vez? Lee la <a href="https://github.com/EroPerez/VoxBridge-AI/blob/main/docs/user-guide.md">guía de uso</a>: dispositivos virtuales, eco y perfiles.</p></article></section>
+<section id="settings" class="page" hidden>
+ <div class="settings-grid">
+  <article class="card settings-profile">
+   <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Perfil de procesamiento</h3>
+   <label for="config">Perfil base · <span id="settings-use"></span></label>
+   <select id="config" aria-describedby="profile-note"><option value="installed.example">Paquete instalado</option></select>
+   <p id="profile-note">Cambiar el perfil sustituye los tres motores de este modo.</p>
+   <dl id="current-profile"></dl>
+   <button id="settings-models" class="secondary">Ajustar en Model Studio →</button>
+   <details class="help"><summary>¿Qué es un perfil de modelos?</summary>
+    <p>Agrupa transcripción, traducción y voz. En Model Studio puedes cambiar cada motor por separado. No se descargan modelos durante una sesión. La clonación con XTTS requiere una muestra propia o autorizada.</p>
+    <a href="https://github.com/EroPerez/VoxBridge-AI/blob/main/docs/user-guide.md">Consultar la guía de uso</a>
+   </details>
+  </article>
+  <article class="card settings-privacy">
+   <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6zM8 12l3 3 5-6"/></svg>Privacidad y seguridad</h3>
+   <p id="privacy-state" role="status"></p>
+   <label class="privacy-option"><span>Autorizar procesamiento externo<small>Solo para etapas en la nube. Se pedirá confirmación antes de enviar audio o texto.</small></span><input id="cloud" type="checkbox" role="switch"></label>
+   <label class="privacy-option"><span>Aislamiento de red estricto<small>Solo Linux. Bloquea la nube, Hex y las descargas de modelos.</small></span><input id="strict" type="checkbox" role="switch"></label>
+  </article>
+  <article class="card settings-look">
+   <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 22h8m-4-4v4"/></svg>Apariencia</h3>
+   <div class="look-options" role="group" aria-label="Tema de la aplicación">
+    <button data-theme="light"><i></i>Claro</button>
+    <button data-theme="dark"><i></i>Oscuro</button>
+    <button data-theme="system"><i></i>Sistema</button>
+   </div>
+   <div class="density-row"><span>Densidad</span><div class="look-options" role="group" aria-label="Densidad">
+    <button data-density="compact">Compacta</button><button data-density="comfortable">Cómoda</button>
+   </div></div>
+  </article>
+ </div>
+ <details class="card settings-provider">
+  <summary>Proveedor externo <small id="provider-summary">Opcional</small></summary>
+  <p>Guardar estos ajustes no autoriza el envío de audio ni texto.</p>
+  <fieldset id="cloud-fields" disabled>
+   <div class="provider-grid">
+    <label>Proveedor<select id="cloud-provider"><option value="openai">OpenAI</option><option value="openai-compatible">OpenAI compatible</option><option value="gemini">Gemini</option><option value="anthropic">Anthropic · solo traducción</option></select></label>
+    <label id="cloud-base-group" hidden>URL base del endpoint<input id="cloud-base" placeholder="https://gateway.example/v1" autocomplete="off"></label>
+    <label>Modelo de transcripción<input id="cloud-asr" autocomplete="off"></label>
+    <label>Modelo de traducción<input id="cloud-translation" autocomplete="off"></label>
+   </div>
+   <div class="cloud-actions"><button id="cloud-save" class="secondary">Guardar proveedor</button></div>
+   <label for="cloud-key">Clave de API · almacén seguro del sistema</label>
+   <input id="cloud-key" type="password" maxlength="512" autocomplete="off">
+   <div class="cloud-actions"><button id="cloud-key-save" class="secondary">Guardar clave</button><button id="cloud-key-remove" class="secondary">Quitar clave</button><button id="cloud-test" class="secondary" aria-describedby="test-note">Probar conexión</button></div>
+   <p id="test-note">La prueba consulta el catálogo del proveedor con la clave guardada. Requiere autorización externa y no envía audio ni texto.</p>
+  </fieldset>
+  <p id="cloud-status" role="status"></p>
+ </details>
+</section>
 <details class="diagnostics"><summary><span class="diag-heading"><strong>Actividad y diagnóstico</strong><small id="diag-summary">Sin actividad</small></span><span class="diag-summary-right"><span id="diag-state" class="diag-state" data-status="idle">Sin sesión</span><span id="platform" class="diag-platform">Local</span></span></summary>
 <div class="diag-content">
   <div id="diag-error" class="error" role="status" hidden></div>

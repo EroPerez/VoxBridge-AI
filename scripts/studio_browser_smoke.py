@@ -135,7 +135,24 @@ def main(screenshots=None):
             desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
             desktop.locator('.mode-card[data-mode="call"]').click()
             desktop.locator('[data-tab="settings"]').click()
+            desktop.locator("#config").select_option("whisper-small.example")
+            stages = desktop.locator("#current-profile dd:first-of-type").all_text_contents()
+            assert "Whisper" in stages[0] and "OPUS-MT" in stages[1] and stages[2] == "PIPER"
+            assert not desktop.locator(".settings-provider").evaluate("el => el.open")
+            assert not desktop.locator(".diagnostics").evaluate("el => el.open")
+            desktop.locator(".settings-provider summary").click()
+            assert desktop.locator("#cloud-test").is_disabled()
+            assert "Falta" not in desktop.locator("#provider-summary").inner_text()
+            desktop.locator(".settings-provider summary").click()
+            desktop.locator("button[data-density=comfortable]").click()
+            assert desktop.locator("html").get_attribute("data-density") == "comfortable"
+            desktop.locator("button[data-density=compact]").click()
+            capture(desktop, "settings-local")
+            desktop.locator("#settings-models").click()
+            assert desktop.locator("#models").is_visible()
+            desktop.locator('[data-tab="settings"]').click()
             desktop.locator("#config").select_option("cloud.example")
+            assert desktop.locator("#current-profile .remote").count() == 2
             desktop.locator("#cloud").check()
             desktop.locator('[data-tab="live"]').click()
             desktop.locator("#start").click()
@@ -289,6 +306,10 @@ def main(screenshots=None):
             capture(mobile,"06-narrow")
             for tab in ("settings", "files", "hex", "practice", "live"):
                 mobile.locator(f'[data-tab="{tab}"]').click()
+                if tab == "settings":
+                    profile = mobile.locator(".settings-profile").bounding_box()
+                    assert mobile.locator(".settings-privacy").bounding_box()["y"] > profile["y"] + profile["height"]
+                    capture(mobile, "settings-390")
                 if tab == "files":
                     source, target = [card.bounding_box() for card in mobile.locator(".file-card").all()]
                     assert target["y"] >= source["y"] + source["height"] + 11

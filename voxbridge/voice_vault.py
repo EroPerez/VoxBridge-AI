@@ -51,7 +51,10 @@ def private_write(path,data):
         raise
 
 def trusted_keyring():
-    import keyring
+    try:
+        import keyring
+    except ImportError:
+        raise ValueError("Instala keyring para guardar claves en el almacén del sistema.") from None
     backend=keyring.get_keyring()
     # Explicit native vaults only; reject plaintext/alternate backends and generic chaining.
     name=type(backend).__module__

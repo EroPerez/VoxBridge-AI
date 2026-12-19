@@ -4,7 +4,7 @@ const token = location.hash.slice(1) || sessionStorage.getItem("voxbridge-token"
 if (location.hash) { sessionStorage.setItem("voxbridge-token", token); history.replaceState(null, "", "/"); }
 const names = {models:["Model Studio","Perfiles de voz y traducción"],live:["Conversación en vivo","Habla con naturalidad, sin barreras de idioma."],practice:["Practicar pronunciación","Escucha una voz local y practica tus frases."],files:["Archivos de audio","Traduce y sintetiza audio desde tu equipo."],hex:["Integración Hex","Conecta tu motor de reconocimiento local."],settings:["Configuración","Controla los modelos y la privacidad."]};
 let info = null, lastEvents = [], lastState = null, polling = false, sessionBusy=false, activeEndpoints={};
-function showError(message) { $("error").textContent=message; $("error").hidden=!message; $("diag-error").textContent=message; $("diag-error").hidden=!message; }
+function showError(message) { document.querySelector(".diagnostics").classList.toggle("has-error",!!message); $("error").textContent=message; $("error").hidden=!message; $("diag-error").textContent=message; $("diag-error").hidden=!message; }
 async function api(path, body) {
  const opts = {headers:{"X-VoxBridge-Token":token}};
  if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
@@ -24,6 +24,7 @@ document.querySelectorAll(".nav").forEach(button=>button.addEventListener("click
   if(b===button)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
  });
  document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==button.dataset.tab);
+ if(button.dataset.tab==="settings")document.querySelector(".diagnostics").open=false;
  if(button.dataset.tab==="hex"){ $("hex-use").value=value("session-mode");checkHexCommand(); }
  const [title,description]=names[button.dataset.tab];$("page-title").textContent=title;$("page-description").textContent=description;
 }));
@@ -77,12 +78,15 @@ function askConfirmation({title,description,summary=[],privacyTitle="",privacyTe
  });
 }
 function selectedLabel(id){const el=$(id);return el.selectedOptions?.[0]?.textContent?.trim()||el.value;}
-function engineSummary(data){
+function engineRows(data){
  const find=id=>info.models.find(m=>m.id===id);
  const asr=find(data.config),mt=find(data.translation),tts=find(data.voice);
- return [["Transcripción",(asr?.engine||data.config)+(asr?.remoteAsr?" · Nube":" · Local")],
-         ["Traducción",(mt?.translation||data.translation)+(mt?.remoteTranslation?" · Nube":" · Local")],
-         ["Voz",(tts?.voice||data.voice).toUpperCase()+" · Local"]];
+ return [["Transcripción",asr?.remoteAsr&&prefs.cloud?.asr_model||asr?.engine||data.config,asr?.remoteAsr],
+         ["Traducción",mt?.remoteTranslation&&prefs.cloud?.translation_model||mt?.translation||data.translation,mt?.remoteTranslation],
+         ["Voz",(tts?.voice||data.voice).toUpperCase(),false]];
+}
+function engineSummary(data){
+ return engineRows(data).map(([label,name,remote])=>[label,name+(remote?" · Nube":" · Local")]);
 }
 function confirmSession(data){
  const media=data.sessionMode==="listen",cloud=usesCloud(data);
@@ -515,7 +519,7 @@ function render(state){
  activeEndpoints=state.endpoints||{};
  if(busy&&state.operation==="start"&&state.session_mode&&value("session-mode")!==state.session_mode){$("session-mode").value=state.session_mode;modeUI();}
  if(busy&&state.operation==="start"){for(const [id,selected] of Object.entries(activeEndpoints)){if(selected&&$(id)&&Array.from($(id).options).some(o=>o.value===selected))$(id).value=selected;}deviceDetails();}
- for(const id of ["start","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
+ for(const id of ["start","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="cloud"&&$("strict").checked)||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
  syncFileButtons();syncModeCards();syncDevicePickers();
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
  const active=state.status==="active";
@@ -552,14 +556,18 @@ function applyTheme(){
  const theme=prefs.theme||"dark";
  document.documentElement.dataset.theme=theme==="system"?(systemTheme.matches?"light":"dark"):theme;
 }
-function syncTheme(){for(const button of document.querySelectorAll(".theme-switch button"))button.setAttribute("aria-pressed",String(button.dataset.theme===prefs.theme));}
+function syncTheme(){
+ document.documentElement.dataset.density=prefs.density||"compact";
+ for(const button of document.querySelectorAll("button[data-density]"))button.setAttribute("aria-pressed",String(button.dataset.density===document.documentElement.dataset.density));
+ for(const button of document.querySelectorAll(".theme-switch button,.look-options button[data-theme]"))button.setAttribute("aria-pressed",String(button.dataset.theme===prefs.theme));}
+document.querySelectorAll("button[data-density]").forEach(button=>button.onclick=()=>{prefs.density=button.dataset.density;syncTheme();savePreferences();});
 systemTheme.addEventListener("change",applyTheme);
 function savePreferences(){
  const data={...prefs};
  $("model-save").textContent="Guardando…";
- saving=saving.then(()=>api("preferences",data)).then(()=>{
-  $("model-save").textContent="Preferencias guardadas en este equipo";
- }).catch(e=>showError("No se pudieron guardar las preferencias. "+e.message));
+ return saving=saving.then(()=>api("preferences",data)).then(()=>{
+  $("model-save").textContent="Preferencias guardadas en este equipo";return true;
+ }).catch(e=>{showError("No se pudieron guardar las preferencias. "+e.message);return false;});
 }
 function syncProfile(){
  const use=value("session-mode");
@@ -619,7 +627,7 @@ function renderModels(){
  const key=stage==="engine"?"config":stage==="translation"?"translation":"voice";
  $("file-return").hidden=use!=="file";
  $("model-privacy").textContent=usesCloud(chain)?"Híbrido":"Local";
- $("model-chain").textContent=selected?[selected.engine,chosen(chain.translation)?.translation,chosen(chain.voice)?.voice.toUpperCase()].join(" → "):prefs[use];
+ $("model-chain").textContent=selected?engineRows(chain).map(row=>row[1]).join(" → "):prefs[use];
  document.querySelectorAll("[data-preset]").forEach(b=>{
   b.setAttribute("aria-pressed",b.dataset.preset===preset);
   b.disabled=sessionBusy;
@@ -680,7 +688,7 @@ function renderModels(){
   cards.append(button);
  }
 }
-document.querySelectorAll(".theme-switch button").forEach(button=>button.onclick=()=>{prefs.theme=button.dataset.theme;applyTheme();syncTheme();savePreferences();});
+document.querySelectorAll(".theme-switch button,.look-options button[data-theme]").forEach(button=>button.onclick=()=>{prefs.theme=button.dataset.theme;applyTheme();syncTheme();savePreferences();});
 $("model-use").onchange=renderModels;
 $("config").onchange=()=>{const use=value("session-mode");prefs[use]=value("config");
  delete prefs[use+"Translation"];delete prefs[use+"Voice"];syncProfile();savePreferences();};
@@ -818,30 +826,99 @@ $("models").addEventListener("click",async event=>{
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
 });
 $("strict").addEventListener("change",lockBundle);
+let savedCloud=null,cloudBusy=false;
+const keyNames={openai:"OPENAI_API_KEY","openai-compatible":"VOXBRIDGE_CLOUD_API_KEY",gemini:"GEMINI_API_KEY",anthropic:"ANTHROPIC_API_KEY"};
+function providerForm(){
+ const provider=value("cloud-provider");
+ return {provider,base_url:$("cloud-base-group").hidden?"":value("cloud-base").trim(),
+  asr_model:value("cloud-asr").trim(),translation_model:value("cloud-translation").trim(),
+  api_key_env:provider===savedCloud?.provider?savedCloud.api_key_env:keyNames[provider]};
+}
+function cloudControls(){
+ const strict=$("strict").checked,allowed=$("cloud").checked&&!strict;
+ const remote=info&&usesCloud(stagesFor(value("session-mode")));
+ $("privacy-state").textContent=strict?"Aislamiento estricto · Red bloqueada para el motor":
+  remote?(allowed?"Perfil híbrido · Requiere confirmación":"Perfil híbrido · Falta autorización externa"):
+  allowed?"Perfil local · Permiso externo habilitado":"Perfil local · Procesamiento externo desactivado";
+ if(!savedCloud)return;
+ const dirty=Object.entries(providerForm()).some(([k,v])=>savedCloud[k]!==v);
+ const source=savedCloud.key_source;
+ $("cloud-fields").disabled=cloudBusy;
+ $("cloud-save").disabled=!dirty;
+ $("cloud-key-save").disabled=dirty||!value("cloud-key").trim();
+ $("cloud-key-remove").disabled=dirty||source!=="keyring";
+ $("cloud-test").disabled=dirty||!allowed||!source||!!value("cloud-key");
+ $("provider-summary").textContent=remote?(!source?"Falta la clave del perfil híbrido":"Perfil híbrido"):"Opcional · Perfil local";
+ $("cloud-status").textContent=dirty?"Guarda el proveedor antes de gestionar la clave o probar la conexión.":
+  source==="keyring"?"Clave guardada en el almacén del sistema.":source==="env"?"Clave del entorno · "+savedCloud.api_key_env:
+  remote?"Añade la clave o define "+savedCloud.api_key_env+" para usar la nube.":"";
+}
 function cloudUi(state){
+ savedCloud=state;
  $("cloud-provider").value=state.provider;
  $("cloud-base").value=state.base_url;
  $("cloud-asr").value=state.asr_model;
  $("cloud-translation").value=state.translation_model;
- $("cloud-base-group").hidden=state.provider!=="openai-compatible";
- $("cloud-status").textContent=state.key_source==="keyring"?"Clave guardada en el keyring del sistema.":
-  state.key_source==="env"?"Clave tomada del entorno ("+state.api_key_env+").":
-  "Falta la clave: guárdala abajo o exporta "+state.api_key_env+".";
+ $("cloud-base-group").hidden=state.provider!=="openai-compatible"&&!state.base_url;
+ $("cloud-key").value="";
+ cloudControls();
 }
-async function refreshCloud(){try{cloudUi(await api("cloud-config"));}catch(e){$("cloud-fields").hidden=true;}}
-$("cloud-provider").onchange=()=>$("cloud-base-group").hidden=$("cloud-provider").value!=="openai-compatible";
-$("cloud-save").onclick=async()=>{
- prefs.cloud={provider:$("cloud-provider").value,base_url:$("cloud-base").value.trim(),
-  asr_model:$("cloud-asr").value.trim(),translation_model:$("cloud-translation").value.trim(),
-  api_key_env:$("cloud-provider").value==="openai"?"OPENAI_API_KEY":"VOXBRIDGE_CLOUD_API_KEY"};
- savePreferences();await saving;await refreshCloud();
+async function refreshCloud(){
+ try{cloudUi(await api("cloud-config"));}
+ catch(e){$("cloud-status").textContent="Proveedor no disponible. "+e.message;}
+}
+$("cloud-provider").onchange=()=>{
+ const provider=value("cloud-provider");
+ $("cloud-base").value=savedCloud.provider===provider?savedCloud.base_url:"";
+ $("cloud-base-group").hidden=provider!=="openai-compatible"&&!value("cloud-base");
+ $("cloud-key").value="";
+ cloudControls();
 };
-$("cloud-key-save").onclick=async()=>{
- const key=$("cloud-key").value;
- if(!key)return;
- try{cloudUi(await api("cloud-key",{key}));$("cloud-key").value="";}catch(e){showError(e.message);}
-};
-$("cloud-key-remove").onclick=async()=>{try{cloudUi(await api("cloud-key-remove",{}));}catch(e){showError(e.message);}};
+$("cloud-fields").addEventListener("input",cloudControls);
+$("cloud").onchange=cloudControls;
+$("strict").addEventListener("change",()=>{
+ if($("strict").checked)$("cloud").checked=false;
+ $("cloud").disabled=sessionBusy||$("strict").checked;
+ cloudControls();
+});
+$("settings-models").onclick=()=>openStage(value("session-mode"),"engine");
+async function providerAction(action){
+ if(cloudBusy||!savedCloud)return;
+ cloudBusy=true;
+ cloudControls();
+ let message="";
+ try{
+  if(action==="save"){
+   const config=providerForm();
+   if(config.provider==="openai-compatible"&&!config.base_url)throw Error("Introduce la URL del proveedor.");
+   if(!config.asr_model||!config.translation_model)throw Error("Completa los modelos de transcripción y traducción.");
+   const previous=prefs.cloud;
+   prefs.cloud=config;
+   if(!await savePreferences()){
+    if(previous)prefs.cloud=previous;else delete prefs.cloud;
+    throw Error("No se pudo guardar el proveedor. Revisa los campos.");
+   }
+   cloudUi(await api("cloud-config"));
+   renderModels();
+   message="Proveedor guardado.";
+  }else if(action==="cloud-test"){
+   $("cloud-status").textContent="Comprobando conexión…";
+   await api(action,{cloud:$("cloud").checked,strict:$("strict").checked});
+   message="Conexión correcta. El catálogo del proveedor está disponible.";
+  }else{
+   cloudUi(await api(action,action==="cloud-key"?{key:value("cloud-key").trim()}:{}));
+   message=action==="cloud-key"?"Clave guardada.":"Clave eliminada.";
+  }
+ }catch(e){message=e.message;}
+ finally{
+  cloudBusy=false;cloudControls();
+  if(message)$("cloud-status").textContent=message;
+ }
+}
+$("cloud-save").onclick=()=>providerAction("save");
+$("cloud-key-save").onclick=()=>providerAction("cloud-key");
+$("cloud-key-remove").onclick=()=>providerAction("cloud-key-remove");
+$("cloud-test").onclick=()=>providerAction("cloud-test");
 const profileNames={
  "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small",
  "installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex",
@@ -911,7 +988,13 @@ function refreshChecks(){
  refreshFile();refreshHex();
  $("settings-use").textContent=listening()?"Contenido multimedia":"Llamadas";
  const chain=stagesFor(value("session-mode"));
- $("current-profile").textContent=[chain.config,chain.translation,chain.voice].map(profileName).join(" → ");
+ $("current-profile").replaceChildren(...engineRows(chain).map(([label,name,remote])=>{
+  const row=document.createElement("div"),title=document.createElement("dt"),model=document.createElement("dd"),location=document.createElement("dd");
+  title.textContent=label;model.textContent=name;location.textContent=remote?"Nube":"Local";
+  location.classList.toggle("remote",!!remote);
+  row.append(title,model,location);return row;
+ }));
+ cloudControls();
  checkProfile("live-check",value("session-mode"));
  checkProfile("file-check","file");
  checkProfile("profile-check",value("model-use"));

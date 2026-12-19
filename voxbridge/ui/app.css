@@ -420,3 +420,68 @@ footer{margin-top:9px}
  .hex-card button,.hex-card select{min-height:44px}
  #platform{font-size:0;gap:0;padding:3px;border:0;background:transparent}
 }
+
+/* Settings */
+#settings{--wash:color-mix(in srgb,var(--blue) 10%,var(--panel));--space:14px}
+.settings-grid{display:grid;grid-template-columns:1.1fr 1fr;grid-template-areas:"profile privacy" "profile look";gap:var(--space)}
+#settings .card{min-width:0;margin:0;padding:16px}
+.settings-profile{grid-area:profile;display:flex;flex-direction:column}
+.settings-privacy{grid-area:privacy}
+.settings-look{grid-area:look}
+#settings h3{display:flex;align-items:center;gap:9px;margin:0 0 12px}
+#settings h3 svg{width:30px;height:30px;padding:5px;border-radius:9px;color:var(--blue);background:var(--wash);stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#settings p,#settings small,#settings .help{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.45}
+#settings label{margin:0;display:block}
+#settings :is(select,input:not([type=checkbox])){width:100%;margin:6px 0 0;min-width:0}
+#current-profile{margin:var(--space) 0;display:grid;flex:1}
+#current-profile div{display:grid;grid-template-columns: minmax(0,1fr) auto;align-content:center;gap:3px 8px;padding:10px 0;border-top:1px solid var(--line)}
+#current-profile dt{font-size:12px;color:var(--muted)}
+#current-profile dd{margin:0;overflow-wrap:anywhere;font-weight:600}
+#current-profile dd:last-child{grid-area:1/2/3/3;align-self:center;border-radius:20px;font-size:12px;color:var(--green);background:color-mix(in srgb,currentColor 10%,transparent);padding:4px 10px}
+#current-profile dd.remote:last-child{color:var(--blue)}
+#settings .help{margin-top:12px}
+#settings .help a{color:var(--blue)}
+#settings #privacy-state{background:var(--wash);color:var(--blue);padding:8px 11px;border-radius:8px;font-weight:600}
+#settings .privacy-option{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;cursor:pointer;color:var(--text);font-weight:600}
+#settings .privacy-option:last-child{border-top:1px solid var(--line);padding-bottom:0}
+#settings .privacy-option small{display:block;font-weight:400;margin-top:3px}
+#settings input[role=switch]{appearance:none;flex:none;width:38px;height:22px;border:none;padding:3px;margin:0;border-radius:20px;background:#62718a;cursor:pointer}
+#settings input[role=switch]:before{display:block;content:"";width:16px;height:16px;border-radius:50%;background:white}
+#settings input[role=switch]:checked{background:#3562d5}
+#settings input[role=switch]:checked:before{transform:translateX(16px)}
+#settings input[role=switch]:disabled{opacity:.5;cursor:not-allowed}
+.look-options,.density-row{display:flex;gap:8px}
+.look-options button{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px;font-size:13px;font-weight:500}
+.look-options button:is(:hover,[aria-pressed=true]){border-color:var(--blue);color:var(--blue);background:var(--wash)}
+.look-options button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--blue)}
+.look-options i{display:block;height:32px;border-radius:5px;margin-bottom:6px;background:linear-gradient(90deg,#d9e3fa 24%,#f8faff 24%);border:1px solid #8794ab55;position:relative}
+.look-options [data-theme=dark] i{background:linear-gradient(90deg,#101827 24%,#263349 24%)}
+.look-options [data-theme=system] i{background:linear-gradient(90deg,#d9e3fa 24%,#f8faff 24% 50%,#263349 50%)}
+.look-options i:before{content:"";position:absolute;inset:7px 23% auto 32%;height:4px;border-radius:3px;background:#6288ed;box-shadow:0 9px #8997ae88}
+.density-row{margin-top:12px;align-items:center;justify-content:space-between;font-size:13px;flex-wrap:wrap}
+#settings .settings-provider{margin-top:var(--space)}
+.settings-provider summary{cursor:pointer;font-weight:650;font-size:15px}
+#settings #provider-summary{display:inline-block;margin:0 0 0 8px;font-weight:400}
+#cloud-fields{min-width:0;border:0;padding:0;margin:12px 0 0}
+.provider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+#settings .cloud-actions{margin:10px 0 14px}
+#settings #cloud-status{color:var(--text);overflow-wrap:anywhere}
+:root[data-density=comfortable] .card{padding:21px}
+:root[data-density=comfortable] :is(.secondary,select,input:not([type=checkbox]),.look-options button,.nav){min-height:44px}
+:root[data-density=comfortable] #settings{--space:20px}
+:root[data-density=comfortable] #settings .card{padding:21px}
+@media(max-width:1020px){
+ .settings-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"profile" "privacy" "look"}
+ #settings :is(.secondary,select,input:not([type=checkbox]),.look-options button){min-height:44px}
+}
+@media(max-width:480px){
+ #settings .card{padding:13px}
+ .look-options button{padding:7px 4px}
+ .density-row .look-options{flex:auto}
+ #settings .cloud-actions button{flex:auto}
+}
+.diagnostics.has-error:not([open]) .diag-heading:after{content:"Revisar error";font-size:12px;color:var(--text);font-weight:600}
+/* Keep the session controls visible on short laptop screens in compact mode. */
+@media(min-width:1100px) and (max-height:800px){
+ :root[data-density=compact] #live .transcript{max-height:clamp(280px,calc(100vh - 340px),460px)}
+}

@@ -1,5 +1,7 @@
 """Loopback-only desktop studio. No remote access, recording or analytics."""
 import argparse
+import http.client
+from urllib.parse import urlsplit
 from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,7 +24,7 @@ from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_
 from .pipeline import Route
 from .path_picker import pick_path
 from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
-                        CLOUD_KEY_SERVICE, cloud_api_key, cloud_config_valid)
+                        CLOUD_KEY_SERVICE, cloud_api_key, cloud_config_valid, cloud_base_url)
 from .history import HistoryStore, default_db, unlock_passphrase
 
 from .runtime import command as child_command, data_root
@@ -127,6 +129,41 @@ def cloud_state():
     except ProviderError:
         source = None
     return {**{field: cfg[field] for field in CLOUD_FIELDS}, "key_source": source}
+
+
+def test_cloud_connection(data):
+    """Check only the saved catalog. Never forward credentials through redirects."""
+    if data.get("cloud") is not True or data.get("strict") is not False:
+        raise ValueError("Se requiere permiso externo sin aislamiento estricto.")
+    cfg = cloud_state()
+    url = urlsplit(cloud_base_url(cfg))
+    if (not url.hostname or url.username is not None or url.query or url.fragment or
+            (url.scheme != "https" and url.hostname not in ("localhost", "127.0.0.1"))):
+        raise ValueError("URL de proveedor no válida.")
+    key, _ = cloud_api_key(cfg)
+    if cfg["provider"] == "gemini":
+        headers = {"x-goog-api-key": key}
+    elif cfg["provider"] == "anthropic":
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    else:
+        headers = {"Authorization": "Bearer " + key}
+    connection = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    client = connection(url.hostname, url.port, timeout=6)
+    try:
+        client.request("GET", url.path.rstrip("/") + "/models", headers=headers)
+        response = client.getresponse()
+        if response.status in (401, 403):
+            raise ValueError("El proveedor rechazó la clave o sus permisos.")
+        if response.status != 200:
+            raise ValueError(f"Catálogo no disponible (HTTP {response.status}).")
+        catalog = json.loads(response.read(2_000_001))
+        field = "models" if cfg["provider"] == "gemini" else "data"
+        if not isinstance(catalog, dict) or not isinstance(catalog.get(field), list):
+            raise ValueError("El proveedor no devolvió un catálogo compatible.")
+    except (OSError, http.client.HTTPException, UnicodeError, json.JSONDecodeError):
+        raise ValueError("No se pudo consultar el catálogo. Revisa la URL y la conexión.") from None
+    finally:
+        client.close()
 
 
 def list_devices():
@@ -654,6 +691,9 @@ class Handler(BaseHTTPRequestHandler):
             if action == "manage-models":
                 self.server.manage_models(data)
                 return self.reply(200, self.server.model_job)
+            if action == "cloud-test":
+                test_cloud_connection(data)
+                return self.reply(200, {"ok": True})
             if action == "preferences":
                 return self.reply(200, preferences(ROOT, CONFIGS, data))
             if action in ("cloud-key", "cloud-key-remove"):

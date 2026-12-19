@@ -36,6 +36,8 @@ def valid(key, value, configs):
         return cloud_config_valid(value)
     if not isinstance(value, str):
         return False
+    if key == "density":
+        return value in ("compact", "comfortable")
     if key == "theme":
         return value in ("dark", "light", "system")
     if key in {use + field for use in ("call", "listen", "file") for field in ("", "Translation", "Voice")}:
