@@ -185,6 +185,10 @@ The conversation and content modes are presented as selectable cards. The
 physical microphone and headphone pickers show device names and status inside
 the selected card, with keyboard-accessible lists (arrow keys, Enter and Escape).
 
+During an active session, **Escape** stops capture immediately — the same
+action as the ■ Detener button, and both buttons advertise the shortcut. The
+shortcut stands down while a dialog, a device list or a text field has focus.
+
 ### Model Studio
 
 * Elige llamadas, contenido o archivos. Elige por separado transcripción,

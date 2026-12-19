@@ -23,6 +23,8 @@ MAX_PENDING = FRAME_BYTES * 8
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 # PipeWire also exposes BlueZ hardware names with colon-separated addresses.
 DEVICE_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
+# pactl JSON reports unset descriptions as the literal string "(null)".
+PLACEHOLDER_DESCRIPTION = {"", "(null)", "null", "n/a", "none"}
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 
@@ -140,7 +142,10 @@ class Pulse:
                 if group == "sources" and (name.endswith(".monitor") or
                     item.get("monitor_of_sink") not in (None, 4294967295, "4294967295", "n/a")):
                     continue
-                desc = item.get("description") or item.get("properties", {}).get("device.description") or name
+                props = item.get("properties") or {}
+                desc = next((candidate for candidate in (item.get("description"),
+                             props.get("device.description"), props.get("node.description"), name)
+                             if str(candidate or "").strip().lower() not in PLACEHOLDER_DESCRIPTION), name)
                 devices.append({"id":name,"name":str(desc),"default":name==default,
                                 "state":str(item.get("state","")).upper(),
                                 "muted":item.get("mute") is True,
