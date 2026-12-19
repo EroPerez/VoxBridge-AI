@@ -357,6 +357,16 @@ class DrainTest(unittest.TestCase):
         with self.assertRaisesRegex(ProviderError, "Unexpected inference event"):
             list(proc.drain())
 
+    def test_worker_failure_reports_exception_type_and_curated_detail(self):
+        proc = make_processor()
+        proc.results.put(("error", "ProviderError", "Hex API unreachable"))
+        with self.assertRaisesRegex(ProviderError, r"worker failed \(ProviderError\): Hex API unreachable; session stopped"):
+            list(proc.drain())
+        proc = make_processor()
+        proc.results.put(("error", "ConnectionError", ""))
+        with self.assertRaisesRegex(ProviderError, r"worker failed \(ConnectionError\); session stopped"):
+            list(proc.drain())
+
     def test_worker_forwards_only_curated_provider_error_text(self):
         from voxbridge.live import safe_detail
         detail = safe_detail(ProviderError("Required local model missing: /home/u/models/en-es/ct2 " + "x" * 400))
