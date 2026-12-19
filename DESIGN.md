@@ -51,6 +51,8 @@ rounded:
   button: "8px"
   inner: "9px"
   route: "10px"
+  field: "11px"
+  panel: "12px"
   card: "13px"
   dialog: "20px"
   pill: "30px"
@@ -107,7 +109,7 @@ components:
 
 Como los auriculares de un intérprete en vivo: la señal siempre es visible, el control es sobrio, y nada decorativo compite con la conversación. Studio es una cabina instrumental — paneles que informan, no que venden; acentos que señalan, no que adornan. La densidad viene de las métricas y los estados, nunca del ornamento.
 
-El sistema es *quieto y tipográfico* por decisión explícita de esta iteración: peso y espacio hacen el trabajo que antes hacía el gradiente. La identidad (marca con su mark degradado, verde local, azul de señal) se preserva; el ruido se retira. Dos temas — oscuro por defecto (color-scheme: dark) y claro persistido — son primera clase: cada token tiene par oscuro/claro y ningún color vive fuera de los tokens.
+El sistema es *quieto y tipográfico* por decisión explícita de esta iteración: peso y espacio hacen el trabajo que antes hacía el gradiente. La identidad (marca con su mark degradado, verde local, azul de señal) se preserva; el ruido se retira. Dos temas — oscuro por defecto (color-scheme: dark) y claro persistido — son primera clase: las superficies, hairlines, acentos y estados son tokens con par oscuro/claro; los tintes de un solo uso de componentes viven como literales locales documentados, nunca como colores funcionales nuevos.
 
 **Key Characteristics:**
 - Estructura por hairlines (1px) y superficies tonales; sombras solo para capas flotantes.
@@ -171,7 +173,9 @@ Plano con capas tonales: la profundidad se lee por superficie (--bg → --panel 
 
 ## Shapes
 
-Radios en escala de uso, no de escala decorativa: tags 6px → inputs 7px → botones 8px → rutas 10px → tarjetas 13px → diálogos 20px → pills 30px. Todo lo de estado (status pill, tags de nivel, chips) es redondeado generoso (pill o ≥20px); todo lo de estructura (tarjetas, tarjetas de modo) usa la escala media. Iconos en contenedores de 33–44px con radio 9–13px.
+Radios en escala de uso, no de escala decorativa: tags 6px → inputs 7px → botones 8px → rutas 10px → campos 11px → paneles 12px → tarjetas 13px → diálogos 20px → pills 30px. Todo lo de estado (status pill, tags de nivel, chips) es redondeado generoso (pill o ≥20px); todo lo de estructura (tarjetas, tarjetas de modo) usa la escala media. Iconos en contenedores de 33–44px con radio 9–13px.
+
+**Capas de implementación.** El CSS materializa el sistema en tres capas: colores semánticos (`--sunken`, `--field`, `--line-strong`, `--focus`, `--warn`…), tamaños (`--fs-label/caption/body/mobile-title`) y radios (`--r-tag` … `--r-pill`). Los valores de un solo uso (tintes por componente, sombras con alfa, tinte cálido de consentimiento) viven como literales locales a propósito: tokenizarlos inflaría el sistema sin reuso real.
 
 ## Components
 
