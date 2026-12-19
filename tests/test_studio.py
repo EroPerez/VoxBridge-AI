@@ -1,7 +1,9 @@
 import json
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import wave
 import io
 import threading
@@ -9,7 +11,7 @@ import unittest
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from unittest.mock import patch
-from voxbridge.studio import Handler, Server, Session, build_command
+from voxbridge.studio import Handler, Server, Session, build_command, list_devices
 
 class StudioTest(unittest.TestCase):
     def setUp(self):
@@ -208,6 +210,42 @@ class StudioTest(unittest.TestCase):
             self.server.session.append("caption",channel=0,original="Hola",translated="Hello")
         with self.request("/api/clear-diagnostics",{}) as response:
             self.assertEqual([e["kind"] for e in json.load(response)["events"]],["caption"])
+
+    def test_stop_escalates_when_child_ignores_the_signal(self):
+        session=Session()
+        session.operation="start"
+        class Stubborn:
+            def __init__(self):
+                self.signals,self.terminations,self.kills=[],0,0
+            def poll(self):return None
+            def send_signal(self,sig):self.signals.append(sig)
+            def wait(self,timeout=None):raise subprocess.TimeoutExpired(cmd="bridge",timeout=timeout or 0)
+            def terminate(self):self.terminations+=1
+            def kill(self):self.kills+=1
+        child=Stubborn()
+        with session.lock:
+            session.child,session.status=child,"active"
+            session.last_contact=time.monotonic()
+        session.stop()
+        deadline=time.monotonic()+2
+        while (child.terminations,child.kills)!=(1,1) and time.monotonic()<deadline:
+            time.sleep(0.05)
+        self.assertEqual(child.signals,[signal.SIGINT])
+        self.assertEqual((child.terminations,child.kills),(1,1))
+
+    def test_start_is_rejected_while_a_child_runs(self):
+        session=Session()
+        with session.lock:
+            session.child=object()
+        with self.assertRaisesRegex(ValueError,"Stop the current operation"):
+            session.start("hex",{"input":"meeting.wav"})
+
+    def test_device_discovery_timeout_is_reported_cleanly(self):
+        with patch("voxbridge.studio.LIVE_SUPPORTED",True), \
+             patch("voxbridge.studio.subprocess.run",
+                   side_effect=subprocess.TimeoutExpired(cmd="bridge",timeout=12)):
+            with self.assertRaisesRegex(ValueError,"timed out"):
+                list_devices()
 
     def test_content_session_is_explicit_and_never_opens_mic(self):
         data=dict(config="installed.example",mine="es",theirs="en",consent=True,

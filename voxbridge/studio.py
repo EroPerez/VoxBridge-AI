@@ -114,14 +114,19 @@ def build_command(action, data):
 def list_devices():
     if not LIVE_SUPPORTED:
         return {"sources": [], "sinks": []}
+    def discover(cmd, **kwargs):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=12, **kwargs)
+        except subprocess.TimeoutExpired:
+            raise ValueError("Device discovery timed out. Check the audio service and try Detectar again.") from None
     if sys.platform == "darwin":
-        result = subprocess.run(child_command("adapters.macos.bridge", "devices"), capture_output=True, text=True, timeout=12)
+        result = discover(child_command("adapters.macos.bridge", "devices"))
         if result.returncode:
             raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
         return json.loads(result.stdout)
     cmd = (child_command("voxbridge.windows_devices") if sys.platform == "win32"
            else child_command("adapters.linux.bridge", "devices", "--json-devices"))
-    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=12)
+    result = discover(cmd, cwd=ROOT)
     if result.returncode:
         raise ValueError("Device discovery failed. Check native adapter, audio service and dependencies.")
     if sys.platform.startswith("linux"):

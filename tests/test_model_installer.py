@@ -1,3 +1,4 @@
+import json
 import hashlib
 import io
 from pathlib import Path
@@ -8,6 +9,23 @@ from urllib.error import HTTPError
 import zipfile
 
 from scripts import install_models as installer
+from voxbridge.manifest import verify_manifest
+
+
+def make_bundle(root, files, component="whisper-base"):
+    """Minimal manifest + files with valid hashes and license provenance."""
+    root.mkdir(parents=True, exist_ok=True)
+    hashes = {}
+    for name, data in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    manifest = {"files": hashes, "repositories": {},
+                "licenses": [{"component": component, "source": "https://example.com/pkg.tar",
+                              "artifacts": sorted(files), "components": [component]}]}
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest
 
 
 class Response(io.BytesIO):
@@ -99,6 +117,70 @@ class ModelInstallerTests(unittest.TestCase):
             (stage / "whisper-base" / "model.bin").write_bytes(b"weights")
             with self.assertRaisesRegex(RuntimeError, "No license artifacts"):
                 installer.license_records(stage)
+
+    def test_verify_accepts_intact_and_rejects_tampered_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "models"
+            make_bundle(root, {"whisper-base/model.bin": b"good"})
+            verify_manifest(root)
+            (root / "whisper-base/model.bin").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                verify_manifest(root)
+
+    def test_verify_rejects_manifest_traversal_and_missing_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "models"
+            make_bundle(root, {"whisper-base/model.bin": b"good"})
+            manifest_path = root / "manifest.json"
+            for bad in ("../evil.bin", "/etc/passwd", "whisper-base/..\\evil.bin"):
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["files"][bad] = "a" * 64
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Invalid manifest entry"):
+                    verify_manifest(root)
+                manifest["files"].pop(bad)
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "whisper-base/model.bin").unlink()
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                verify_manifest(root)
+
+    def test_import_rejects_tampered_source_and_symlinked_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "models"
+            source = Path(tmp) / "source"
+            make_bundle(source, {"whisper-base/model.bin": b"good"})
+            (source / "whisper-base/model.bin").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                installer.change_bundle(root, "import", component="whisper-base", source=source)
+            self.assertFalse((root / "manifest.json").exists())
+            # A symlink escaping the source bundle fails containment in verify.
+            escaping = Path(tmp) / "escaping"
+            make_bundle(escaping, {"whisper-base/model.bin": b"payload"})
+            outside = Path(tmp) / "outside.bin"
+            outside.write_bytes(b"payload")
+            (escaping / "whisper-base/model.bin").unlink()
+            (escaping / "whisper-base/model.bin").symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                installer.change_bundle(root, "import", component="whisper-base", source=escaping)
+            self.assertFalse((root / "manifest.json").exists())
+            # An internal symlink still never gets copied: files are copied as content.
+            linked = Path(tmp) / "linked"
+            make_bundle(linked, {"whisper-base/model.bin": b"payload"})
+            inside = linked / "whisper-base" / "payload.bin"
+            inside.write_bytes(b"payload")
+            (linked / "whisper-base/model.bin").unlink()
+            (linked / "whisper-base/model.bin").symlink_to(inside)
+            with self.assertRaisesRegex(ValueError, "Invalid managed file"):
+                installer.change_bundle(root, "import", component="whisper-base", source=linked)
+            self.assertFalse((root / "manifest.json").exists())
+
+    def test_install_refuses_existing_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "models"
+            destination.mkdir()
+            with patch.object(installer, "require_model_python"):
+                with self.assertRaisesRegex(RuntimeError, "Destination exists"):
+                    installer.install(destination)
 
 
 if __name__ == "__main__":
