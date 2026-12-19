@@ -197,6 +197,10 @@ def main(screenshots=None):
             desktop.locator("#mine").select_option("en")
             assert desktop.locator("#outMode").input_value() == "normalize"
             desktop.locator('[data-tab="practice"]').click()
+            assert not desktop.locator('#practice-config option[value="glossary.example"]').count()
+            desktop.locator("#practice-language").select_option("es")
+            assert not desktop.locator('#practice-config option[value="flite-en"]').count()
+            desktop.locator("#practice-language").select_option("en")
             desktop.locator("#practice-config").select_option("flite-en")
             desktop.locator("#practice-text").fill("I have no blockers today.")
             desktop.locator("#practice-run").click()
@@ -211,7 +215,12 @@ def main(screenshots=None):
             mobile.goto(url)
             mobile.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert mobile.locator(".sidebar").bounding_box()["height"] < 160
+            assert mobile.locator("#start").bounding_box()["y"] < mobile.locator(".transcript").bounding_box()["y"]
             capture(mobile,"06-narrow")
+            for tab in ("settings", "files", "hex", "practice", "live"):
+                mobile.locator(f'[data-tab="{tab}"]').click()
+                assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
             mobile.locator('[data-tab="models"]').click()
             capture(mobile,"07-narrow-models")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -243,6 +252,15 @@ def main(screenshots=None):
             desktop.locator("[data-stage=translation]").click()
             assert desktop.locator("#model-cards button[aria-pressed=true]").get_attribute("data-profile")=="cloud.example"
             capture(desktop,"08-models-light")
+            desktop.locator('[data-stage="clone"]').click()
+            desktop.locator('[data-profile="voice-clone.example"]').click()
+            desktop.locator('[data-tab="live"]').click()
+            assert "XTTS" in desktop.locator("#live-check").inner_text()
+            desktop.locator("#live-check button").click()
+            assert desktop.locator('[data-stage="voice"]').get_attribute("aria-pressed") == "true"
+            assert desktop.locator("#model-use").input_value() == "listen"
+            desktop.locator('[data-profile="installed.example"]').click()
+            assert "XTTS" not in desktop.locator("#live-check").text_content()
             assert not errors, errors
             browser.close()
     finally:

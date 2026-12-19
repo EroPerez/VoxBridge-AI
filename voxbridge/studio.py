@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-from .model_studio import PRESETS, inventory, preferences, hex_catalog, compose, bundle_info
+from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, compose, bundle_info
 from .pipeline import Route
 from .providers import load_config, text_limit
 from .history import HistoryStore, default_db, unlock_passphrase
@@ -519,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             self.reply(404, {"error": "Not found"})

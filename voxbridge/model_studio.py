@@ -40,6 +40,49 @@ def valid(key, value, configs):
     return key in ("callPreset", "listenPreset", "filePreset") and value in PRESETS
 
 
+def practice_voices(root, configs, platform):
+    """Expose only configured local synthesis providers, including TTS-only profiles."""
+    voices = []
+    for name, path in sorted(configs.items()):
+        cfg, base = load_config(root / path)
+        if cfg.get("profile", "local") != "local":
+            continue
+        spec = cfg.get("tts", {})
+        provider = spec.get("provider", "piper")
+        if provider == "flite" and platform.startswith("linux"):
+            languages = ["en"]
+        elif provider == "piper" and spec.get("voices"):
+            languages = sorted(set(spec["voices"]) & {"en", "es"})
+        elif provider == "xtts":
+            languages = ["en", "es"]
+        else:
+            continue
+        if languages:
+            voices.append(dict(id=name, provider=provider, languages=languages,
+                               missing=voice_requirements(spec, base)))
+    return voices
+
+
+def voice_requirements(voice, base):
+    missing = []
+    kind = voice.get("provider", "piper")
+    if kind == "piper":
+        files = voice.get("voices", {})
+        if not files or any(not (base / (path + suffix)).is_file()
+                            for path in files.values() for suffix in ("", ".json")):
+            missing.append("Piper")
+    elif kind == "xtts":
+        if voice.get("consent") != "own_or_authorized_voice":
+            missing.append("autorización")
+        if not (base / voice.get("config", "")).is_file() or not (
+                voice.get("model") and (base / voice["model"]).is_dir()):
+            missing.append("XTTS")
+        reference = voice.get("reference_vault") or voice.get("reference_wav")
+        if not reference or not (base / reference).is_file():
+            missing.append("muestra de voz")
+    return missing
+
+
 def inventory(root, configs):
     result = []
     for name, path in sorted(configs.items()):
@@ -66,13 +109,7 @@ def inventory(root, configs):
             for pair, spec in cfg.get("translation", {}).items():
                 if not (base / spec["model"] / "model.bin").is_file():
                     missing.append(pair)
-        if kind == "piper" and any(not (base / file).is_file() for file in voice.get("voices", {}).values()):
-            missing.append("Piper")
-        if kind == "xtts":
-            if voice.get("consent") != "own_or_authorized_voice":
-                missing.append("autorización")
-            if not (base / voice.get("config", "")).is_file():
-                missing.append("XTTS")
+        missing.extend(voice_requirements(voice, base))
         result.append(dict(id=name, engine=engine, hex=hex_engine, missing=missing,
                            hybrid=cfg.get("profile") == "hybrid", voice=kind,
                            remoteAsr=cloud.get("asr") is True,

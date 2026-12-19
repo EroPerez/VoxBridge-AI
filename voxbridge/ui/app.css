@@ -169,3 +169,51 @@ footer{margin-top:9px}
  .route select{padding-inline:3px}
 }
 #input-hint{margin:0 0 9px;color:var(--blue);font-size:12px}
+
+/* Keep the six destinations visible without a drawer on small screens. */
+.nav b,.nav em{font:inherit}
+.nav em{display:none}
+.nav span{flex:none}
+.model-check:not([hidden]){
+ display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
+ margin:8px 0;padding:7px 10px;border-radius:9px;border:1px solid #825e30;
+ font-size:12px;line-height:1.45;overflow-wrap:anywhere;background:#302519;color:#ffd691
+}
+.model-check .secondary{padding:6px 9px;font-size:12px}
+#model-cards .incomplete small:last-child,#voice-help{color:#ffd691}
+[data-theme=light] .model-check{background:#fff5da;border-color:#c59138;color:#714500}
+[data-theme=light] :is(#model-cards .incomplete small:last-child,#voice-help,.session .notice){color:#814800}
+#file-languages,#hex-models{margin-top:10px}
+#file-direction{color:var(--text);white-space:nowrap}
+#practice audio{max-width:100%}
+#practice .workspace{min-width:0;margin:0}
+#practice:not([hidden]){display:grid;gap:12px;align-items:start}
+@media(min-width:1050px){
+ #practice:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:761px) and (max-width:1199px){
+ .nav{font-size:12px;gap:6px;padding-inline:5px}
+ .nav span{width:17px}
+}
+@media(max-width:760px){
+ .sidebar nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+ .nav{justify-content:center;padding:4px;gap:5px}
+ .nav b{display:none}.nav em{display:inline}
+ .sidebar .brand{font-size:17px;gap:8px;margin-bottom:5px;letter-spacing:-.6px}
+ .sidebar .brand span{display:inline;margin-left:8px;letter-spacing:2px}
+ .sidebar .mark{width:32px;height:32px;border-radius:10px}
+ .sidebar .mark i{transform:scaleY(.75)}
+ .sidebar{padding:7px 10px}
+ header{flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:7px}
+ header h1{font-size:18px;line-height:1.2}
+ header .header-status{margin:0;gap:5px}
+ #theme{padding-inline:6px}
+ .right-column .session{order:-1}
+ .transcript{min-height:180px}
+ .model-check .secondary,#file-languages,#hex-models,.workspace select,.workspace .primary{min-height:44px}
+ .model-check span{flex:1 1 155px}
+}
+@media(max-width:359px){
+ .sidebar .nav span{display:none}
+ .routes{grid-template-columns:1fr}
+}

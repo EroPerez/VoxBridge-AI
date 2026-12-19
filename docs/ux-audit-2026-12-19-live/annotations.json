@@ -1,0 +1,58 @@
+[
+  {
+    "image": "assets/clone.jpg",
+    "out": "assets/clone-annotated.png",
+    "marks": [
+      {
+        "id": "F-07",
+        "sev": 3,
+        "x": 0.11,
+        "y": 0.62,
+        "w": 0.86,
+        "h": 0.33
+      }
+    ]
+  },
+  {
+    "image": "assets/narrow.jpg",
+    "out": "assets/narrow-annotated.png",
+    "marks": [
+      {
+        "id": "F-09",
+        "sev": 2,
+        "x": 0.01,
+        "y": 0.004,
+        "w": 0.96,
+        "h": 0.315
+      }
+    ]
+  },
+  {
+    "image": "assets/live.jpg",
+    "out": "assets/live-annotated.png",
+    "marks": [
+      {
+        "id": "F-10",
+        "sev": 1,
+        "x": 0.41,
+        "y": 0.42,
+        "w": 0.37,
+        "h": 0.22
+      }
+    ]
+  },
+  {
+    "image": "assets/stream.jpg",
+    "out": "assets/stream-annotated.png",
+    "marks": [
+      {
+        "id": "P-02",
+        "sev": 0,
+        "x": 0.026,
+        "y": 0.22,
+        "w": 0.93,
+        "h": 0.25
+      }
+    ]
+  }
+]
