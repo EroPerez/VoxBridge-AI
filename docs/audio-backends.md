@@ -23,6 +23,13 @@ and input ports (consuming nodes: speakers) to sinks, excludes `voxbridge_*`
 virtual clients, and fails closed — no partial JSON — when libjack, the
 server, or port introspection is unavailable. Note that some PipeWire libjack
 builds resolve no port names at all; the bridge detects that and refuses.
+Measured on Fedora 45 (2026-12-19): PipeWire's libjack (1.6.12) opens clients
+and reports rate/buffer correctly but `jack_port_name` resolves nothing — not
+even the caller's own registered ports (verified in C and ctypes, with and
+without `pw-jack`). The distro jackd 1.9.22 offers no usable master driver in
+this environment (`dummy` rejects master mode; no `alsa`/`netone` drivers; no
+`jackdbus`). Live `run_conformance` therefore skips on such hosts and runs
+wherever a server with working port introspection exists.
 
 ## 1. Discovery contract
 
