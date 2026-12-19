@@ -259,6 +259,9 @@ def classify_log(line):
     if line.startswith("Call speaker:"):
         return "info", "routing", "route_speaker"
     lower=line.lower()
+    # Recoverable adapter notices (route grace, stream reconnect) are warnings.
+    if lower.startswith("voxbridge: audio ") and ("retrying" in lower or "reconnecting" in lower):
+        return "warning", "runtime", None
     if lower.startswith(("voxbridge:", "error:", "traceback", "fatal", "exception")):
         return "error", "runtime", None
     if lower.startswith(("warning", "cleanup warning", "warn:", "deprecationwarning")):

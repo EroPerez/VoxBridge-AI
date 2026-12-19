@@ -1,5 +1,6 @@
 import argparse
 import importlib.util
+import io
 import os
 from pathlib import Path
 import struct
@@ -30,6 +31,40 @@ class FakePulse(bridge.Pulse):
             return "".join(f"{m.get('index','')}\t{m.get('name','')}\t{m.get('argument','')}\n"
                            for m in self.data.get("modules",[]))
         return ""
+
+class FakeAudioProc:
+    """Real pipes plus a poll() switch, so pump can be driven without spawning."""
+    def __init__(self,capture,rc=None):
+        self.rc=rc
+        r,w=os.pipe()
+        if capture:
+            self.stdout=os.fdopen(r,"rb",buffering=0);self.stdin=None;self.peer=w
+        else:
+            self.stdin=os.fdopen(w,"wb",buffering=0);self.stdout=None;self.peer=r
+    def poll(self): return self.rc
+    def close(self):
+        for f in (self.stdout,self.stdin):
+            if f is not None:
+                try:f.close()
+                except OSError:pass
+        try: os.close(self.peer)
+        except OSError: pass
+
+class RevivePulse:
+    """Fake audio server whose node indices and spawn behaviour are scripted."""
+    def __init__(self,node=77,node_error=None,die_on_spawn=False):
+        self.prefix="voxbridge_t";self.spawned=[]
+        self.node=node;self.node_error=node_error;self.die_on_spawn=die_on_spawn
+    def spawn(self,capture,device,suffix):
+        rc=1 if self.die_on_spawn else None
+        p=FakeAudioProc(capture,rc=rc)
+        self.spawned.append(p)
+        return p,self.prefix+"_"+suffix
+    def device(self,kind,name):
+        if self.node_error: raise self.node_error
+        return self.node
+    index=device
+    def validate_routes(self,expected,allow_missing=False): return True
 
 class LinuxBridgeTests(unittest.TestCase):
     def test_native_duplex(self):
@@ -97,6 +132,7 @@ class LinuxBridgeTests(unittest.TestCase):
 
     def test_listen_only_opens_no_microphone_or_outgoing_sink(self):
         pulse=Mock()
+        pulse.prefix="voxbridge_session"
         pulse.device.return_value=12
         pulse.virtual_sink.return_value="voxbridge_session_call_audio"
         pulse.index.return_value=14
@@ -115,8 +151,11 @@ class LinuxBridgeTests(unittest.TestCase):
         pulse.virtual_sink.assert_called_once_with("call_audio")
         self.assertEqual(pulse.spawn.call_args_list[0].args,(True,"voxbridge_session_call_audio.monitor","capture_remote"))
         self.assertEqual(pulse.spawn.call_args_list[1].args,(False,"physical","listen_remote"))
-        self.assertIsNone(pump.call_args.args[2][0])
-        self.assertIsNone(pump.call_args.args[3][0])
+        streams=pump.call_args.args[2]
+        self.assertEqual([st.role for st in streams],["capture_remote","listen_remote"])
+        expected=pump.call_args.args[3]
+        self.assertEqual(list(expected[0][2]),["voxbridge_session_capture_remote"])
+        self.assertEqual(list(expected[1][2]),["voxbridge_session_listen_remote"])
         pulse.close.assert_called_once()
 
     def test_listen_only_pcm_pump_uses_remote_channel(self):
@@ -147,16 +186,68 @@ class LinuxBridgeTests(unittest.TestCase):
             try:received.extend(os.read(output_read,640))
             except BlockingIOError:pass
             return len(received)>=640 or time.monotonic()>deadline
+        class PlainStream:
+            def __init__(self,capture,slot,proc):
+                self.capture=capture;self.slot=slot;self.proc=proc
+                self.name="voxbridge_test";self.deaths=0;self.waiting=False
+                self.waiting_since=0.0;self.last_try=0.0
+        streams=[PlainStream(True,1,SimpleNamespace(stdout=source,poll=lambda:None)),
+                 PlainStream(False,1,SimpleNamespace(stdin=sink,poll=lambda:None))]
         try:
             os.write(input_write,raw)
             bridge.pump(SimpleNamespace(children=[],validate_routes=lambda *_:True),core,
-                        [None,SimpleNamespace(stdout=source)],[None,SimpleNamespace(stdin=sink)],
-                        [],stopping,Processor())
+                        streams,[],stopping,Processor())
             self.assertEqual(seen,[(1,raw)])
             self.assertEqual(bytes(received),synthesized)
         finally:
             core.close();source.close();sink.close()
             os.close(input_write);os.close(output_read)
+
+    def test_pump_respawns_killed_stream_and_revalidates_route(self):
+        # A killed stream (Bluetooth profile switch) is re-spawned against the
+        # same explicit device and its route re-validated on the new node.
+        fp=RevivePulse(node=88)
+        cap=bridge.Stream(fp,"capture_mic",True,"phys_mic",0)
+        play=bridge.Stream(fp,"listen_remote",False,"phys_head",1)
+        expected=[("source-outputs","source",{cap.name:77}),("sink-inputs","sink",{play.name:77})]
+        cap.proc.rc=1
+        ticks={"n":0}
+        def stopping():
+            ticks["n"]+=1
+            return ticks["n"]>12
+        err=io.StringIO()
+        try:
+            with patch("sys.stderr",err):
+                bridge.pump(fp,None,[cap,play],expected,stopping)
+            self.assertEqual(len(fp.spawned),3)  # two initial children + one respawn
+            self.assertEqual(expected[0][2][cap.name],88)  # route re-validated on the new node
+            self.assertFalse(cap.waiting)
+            self.assertIn("reconnecting to phys_mic",err.getvalue())
+        finally:
+            for p in fp.spawned: p.close()
+
+    def test_pump_reconnect_grace_then_fails_closed(self):
+        fp=RevivePulse(node_error=bridge.BridgeError("Unknown or ambiguous sources device: gone"))
+        cap=bridge.Stream(fp,"capture_mic",True,"gone_mic",0)
+        expected=[("source-outputs","source",{cap.name:77}),("sink-inputs","sink",{})]
+        cap.proc.rc=1
+        try:
+            with patch("sys.stderr"), patch.object(bridge,"RECONNECT_GRACE_S",0.3):
+                with self.assertRaisesRegex(bridge.BridgeError,"could not reconnect"):
+                    bridge.pump(fp,None,[cap],expected,lambda:False)
+        finally:
+            for p in fp.spawned: p.close()
+
+    def test_pump_gives_up_after_bounded_respawns(self):
+        fp=RevivePulse(die_on_spawn=True)
+        cap=bridge.Stream(fp,"capture_mic",True,"phys_mic",0)
+        expected=[("source-outputs","source",{cap.name:77}),("sink-inputs","sink",{})]
+        try:
+            with patch("sys.stderr"), patch.object(bridge,"MAX_RESPAWNS",1):
+                with self.assertRaisesRegex(bridge.BridgeError,"died 2 times"):
+                    bridge.pump(fp,None,[cap],expected,lambda:False)
+        finally:
+            for p in fp.spawned: p.close()
 
     def test_route_validation(self):
         p=FakePulse()
