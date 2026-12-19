@@ -43,7 +43,7 @@ header p,.hero p,.card-head p:not(.audio p){display:none}
 .card-head,.session .card-head,.audio .card-head{margin-bottom:7px;align-items:center}
 .card h3{font-size:16px}
 .route{padding:9px}
-.route-top{margin:0}
+.route-top{margin:0;min-height:52px}
 .route-icon{width:26px;height:26px;font-size:var(--icon-sm)}
 label,.check{margin:6px 0 4px}
 .route select{min-height:34px;padding:7px;font-size:var(--fs-caption)}
