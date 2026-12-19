@@ -95,3 +95,23 @@ These properties depend on the session manager; no automatic reconnect or
 global audio routing changes are made. Reconnect the desired headset, detect
 devices and explicitly start a new session. Old virtual modules are removed
 only when the exact generated sink name and module ownership can be verified.
+
+## Route churn and module hygiene
+
+Two failure modes measured on PipeWire-Pulse were fixed together:
+
+- **Transient route churn no longer kills sessions instantly.** Call apps
+  reconfigure audio for a moment (device switches, room joins), and a virtual
+  node can blink out of the graph. `validate_routes` now records a miss and
+  announces it once on stderr (*"Audio route X …; retrying for 3 s"*), giving
+  the node a bounded 3-second grace to return. Only a route that stays lost
+  past the grace fails closed with the original message, so the session never
+  dies on a transient blip and never runs degraded silently.
+- **Virtual modules no longer leak on shutdown.** PipeWire-Pulse's module
+  JSON carries no `index` key, so the ownership check that gated
+  `unload-module` could never match and every session left its
+  `module-null-sink` modules behind. Cleanup now takes indices from the short
+  listing (`pactl list short modules`) and matches ownership by the unique
+  generated `sink_name` argument, falling back to the sink's `owner_module`
+  when a server echoes an empty argument. Sessions that are hard-killed can
+  still orphan modules; those are swept by hand, never silently.
