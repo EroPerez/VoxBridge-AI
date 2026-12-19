@@ -189,6 +189,28 @@ During an active session, **Escape** stops capture immediately — the same
 action as the ■ Detener button, and both buttons advertise the shortcut. The
 shortcut stands down while a dialog, a device list or a text field has focus.
 
+### External processing (cloud)
+
+Hybrid profiles can send speech or text to an external provider instead of the
+local models. It is always explicit and never silent:
+
+* Opt in with the "Autorizar procesamiento externo para perfil híbrido"
+  checkbox in Configuración (or `--allow-cloud` on the CLI); the per-session
+  confirmation dialog repeats the choice.
+* Choose the provider in Configuración → "Proveedor de procesamiento externo":
+  OpenAI, OpenAI-compatible (your own gateway; the base URL must be HTTPS or
+  loopback), Anthropic or Google Gemini. The model fields set the
+  transcription and translation models per provider.
+* API keys live in the OS keyring (Guardar clave / Quitar clave) or fall back
+  to the provider environment variable (`OPENAI_API_KEY`,
+  `VOXBRIDGE_CLOUD_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`). Keys are
+  never written to config files and never returned by the Studio API.
+* Anthropic does not expose audio transcription: enabling cloud ASR with
+  Anthropic fails closed at startup. Keep transcription local in that case.
+* There is no silent fallback to local or to another provider: a provider
+  error ends the phrase visibly, and local processing never connects to these
+  endpoints (contract tests in `tests/test_egress_contracts.py`).
+
 ### Model Studio
 
 * Elige llamadas, contenido o archivos. Elige por separado transcripción,

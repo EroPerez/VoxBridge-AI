@@ -5,15 +5,20 @@ available because Hex and Studio are local-only services by design. Subprocess
 egress (FFmpeg, Hex CLI) is out of scope here and covered by the strict
 network-namespace launcher instead.
 """
+import json
+import os
 import socket
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from voxbridge import __main__ as cli
 from voxbridge.pipeline import Route, process
-from voxbridge.providers import ProviderError, Providers, load_providers
+from voxbridge.providers import (ProviderError, Providers, load_providers, CLOUD_PROVIDERS,
+                                 CLOUD_DEFAULTS, Cloud)
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTERNAL = ("192.0.2.1", 443)  # TEST-NET-1: no DNS resolution needed
@@ -122,6 +127,32 @@ class EgressContractTest(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 load_providers(ROOT / "configs/cloud.example.json", False, ("asr",))
         self.assertEqual(guard.attempts, [])
+
+    def test_cloud_provider_init_never_connects(self):
+        # Constructing a provider only resolves the key from keyring/env; the
+        # first packet must belong to an explicit transcribe/translate call.
+        fake = types.ModuleType("openai")
+        fake.OpenAI = lambda **kwargs: None
+        with tempfile.TemporaryDirectory() as tmp:
+            for provider, base in CLOUD_PROVIDERS.items():
+                cfg = dict(CLOUD_DEFAULTS, provider=provider, base_url=base or "https://gw.example/v1")
+                env = {cfg["api_key_env"]: "test-key"}
+                modules = {"openai": fake} if provider.startswith("openai") else {}
+                with self.subTest(provider=provider), EgressGuard() as guard, \
+                        patch("voxbridge.voice_vault.trusted_keyring", side_effect=ValueError), \
+                        patch.dict(os.environ, env, clear=False), patch.dict(sys.modules, modules):
+                    Cloud(cfg)
+                self.assertEqual(guard.attempts, [])
+
+    def test_hybrid_consent_is_required_for_every_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for provider in CLOUD_PROVIDERS:
+                config = Path(tmp) / (provider + ".json")
+                config.write_text(json.dumps({"profile": "hybrid", "cloud": {"asr": True, "translation": True}}))
+                with self.subTest(provider=provider), EgressGuard() as guard:
+                    with self.assertRaises(ProviderError):
+                        load_providers(config, False, ("asr",))
+                self.assertEqual(guard.attempts, [])
 
 
 if __name__ == "__main__":
