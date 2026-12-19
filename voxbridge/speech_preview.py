@@ -11,8 +11,12 @@ def main():
         providers = load_providers(sys.argv[1], False, ("tts",))
         sys.stdout.buffer.write(wav_bytes(providers.tts.speak(text, sys.argv[2])))
         return 0
-    except Exception:
-        print("Speech preview failed; verify local synthesis model and dependencies.", file=sys.stderr)
+    except Exception as exc:
+        # Curated reason only (ProviderError text with paths removed); anything
+        # else stays generic so text and file paths never reach diagnostics.
+        from .live import safe_detail
+        detail = safe_detail(exc) or type(exc).__name__
+        print("Speech preview failed: " + detail, file=sys.stderr)
         return 1
 
 

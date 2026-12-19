@@ -476,6 +476,34 @@ class PartialStreamTest(unittest.TestCase):
             proc.accept(0, voiced)
         self.assertEqual(proc.requests.put_nowait.call_count, 1)
 
+    def test_full_queue_skips_the_phrase_instead_of_stopping_the_session(self):
+        proc = self.processor()
+        proc.json_events = True
+        proc.requests.put_nowait.side_effect = queue.Full
+        voiced = struct.pack("<320h", *([1000] * 320))
+        silence = bytes(640)
+        with patch("builtins.print") as out:
+            for _ in range(10):
+                proc.accept(0, voiced)
+            for _ in range(20):
+                proc.accept(0, silence)
+        self.assertEqual(proc.dropped, 1)
+        self.assertIn('"type": "dropped"', out.call_args_list[0].args[0])
+
+    def test_stalled_worker_still_stops_the_session(self):
+        from voxbridge.live import STALL_SECONDS
+        proc = self.processor()
+        proc.requests.put_nowait.side_effect = queue.Full
+        proc.last_progress = 0.0
+        voiced = struct.pack("<320h", *([1000] * 320))
+        silence = bytes(640)
+        with patch("voxbridge.live.time.monotonic", return_value=STALL_SECONDS + 5.0):
+            for _ in range(10):
+                proc.accept(0, voiced)
+            with self.assertRaises(ProviderError):
+                for _ in range(20):
+                    proc.accept(0, silence)
+
     def test_original_and_mute_routes_never_stream_partials(self):
         proc = self.processor()
         proc.routes = (Route("es", "es", "original"), Route("en", "en", "mute"))

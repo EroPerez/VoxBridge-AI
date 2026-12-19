@@ -43,6 +43,32 @@ class DefaultOutput:
     def set_default(self, name: str) -> None:
         raise NotImplementedError
 
+    # Per-application routing: move only a chosen app (the meeting client) to
+    # the session endpoints instead of changing the system defaults.
+    supports_apps = False
+
+    def apps(self) -> list:
+        raise OutputUnavailable("El enrutamiento por aplicación no está disponible aquí.")
+
+    def move_app(self, app: str, sink: str, source: str) -> list:
+        raise OutputUnavailable("El enrutamiento por aplicación no está disponible aquí.")
+
+    def restore_apps(self, moved: list) -> None:
+        raise OutputUnavailable("El enrutamiento por aplicación no está disponible aquí.")
+
+    # Default *input* (microphone). Call sessions need both directions so the
+    # meeting app talks to VoxBridge without hand-picking devices.
+    supports_input = False
+
+    def current_input(self) -> str:
+        raise OutputUnavailable("El control de la entrada predeterminada no está disponible aquí.")
+
+    def verify_input(self, name: str, virtual: bool = False) -> None:
+        raise OutputUnavailable("El control de la entrada predeterminada no está disponible aquí.")
+
+    def set_default_input(self, name: str) -> None:
+        raise OutputUnavailable("El control de la entrada predeterminada no está disponible aquí.")
+
 
 class LinuxOutput(DefaultOutput):
     """PipeWire-Pulse/PulseAudio default sink via pactl (supported)."""
@@ -67,6 +93,73 @@ class LinuxOutput(DefaultOutput):
     def set_default(self, name: str) -> None:
         self.pulse.command("set-default-sink", name)
 
+    supports_input = True
+    supports_apps = True
+
+    @staticmethod
+    def _app_name(stream):
+        props = stream.get("properties") or {}
+        name = " ".join(str(props.get("application.name") or "").split())[:80]
+        if (not name or name == "VoxBridge"
+                or str(props.get("media.name", "")).startswith("voxbridge_")):
+            return ""
+        return name
+
+    def apps(self) -> list:
+        found = {}
+        for kind, key in (("sink-inputs", "playback"), ("source-outputs", "capture")):
+            for stream in self.pulse.listing(kind):
+                name = self._app_name(stream)
+                if name:
+                    found.setdefault(name, {"name": name, "playback": 0, "capture": 0})[key] += 1
+        return sorted(found.values(), key=lambda a: a["name"].lower())
+
+    def move_app(self, app: str, sink: str, source: str) -> list:
+        """Move *app*'s streams to the session endpoints; return what moved, for restore."""
+        if not app or len(app) > 80:
+            raise ValueError("Selecciona una aplicación.")
+        moved = []
+        plan = (("sink-inputs", "move-sink-input", "sink", "sinks", sink),
+                ("source-outputs", "move-source-output", "source", "sources", source))
+        try:
+            for kind, command, field, group, destination in plan:
+                dest_index = self.pulse.index(group, destination)
+                for stream in self.pulse.listing(kind):
+                    if self._app_name(stream) != app or stream.get(field) in (dest_index, str(dest_index)):
+                        continue
+                    self.pulse.command(command, str(stream["index"]), destination)
+                    moved.append((kind, stream["index"], dest_index, stream.get(field)))
+        except BaseException:
+            self.restore_apps(moved)
+            raise
+        return moved
+
+    def restore_apps(self, moved: list) -> None:
+        errors = []
+        for kind, index, dest_index, previous in moved:
+            command, field = (("move-sink-input", "sink") if kind == "sink-inputs"
+                              else ("move-source-output", "source"))
+            try:
+                live = [s for s in self.pulse.listing(kind) if s.get("index") == index]
+                # Streams that vanished or that the user moved again are left alone.
+                if live and live[0].get(field) in (dest_index, str(dest_index)):
+                    self.pulse.command(command, str(index), str(previous))
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise RuntimeError("No se pudo devolver la aplicación a sus dispositivos.")
+
+    def current_input(self) -> str:
+        return self.pulse.command("get-default-source").strip()
+
+    def verify_input(self, name: str, virtual: bool = False) -> None:
+        # Exactly one source must carry this name. The session's own endpoint
+        # is a sink monitor, which the physical-device lookup rejects.
+        self.pulse.index("sources", name)
+
+    def set_default_input(self, name: str) -> None:
+        self.pulse.command("set-default-source", name)
+
 
 class WindowsOutput(DefaultOutput):
     """WASAPI default render endpoint via pycaw (experimental, F1-02)."""
@@ -90,22 +183,25 @@ class WindowsOutput(DefaultOutput):
         self.utilities = AudioUtilities
         self.policy_iid = IAudioPolicyConfig._iid_
         self.flow = DATAFLOW_RENDER
+        self.capture_flow = 1  # EDataFlow.eCapture
         self.state = DEVICE_STATE_ACTIVE
 
-    def _endpoints(self):
+    supports_input = True
+
+    def _endpoints(self, flow=None):
         try:
-            return list(self.utilities.EnumerateAudioDevices(self.flow, self.state))
+            return list(self.utilities.EnumerateAudioDevices(self.flow if flow is None else flow, self.state))
         except AttributeError as exc:  # pragma: no cover - hardware-bound path
             raise OutputUnavailable(
                 "La versión de pycaw instalada no expone la enumeración de "
                 "endpoints; se requiere validación en hardware real (F1-02)."
             ) from exc
 
-    def _endpoint(self, name: str):
-        for device in self._endpoints():
+    def _endpoint(self, name: str, flow=None):
+        for device in self._endpoints(flow):
             if getattr(device, "id", "") == name:
                 return device
-        raise ValueError("La salida indicada no existe en Windows.")
+        raise ValueError("El dispositivo indicado no existe en Windows.")
 
     def current(self) -> str:
         return str(self.utilities.GetSpeakers().id)
@@ -117,6 +213,17 @@ class WindowsOutput(DefaultOutput):
         device = self._endpoint(name)
         policy = device.Activate(self.policy_iid, self.CLSCTX_ALL, None)
         policy.SetDefaultEndpoint(name, self.flow, self.CLSCTX_ALL)
+
+    def current_input(self) -> str:  # pragma: no cover - hardware-bound path
+        return str(self.utilities.GetMicrophone().id)
+
+    def verify_input(self, name: str, virtual: bool = False) -> None:
+        self._endpoint(name, self.capture_flow)
+
+    def set_default_input(self, name: str) -> None:  # pragma: no cover - hardware-bound path
+        device = self._endpoint(name, self.capture_flow)
+        policy = device.Activate(self.policy_iid, self.CLSCTX_ALL, None)
+        policy.SetDefaultEndpoint(name, self.capture_flow, self.CLSCTX_ALL)
 
 
 class MacOutput(DefaultOutput):
@@ -148,6 +255,7 @@ class MacOutput(DefaultOutput):
         # kAudioHardwarePropertyDevices ('dfps') / kAudioObjectPropertyName
         # ('lnam') as four-character codes, with the SDK constants when present.
         self.sel_default = self._sel("dhlc", "kAudioHardwarePropertyDefaultOutputDevice")
+        self.sel_default_in = self._sel("dIn ", "kAudioHardwarePropertyDefaultInputDevice")
         self.sel_devices = self._sel("dfps", "kAudioHardwarePropertyDevices")
         self.sel_name = self._sel("lnam", "kAudioObjectPropertyName")
 
@@ -207,6 +315,28 @@ class MacOutput(DefaultOutput):
         size = ctypes.c_uint32(ctypes.sizeof(value))
         self.set(self.system, ctypes.byref(addr), 0, None, size, ctypes.byref(value))
 
+    supports_input = True
+
+    def current_input(self) -> str:  # pragma: no cover - hardware-bound path
+        return str(self._get_uint(self.system, self.sel_default_in))
+
+    def verify_input(self, name: str, virtual: bool = False) -> None:
+        self.verify(name, virtual)
+
+    def set_default_input(self, name: str) -> None:  # pragma: no cover - hardware-bound path
+        import ctypes
+
+        try:
+            device_id = int(name)
+        except ValueError as exc:
+            raise ValueError("El dispositivo indicado no existe en macOS.") from exc
+        if device_id not in self._devices():
+            raise ValueError("El dispositivo indicado no existe en macOS.")
+        addr = self.address(mSelector=self.sel_default_in, mScope=self.scope, mElement=0)
+        value = ctypes.c_uint32(device_id)
+        size = ctypes.c_uint32(ctypes.sizeof(value))
+        self.set(self.system, ctypes.byref(addr), 0, None, size, ctypes.byref(value))
+
 
 _ADAPTERS = {"linux": LinuxOutput, "win32": WindowsOutput, "darwin": MacOutput}
 # Platforms whose adapter is validated and offered in Studio. Windows and
@@ -226,14 +356,17 @@ def capability() -> dict:
     """Report {available, reason} for the UI; fail closed off validated platforms."""
     adapter = next((a for p, a in _ADAPTERS.items() if sys.platform.startswith(p)), None)
     if adapter is None:
-        return {"available": False, "reason": "Plataforma sin control de salida del sistema."}
+        return {"available": False, "input": False, "apps": False, "reason": "Plataforma sin control de salida del sistema."}
     if not any(sys.platform.startswith(v) for v in VALIDATED):
         return {
             "available": False,
+            "input": False,
+            "apps": False,
             "reason": "Experimental en %s: pendiente de validación en hardware real." % sys.platform,
         }
     try:
-        controller()
+        adapter_ready = controller()
     except Exception as exc:
-        return {"available": False, "reason": str(exc)}
-    return {"available": True, "reason": ""}
+        return {"available": False, "input": False, "apps": False, "reason": str(exc)}
+    return {"available": True, "input": bool(adapter_ready.supports_input),
+            "apps": bool(adapter_ready.supports_apps), "reason": ""}

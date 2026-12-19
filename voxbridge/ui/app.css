@@ -503,6 +503,10 @@ footer{margin-top:9px}
 #route-ids{margin-top:9px}
 #route-ids summary{cursor:pointer;font-size:var(--fs-caption);color:var(--text-faint)}
 #system-output{display:grid;gap:6px;margin-top:10px}
+#app-route{display:grid;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line,rgba(127,127,127,.25))}
+#app-route label{font-size:var(--fs-body);font-weight:600}
+#app-route small{font-size:var(--fs-caption);line-height:1.45;color:var(--muted)}
+.app-row{display:grid;grid-template-columns:1fr auto auto;gap:6px}
 .switch-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 12px}
 .switch-row label{font-size:var(--fs-body);font-weight:600;cursor:pointer}
 .switch-row input{grid-row:1;grid-column:2}
