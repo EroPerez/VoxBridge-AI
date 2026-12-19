@@ -101,7 +101,10 @@ verify independent cables, no original audio leakage on processed routes,
 two-party simultaneous speech, hotplug recovery, long-call CPU/thermal load,
 clock drift, latency at the remote endpoint, pause/stop behavior, and
 consent. Run on actual Windows, Linux and macOS machines. Record evidence
-before signing or tagging a production release.
+before signing or tagging a production release. The pending hardware gates
+(Windows, macOS, Android, iOS, AEC acoustic tuning) have turnkey checklists
+with pass criteria and an evidence template in
+[hardware-validation.md](hardware-validation.md).
 
 ## Mobile scope
 
