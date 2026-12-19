@@ -25,6 +25,19 @@ typography:
     fontWeight: 740
     lineHeight: 1.15
     letterSpacing: "-1.1px"
+  metric:
+    fontFamily: "Segoe UI, system-ui, sans-serif"
+    fontSize: "32px"
+    fontFeature: "tabular-nums"
+  hero:
+    fontFamily: "Segoe UI, system-ui, sans-serif"
+    fontSize: "25px"
+    fontWeight: 700
+    letterSpacing: "-0.7px"
+  mobileTitle:
+    fontFamily: "Segoe UI, system-ui, sans-serif"
+    fontSize: "23px"
+    fontWeight: 700
   brand:
     fontFamily: "Segoe UI, system-ui, sans-serif"
     fontSize: "21px"
@@ -38,6 +51,10 @@ typography:
   body:
     fontFamily: "Segoe UI, system-ui, sans-serif"
     fontSize: "13px"
+    lineHeight: 1.5
+  caption:
+    fontFamily: "Segoe UI, system-ui, sans-serif"
+    fontSize: "12px"
     lineHeight: 1.5
   label:
     fontFamily: "Segoe UI, system-ui, sans-serif"
@@ -175,7 +192,7 @@ Plano con capas tonales: la profundidad se lee por superficie (--bg → --panel 
 
 Radios en escala de uso, no de escala decorativa: tags 6px → inputs 7px → botones 8px → rutas 10px → campos 11px → paneles 12px → tarjetas 13px → diálogos 20px → pills 30px. Todo lo de estado (status pill, tags de nivel, chips) es redondeado generoso (pill o ≥20px); todo lo de estructura (tarjetas, tarjetas de modo) usa la escala media. Iconos en contenedores de 33–44px con radio 9–13px.
 
-**Capas de implementación.** El CSS materializa el sistema en tres capas: colores semánticos (`--sunken`, `--field`, `--line-strong`, `--focus`, `--warn`…), tamaños (`--fs-label/caption/body/mobile-title`) y radios (`--r-tag` … `--r-pill`). Los valores de un solo uso (tintes por componente, sombras con alfa, tinte cálido de consentimiento) viven como literales locales a propósito: tokenizarlos inflaría el sistema sin reuso real.
+**Capas de implementación.** El CSS materializa el sistema en cuatro capas: colores semánticos (`--sunken`, `--field`, `--line-strong`, `--focus`, `--warn`…), tamaños de texto (`--fs-label/caption/body/mobile-title`), radios (`--r-tag` … `--r-pill`) y una **escala de iconos** (`--icon-sm/md/lg` = 15/20/22 px) para glifos, que no pertenece a la rampa de texto y no se le ajusta. Tras el snap-to-scale, toda talla de texto vive en la rampa o en `--fs-mobile-title` (23 px, títulos móviles); los overrides responsivos se ajustan al peldaño más próximo en vez de inventar tallas intermedias. Los valores de un solo uso (tintes por componente, sombras con alfa, tinte cálido de consentimiento) viven como literales locales a propósito: tokenizarlos inflaría el sistema sin reuso real.
 
 ## Components
 

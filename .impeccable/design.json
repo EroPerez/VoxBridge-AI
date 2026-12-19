@@ -160,6 +160,22 @@
       "label": {
         "displayName": "Label",
         "purpose": "Tags, niveles y timestamps; piso funcional 11px."
+      },
+      "mobileTitle": {
+        "displayName": "Mobile Title",
+        "purpose": "Títulos móviles (h1/hero ≤760px, timer ≤480px); peldaño 23 px de la rampa."
+      },
+      "metric": {
+        "displayName": "Metric",
+        "purpose": "Cronómetros y métricas grandes; tabular-nums obligatorio."
+      },
+      "hero": {
+        "displayName": "Hero",
+        "purpose": "Titular de la hero (25 px); un hero por vista."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Cuerpo de apoyo y descripciones (12 px, piso de cuerpo)."
       }
     },
     "shadows": [
