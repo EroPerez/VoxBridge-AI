@@ -2,6 +2,7 @@
 import multiprocessing as mp
 import json
 import queue
+import re
 import struct
 import time
 from .pipeline import Route,Segmenter,process_stream
@@ -9,6 +10,12 @@ from .providers import load_providers,ProviderError
 
 MAX_AGE=20
 MAX_QUEUE=4
+
+def safe_detail(exc,limit=160):
+    """Curated ProviderError text only; other exception types never leak their message."""
+    if not isinstance(exc,ProviderError):return ""
+    text=re.sub(r"(?:[A-Za-z]:)?[\\/][^\s:;,)\"']+","<ruta>",str(exc))
+    return " ".join(text.split())[:limit]
 
 def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
     try:
@@ -48,7 +55,7 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
             results.put(("done",ch,created,dict(metrics)),timeout=2)
     except Exception as exc:
         # Never put raw audio or provider exception text into diagnostics.
-        try:results.put(("error",type(exc).__name__),timeout=1)
+        try:results.put(("error",type(exc).__name__,safe_detail(exc)),timeout=1)
         except queue.Full:pass
 
 class LiveProcessor:
@@ -76,7 +83,10 @@ class LiveProcessor:
                     if not self.process.is_alive() or time.monotonic()>deadline:
                         raise ProviderError("Inference worker did not initialize")
                     continue
-                if msg[0]!="ready":raise ProviderError("Inference worker initialization failed ("+(str(msg[1])[:60] if msg[0]=="error" and len(msg)>1 and isinstance(msg[1],str) else "unexpected")+"); check model paths/dependencies")
+                if msg[0]!="ready":
+                    kind=str(msg[1])[:60] if msg[0]=="error" and len(msg)>1 and isinstance(msg[1],str) else "unexpected"
+                    detail=msg[2] if msg[0]=="error" and len(msg)>2 and isinstance(msg[2],str) else ""
+                    raise ProviderError("Inference worker initialization failed ("+kind+")"+(": "+detail if detail else "; see the engine log"))
                 if self.json_events:
                     print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_ready"}),flush=True)
                 break

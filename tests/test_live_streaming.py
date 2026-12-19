@@ -280,6 +280,39 @@ class DrainTest(unittest.TestCase):
         with self.assertRaisesRegex(ProviderError, "Unexpected inference event"):
             list(proc.drain())
 
+    def test_worker_forwards_only_curated_provider_error_text(self):
+        from voxbridge.live import safe_detail
+        detail = safe_detail(ProviderError("Required local model missing: /home/u/models/en-es/ct2 " + "x" * 400))
+        self.assertIn("<ruta>", detail)
+        self.assertNotIn("/home/u", detail)
+        self.assertLessEqual(len(detail), 160)
+        self.assertEqual(safe_detail(ValueError("secret /etc/passwd")), "")
+        requests, results = queue.Queue(), queue.Queue()
+        with patch("voxbridge.live.load_providers", side_effect=ProviderError("Hex local API request failed")):
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        self.assertEqual(results.get_nowait(), ("error", "ProviderError", "Hex local API request failed"))
+
+    def test_init_failure_message_includes_detail_without_misleading_hint(self):
+        from voxbridge.live import LiveProcessor
+        ctx = Mock()
+        class MpQueue(queue.Queue):
+            def cancel_join_thread(self): pass
+            def close(self): pass
+            def join_thread(self): pass
+        ctx.Queue.side_effect = lambda size=0: MpQueue()
+        def fake_process(target, args, daemon):
+            proc = Mock()
+            proc.start.side_effect = lambda: args[4].put(("error", "ProviderError", "Hex live engine unavailable"))
+            proc.is_alive.return_value = True
+            return proc
+        ctx.Process.side_effect = fake_process
+        with patch("voxbridge.live.mp.get_context", return_value=ctx):
+            with self.assertRaises(ProviderError) as ctx_err:
+                LiveProcessor("unused-config", False, [Route("es", "en", "translate")] * 2)
+        message = str(ctx_err.exception)
+        self.assertIn("(ProviderError): Hex live engine unavailable", message)
+        self.assertNotIn("model paths", message)
+
 
 if __name__ == "__main__":
     unittest.main()

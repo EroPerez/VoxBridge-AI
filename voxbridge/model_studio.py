@@ -144,6 +144,22 @@ def hex_catalog():
         raise ValueError("Comprueba la API local de Hex y su modelo de streaming.") from exc
 
 
+def hex_preflight(cfg, base=None):
+    """Fail fast, in Spanish, before a session spawns workers if Hex cannot stream."""
+    if cfg.get("asr", {}).get("provider") != "hex":
+        return
+    from .hex_api import Hex
+    from .providers import ProviderError
+    try:
+        Hex(cfg["asr"], base or Path.cwd())
+    except FileNotFoundError as exc:
+        raise ValueError("No se encontró la API local de Hex. Abre Hex y activa su API local.") from exc
+    except ProviderError as exc:
+        raise ValueError("Hex no está listo: " + str(exc)) from exc
+    except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
+        raise ValueError("Comprueba la API local de Hex y su modelo de streaming.") from exc
+
+
 def compose(root, configs, data):
     """Combine only registered profiles, keeping per-stage cloud flags and glossary."""
     names = (data["config"], data.get("translation", data["config"]), data.get("voice", data["config"]))
