@@ -18,12 +18,18 @@ class FakePulse(bridge.Pulse):
         self.prefix="voxbridge_test"
         self.modules=[]
         self.children=[]
+        self.misses={}
         self.data={}
         self.calls=[]
     def listing(self,kind): return self.data.get(kind,[])
     def command(self,*args):
         self.calls.append(args)
-        return "12\n" if args[0]=="load-module" else ""
+        if args[0]=="load-module": return "12\n"
+        if args[:3]==("list","short","modules"):
+            # PipeWire-pulse module JSON has no index; the short listing does.
+            return "".join(f"{m.get('index','')}\t{m.get('name','')}\t{m.get('argument','')}\n"
+                           for m in self.data.get("modules",[]))
+        return ""
 
 class LinuxBridgeTests(unittest.TestCase):
     def test_native_duplex(self):
@@ -159,11 +165,18 @@ class LinuxBridgeTests(unittest.TestCase):
         p.data["source-outputs"]=[{"source":4,"properties":{"media.name":"capture"}}]
         self.assertTrue(p.validate_routes(expected))
         p.data["source-outputs"][0]["source"]=5
-        with self.assertRaisesRegex(bridge.BridgeError,"capture moved from source #4 to #5"): p.validate_routes(expected)
+        with patch("sys.stderr"):
+            p.validate_routes(expected)  # first miss: warning on stderr, grace holds
+            p.GRACE_S=0                  # grace exhausted → fail closed
+            with self.assertRaisesRegex(bridge.BridgeError,"capture moved from source #4 to #5"):
+                p.validate_routes(expected)
         p.data["source-outputs"][0]["source"]="4"
-        self.assertTrue(p.validate_routes(expected))
+        self.assertTrue(p.validate_routes(expected))  # recovery clears the miss record
         p.data["source-outputs"]=[]
-        with self.assertRaisesRegex(bridge.BridgeError,"capture disappeared"):p.validate_routes(expected)
+        with patch("sys.stderr"):
+            p.validate_routes(expected)  # a fresh miss warns again instead of raising
+            with self.assertRaisesRegex(bridge.BridgeError,"capture disappeared"):
+                p.validate_routes(expected)
     def test_cleanup_only_owned_module(self):
         p=FakePulse()
         n=p.virtual_sink("microphone")

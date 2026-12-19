@@ -105,10 +105,13 @@ def local_server():
     return "unix:" + str(socket)
 
 class Pulse:
+    GRACE_S = 3.0  # bounded grace for transient route churn before fail-closed
+
     def __init__(self, server):
         self.server = server
         self.modules = []
         self.children = []
+        self.misses = {}
         self.prefix = "voxbridge_" + uuid.uuid4().hex
         for cmd in ("pactl","parec","pacat"):
             if not shutil.which(cmd):
@@ -208,32 +211,51 @@ class Pulse:
                 if not hits and allow_missing:
                     return False
                 if not hits:
-                    raise BridgeError(f"Audio route {role} disappeared (expected {field} #{idx}); stopped. Reconnect/select the device and restart.")
+                    self._route_miss(role,
+                                     f"disappeared (expected {field} #{idx}); stopped. Reconnect/select the device and restart.")
+                    continue
                 if len(hits)!=1:
                     raise BridgeError(f"Audio route {role} is ambiguous; stopped.")
                 actual=hits[0].get(field)
                 # pactl versions can represent indices as JSON numbers or strings.
                 if str(actual)!=str(idx):
-                    raise BridgeError(f"Audio route {role} moved from {field} #{idx} to #{actual}; stopped. Select the intended device and restart.")
+                    self._route_miss(role,
+                                     f"moved from {field} #{idx} to #{actual}; stopped. Select the intended device and restart.")
+                    continue
+                self.misses.pop(role, None)
         return True
 
+    def _route_miss(self, role, detail):
+        """Call apps can reconfigure audio for a moment; give node churn a
+        bounded grace before failing closed, and announce it once on stderr."""
+        now=time.monotonic()
+        first=self.misses.get(role)
+        if first is None:
+            self.misses[role]=now
+            print(f"VoxBridge: Audio route {role} {detail.split(';')[0]}; retrying for {int(self.GRACE_S)} s.",
+                  file=sys.stderr)
+            return
+        if now-first>=self.GRACE_S:
+            raise BridgeError("Audio route "+role+" "+detail)
+
+    def module_rows(self):
+        """(index, name, argument) triples. PipeWire-pulse's module JSON carries
+        no index at all, so the short listing is the only source of indices."""
+        rows=[]
+        for line in self.command("list","short","modules").splitlines():
+            cols=line.split("\t")
+            if len(cols)>=3:
+                rows.append((cols[0].strip(),cols[1].strip(),cols[2].strip()))
+        return rows
+
     @staticmethod
-    def owns_module(module, idx, arg, sinks):
-        if str(module.get("index"))!=str(idx) or module.get("name")!="module-null-sink":
-            return False
-        # The exact generated sink name plus its module index is required.
-        name=arg.removeprefix("sink_name=")
+    def _arg_sink_name(arg):
         try:
-            tokens=shlex.split(str(module.get("argument","")))
+            tokens=shlex.split(str(arg))
         except ValueError:
-            tokens=[]
-        names=[token.split("=",1)[1] for token in tokens if token.startswith("sink_name=")]
-        if names:
-            return names==[name]
-        # Some PipeWire versions return empty/normalized module argument text.
-        # Only accept a unique exact sink whose owner_module is the returned ID.
-        matches=[sink for sink in sinks if sink.get("name")==name and str(sink.get("owner_module"))==str(idx)]
-        return len(matches)==1
+            return None
+        names=[t.split("=",1)[1] for t in tokens if t.startswith("sink_name=")]
+        return names[0] if len(names)==1 else None
 
     def close(self):
         errors = []
@@ -251,13 +273,27 @@ class Pulse:
                     if f: f.close()
         for idx,arg in reversed(self.modules):
             try:
-                candidates=[m for m in self.listing("modules") if str(m.get("index"))==str(idx)]
-                if not candidates:
+                want=self._arg_sink_name(arg)
+                rows=[r for r in self.module_rows() if r[1]=="module-null-sink" and r[0]==str(idx)]
+                if not rows:
                     continue # the audio server already removed it
-                sinks=self.listing("sinks")
-                if len(candidates)==1 and self.owns_module(candidates[0],idx,arg,sinks):
-                    self.command("unload-module",str(idx))
-                else:errors.append(f"Module {idx} no longer matches ownership; left untouched")
+                if len(rows)>1:
+                    errors.append(f"Module {idx} is ambiguous; left untouched")
+                    continue
+                row_arg=self._arg_sink_name(rows[0][2])
+                if row_arg:
+                    if row_arg==want:
+                        self.command("unload-module",rows[0][0])
+                    else:
+                        errors.append(f"Module {idx} no longer matches ownership; left untouched")
+                else:
+                    # Some PipeWire versions return empty/normalized module argument text.
+                    # Only accept a unique exact sink whose owner_module is the returned ID.
+                    matches=[s for s in self.listing("sinks") if s.get("name")==want and str(s.get("owner_module"))==str(idx)]
+                    if len(matches)==1:
+                        self.command("unload-module",rows[0][0])
+                    else:
+                        errors.append(f"Module {idx} no longer matches ownership; left untouched")
             except (BridgeError, OSError, subprocess.SubprocessError, ValueError) as exc:
                 errors.append(str(exc))
         self.modules.clear(); self.children.clear()
