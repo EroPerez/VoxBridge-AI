@@ -114,6 +114,17 @@ class ModelStudioTest(unittest.TestCase):
                 build_command("start", data)
         self.assertEqual(pre.call_args.args[0]["asr"]["provider"], "hex")
 
+    def test_vad_silence_passthrough_and_validation(self):
+        from voxbridge.studio import build_command
+        base = dict(config="installed.example", mine="es", theirs="en", mic="m",
+                    headphones="h", outMode="translate", inMode="translate", consent=True)
+        command = build_command("start", dict(base, vadSilenceMs=250))
+        self.assertIn("--vad-silence-ms", command)
+        self.assertIn("250", command)
+        for bad in (50, 1500, "x"):
+            with self.assertRaisesRegex(ValueError, "100–1000"):
+                build_command("start", dict(base, vadSilenceMs=bad))
+
     def test_hex_and_translation_keep_glossary_and_isolation(self):
         from voxbridge.model_studio import compose
         from voxbridge.studio import build_command

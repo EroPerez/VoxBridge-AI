@@ -79,6 +79,7 @@ def main():
     parser.add_argument("--confirm-original-audio",action="store_true")
     parser.add_argument("--allow-cloud",action="store_true")
     parser.add_argument("--echo-delay-ms",type=int)
+    parser.add_argument("--vad-silence-ms",type=int,default=400)
     parser.add_argument("--show-captions",action="store_true")
     parser.add_argument("--json-events",action="store_true")
     a=parser.parse_args()
@@ -90,7 +91,7 @@ def main():
     p=audio=echo=None
     try:
         routes=(Route(a.my_language,a.their_language,a.out_mode),Route(a.their_language,a.my_language,a.in_mode))
-        p=LiveProcessor(a.config,a.allow_cloud,routes,show_captions=a.show_captions,json_events=a.json_events)
+        p=LiveProcessor(a.config,a.allow_cloud,routes,show_captions=a.show_captions,json_events=a.json_events,silence_ms=a.vad_silence_ms)
         audio=WindowsAudio(a.library,(a.mic,a.call_speaker,a.send,a.headphones))
         print("ACTIVE: selected endpoints, generated speech on processed routes. Ctrl+C to stop.",flush=True)
         if a.echo_delay_ms is not None:

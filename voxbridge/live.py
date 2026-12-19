@@ -5,7 +5,7 @@ import queue
 import re
 import struct
 import time
-from .pipeline import Route,Segmenter,process_stream
+from .pipeline import Route,Segmenter,process_stream,SILENCE_FRAMES
 from .providers import load_providers,ProviderError
 
 MAX_AGE=20
@@ -59,10 +59,10 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         except queue.Full:pass
 
 class LiveProcessor:
-    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False):
+    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20):
         if len(routes)!=2:raise ValueError("Two routes required")
         self.routes=routes
-        self.segmenters=[Segmenter(threshold),Segmenter(threshold)]
+        self.segmenters=[Segmenter(threshold,silence_ms),Segmenter(threshold,silence_ms)]
         self.show_captions=show_captions
         self.json_events=json_events
         self.levels=[0,0]

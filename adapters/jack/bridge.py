@@ -403,6 +403,8 @@ def start(args, server=None, core=None):
             echo = AcousticFilter(args.echo_delay_ms)
         except (RuntimeError, ValueError) as exc:
             raise JackError(str(exc)) from exc
+    if not 100 <= args.vad_silence_ms <= 1000:
+        raise JackError("VAD silence window must be 100–1000 ms")
     server = server or JackServer(load_library())
     devices = discover(server)
     sources = {d["id"] for d in devices["sources"]}
@@ -437,7 +439,7 @@ def start(args, server=None, core=None):
                   Route(args.their_language, args.my_language, args.in_mode))
         processor = LiveProcessor(args.config, args.allow_cloud, routes,
                                   args.vad_threshold, args.show_captions,
-                                  args.json_events)
+                                  args.json_events, silence_ms=args.vad_silence_ms)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: session.stopped.set())
     print("ACTIVE — " + ("phrase interpretation" if processor else "original audio")
@@ -522,6 +524,8 @@ def main(argv=None) -> int:
                                               "normalize", "mute"), default="translate")
     parser.add_argument("--echo-delay-ms", type=int)
     parser.add_argument("--vad-threshold", type=int, default=350)
+    parser.add_argument("--vad-silence-ms", type=int, default=400,
+                        help="Trailing silence that closes a phrase (100-1000 ms)")
     parser.add_argument("--show-captions", action="store_true")
     parser.add_argument("--json-events", action="store_true")
     parser.add_argument("--library", type=Path)

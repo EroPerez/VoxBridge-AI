@@ -88,6 +88,8 @@ def main():
     for flag in ("confirm-processed-audio", "confirm-original-audio", "allow-cloud", "show-captions", "json-events"):
         parser.add_argument("--" + flag, action="store_true")
     parser.add_argument("--echo-delay-ms", type=int)
+    parser.add_argument("--vad-silence-ms", type=int, default=400,
+                        help="Trailing silence that closes a phrase (100-1000 ms)")
     args = parser.parse_args()
     if sys.platform != "darwin":
         print("CoreAudio adapter requires macOS.", file=sys.stderr)
@@ -108,7 +110,7 @@ def main():
         routes = (Route(args.my_language, args.their_language, args.out_mode),
                   Route(args.their_language, args.my_language, args.in_mode))
         with ExitStack() as stack:
-            processor = LiveProcessor(args.config, args.allow_cloud, routes, show_captions=args.show_captions, json_events=args.json_events)
+            processor = LiveProcessor(args.config, args.allow_cloud, routes, show_captions=args.show_captions, json_events=args.json_events, silence_ms=args.vad_silence_ms)
             stack.callback(processor.close)
             validate(sd, ids)
             options = dict(samplerate=16000, blocksize=320, channels=1, dtype="int16", latency="low")

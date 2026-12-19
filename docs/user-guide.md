@@ -55,6 +55,15 @@ Live echo cancellation (`--echo-delay-ms`, 0–400 ms, also Studio's echo delay 
 
 It plays ~1.3 s of calibration signal (a 1 kHz tone plus three clicks) through the selected sink while recording from the selected microphone, locates the echo and reports the loop delay (±~15 ms), the echo-to-noise ratio and the recommended value; `--json` prints a machine-readable report. Run it at a quiet moment with the same devices the call will use. It exits non-zero when no echo is detectable or the measured delay is outside 0–400 ms, so an unusable setup fails closed with a message. The measurement characterises the physical path, so the same value serves the PipeWire-Pulse, JACK and file-based routes. The estimator library is portable; the CLI drives PulseAudio tools and is Linux-only until the Windows/macOS paths are hardware-validated.
 
+### Live latency and tuning
+
+Measured on the development host (32 cores; whisper-base int8, Marian OPUS-MT int8, Piper medium, `scripts/benchmark.py`): ASR takes ~140–450 ms per phrase depending on length, translation ~40 ms, and Piper streams its first audio chunk in ~100–250 ms. Captions are emitted ahead of audio (text events precede synthesis). After the speaker stops, the perceived delay is dominated by two tunables:
+
+- **Trailing silence (default 400 ms).** A phrase dispatches only after `--vad-silence-ms` of silence (100–1000; the Studio API field is `vadSilenceMs`). Shorter windows feel snappier, but an intra-phrase pause longer than the window splits the phrase.
+- **ASR threads.** An unspecified `threads` key in the ASR config auto-sizes to min(8, cores); measured on 32 cores, 8 threads run ~1.5× faster than 4. An explicit `threads` value always wins (1–64).
+
+The remaining floor is inherent to phrase-based interpretation: nothing dispatches until the speaker pauses (or the 6-second segment cap hits), so continuous speech is interpreted phrase by phrase, not word by word. Simultaneous word-level output would need streaming ASR (partial transcription during speech) and remains an open task.
+
 ## Hex
 
 En **Integración Hex**, la tarjeta de archivos comprueba si Studio encuentra

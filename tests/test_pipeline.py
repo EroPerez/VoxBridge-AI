@@ -29,6 +29,16 @@ class PipelineTests(unittest.TestCase):
         voiced=struct.pack("<320h",*([1000]*320))
         for _ in range(299):self.assertIsNone(s.feed(voiced))
         self.assertEqual(len(s.feed(voiced)),300*640)
+    def test_configurable_silence_window(self):
+        voiced=struct.pack("<320h",*([1000]*320))
+        silence=bytes(640)
+        s=Segmenter(silence_ms=200)  # 10 silent frames close the phrase
+        for _ in range(10):self.assertIsNone(s.feed(voiced))
+        for _ in range(9):self.assertIsNone(s.feed(silence))
+        self.assertEqual(len(s.feed(silence)),20*640)
+    def test_invalid_silence_window_rejected(self):
+        for bad in (50,1500):
+            with self.assertRaises(ValueError):Segmenter(silence_ms=bad)
     def test_processed_route_only_synthesized(self):
         p=Providers(Mock(),Mock(),Mock())
         p.asr.transcribe.return_value="Hola"
