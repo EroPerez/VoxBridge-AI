@@ -32,10 +32,15 @@ through the same portable PCM core (`Core.route`) as the Linux bridge, with a
 linear resampler across the server rate and 16 kHz and float↔int16 conversion
 at the port buffers. The process callback fails the session closed on error or
 backlog overflow; SIGINT/SIGTERM stop it cleanly (exit 0). Echo cancellation
-(`--echo-delay-ms`) is deferred to phase 2b and refused with a pointer to the
-PipeWire-Pulse backend. The live session test is opt-in
-(`VOXBRIDGE_JACK_LIVE_SESSION=1`) because a passthrough session on a real
-server would feed back through the speakers.
+(phase 2b) is implemented: `--echo-delay-ms` (0–400 ms, the calibrated
+speaker→microphone delay shown in Studio) wires the shared `voxbridge.echo`
+`AcousticFilter` into the session — microphone frames are cancelled against
+the headphone render reference before the PCM core, and every frame written to
+the phone output feeds that reference, exactly like the Linux/Windows/macOS
+bridges. It needs SpeexDSP (`libspeexdsp`); a missing library or an
+out-of-range delay fails the start closed before any port opens. The live
+session tests are opt-in (`VOXBRIDGE_JACK_LIVE_SESSION=1`) because a
+passthrough session on a real server would feed back through the speakers.
 Two API pitfalls were measured here (Fedora 45, 2026-12-19) and are encoded
 in the bridge: (1) `jack_get_ports` returns port *names* — handles come from
 `jack_port_by_name`; treating name pointers as handles fails validation, which
