@@ -95,7 +95,7 @@ async function confirmCloud(data){
  if(!cloudAllowed(data))return false;
  if(!usesCloud(data))return true;
  return askConfirmation({title:"Autorizar procesamiento externo",description:"El perfil híbrido puede procesar voz o texto fuera de tu equipo.",
-  summary:engineSummary(data),privacyTitle:"Servicio externo",privacyText:"No se enviará información hasta que confirmes esta operación.",requirements:["Autorizo al servicio externo configurado a procesar voz o texto para esta operación."],accept:"Autorizar procesamiento",cloud:true});
+  summary:[["Archivo",selectedFile.name],["Idiomas",selectedLabel("file-source")+" → "+selectedLabel("file-target")],...engineSummary(data)],privacyTitle:"Servicio externo",privacyText:"No se enviará información hasta que confirmes esta operación.",requirements:["Autorizo al servicio externo configurado a procesar voz o texto para esta operación."],accept:"Autorizar procesamiento",cloud:true});
 }
 async function act(action, data={}){try{showError("");render(await api(action,data));if(["start","file","hex"].includes(action))document.querySelector(".diagnostics").open=true;}catch(e){showError(e.message);}}
 function listening(){return value("session-mode")==="listen";}
@@ -242,7 +242,138 @@ $("refresh").onclick=refreshDevices;
 $("mic").onchange=$("headphones").onchange=()=>{deviceDetails();for(const id of Object.keys(pickerGroups))refreshPicker(id);};
 $("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
-$("file-run").onclick=async()=>{const data={...settings("file"),input:value("file-input"),output:value("file-output")};if(voiceReady("file")&&await confirmCloud(data))await act("file",data);};
+let selectedFile=null,filePending=false,fileTooLong=false,fileSignature="";
+const fileMessage=(text,error=false)=>{
+ $("file-message").textContent=text;
+ $("file-message").classList.toggle("file-error",error);
+};
+function resetAudio(id){
+ const player=$(id);
+ if(player.hasAttribute("src")){
+  player.pause();
+  URL.revokeObjectURL(player.src);
+  player.removeAttribute("src");
+  player.load();
+ }
+ player.hidden=true;
+}
+function resetResult(){
+ resetAudio("file-result");
+ $("file-download").removeAttribute("href");
+ $("file-download").hidden=true;
+ $("file-empty").hidden=false;
+}
+function syncFileButtons(){
+ const locked=filePending||sessionBusy||!info;
+ for(const button of document.querySelectorAll("[data-file-stage]"))button.disabled=locked;
+ for(const id of ["file-clear","file-drop","file-input","file-source","file-target"])$(id).disabled=locked;
+ $("file-run").disabled=locked||!selectedFile||fileTooLong||!info;
+ $("file-progress").hidden=!filePending;
+ $("file-run").textContent=filePending?"Procesando…":value("file-source")===value("file-target")?"Normalizar voz":"Traducir audio";
+}
+function fileSettings(){
+ return {...settings("file"),mine:value("file-source"),theirs:value("file-target")};
+}
+function refreshFile(){
+ const data=fileSettings();
+ const signature=JSON.stringify([data.mine,data.theirs,data.config,data.translation,data.voice,data.preset]);
+ if(signature!==fileSignature&&!filePending){
+  fileSignature=signature;
+  resetResult();
+  if(selectedFile&&!fileTooLong)fileMessage("Audio listo para procesar.");
+ }
+ const direction=selectedLabel("file-source")+" → "+selectedLabel("file-target");
+ $("file-direction").textContent=direction+" · "+(usesCloud(data)?"Híbrido":"Local");
+ const labels=engineSummary(data);
+ ["engine","translation","voice"].forEach((part,i)=>$("file-"+part).textContent=labels[i][1]);
+ syncFileButtons();
+}
+$("file-source").onchange=$("file-target").onchange=refreshFile;
+document.querySelectorAll("[data-file-stage]").forEach(b=>b.onclick=()=>openStage("file",b.dataset.fileStage));
+function selectAudio(file){
+ if(filePending||sessionBusy)return;
+ resetAudio("file-preview");
+ resetResult();
+ selectedFile=null;
+ fileTooLong=false;
+ $("file-input").value="";
+ $("file-clear").hidden=true;
+ $("file-name").textContent="Arrastra un audio o elige un archivo";
+ $("file-size").textContent="Sin archivo seleccionado";
+ syncFileButtons();
+ if(!file)return fileMessage("Selecciona un audio para comenzar.");
+ if(!file.size||file.size>64*1024**2)return fileMessage("Elige un audio no vacío de hasta 64 MiB.",true);
+ if(!file.type.startsWith("audio/")&&!/\.(wav|mp3|ogg|flac|m4a|webm|aac|opus)$/i.test(file.name))
+  return fileMessage("Selecciona un archivo de audio.",true);
+ selectedFile=file;
+ $("file-clear").hidden=false;
+ $("file-name").textContent=file.name;
+ const size=file.size<1048576?Math.ceil(file.size/1024)+" KiB":(file.size/1048576).toLocaleString("es",{maximumFractionDigits:2})+" MiB";
+ $("file-size").textContent=size;
+ const player=$("file-preview"),url=URL.createObjectURL(file);
+ player.onloadedmetadata=()=>{
+  if(player.src!==url||!Number.isFinite(player.duration))return;
+  $("file-size").textContent=size+" · "+player.duration.toFixed(1)+" s";
+  fileTooLong=player.duration>60;
+  if(fileTooLong)fileMessage("Recorta el audio a 60 segundos o menos.",true);
+  syncFileButtons();
+ };
+ player.onerror=()=>{
+  if(player.src!==url)return;
+  player.hidden=true;
+  $("file-size").textContent=size+" · Vista previa no disponible";
+ };
+ player.src=url;
+ player.hidden=false;
+ fileMessage("Audio listo para procesar.");
+ syncFileButtons();
+}
+$("file-drop").onclick=()=>$("file-input").click();
+$("file-input").onchange=e=>selectAudio(e.target.files[0]);
+$("file-clear").onclick=()=>selectAudio(null);
+$("file-drop").ondragover=e=>{e.preventDefault();e.currentTarget.classList.add("dragging");};
+$("file-drop").ondragleave=e=>e.currentTarget.classList.remove("dragging");
+$("file-drop").ondrop=e=>{
+ e.preventDefault();
+ e.currentTarget.classList.remove("dragging");
+ if(e.dataTransfer.files.length!==1)return fileMessage("Arrastra un solo archivo de audio.",true);
+ selectAudio(e.dataTransfer.files[0]);
+};
+$("file-run").onclick=async()=>{
+ if(!selectedFile||fileTooLong||sessionBusy||filePending||!voiceReady("file"))return;
+ const data=fileSettings();
+ data.cloud=data.cloud&&usesCloud(data);
+ if(!await confirmCloud(data))return;
+ filePending=true;
+ syncFileButtons();
+ resetResult();
+ showError("");
+ fileMessage("Procesando el audio…");
+ $("file-preview").pause();
+ try{
+  const response=await fetch("/api/translate-file",{method:"POST",headers:{
+   "Content-Type":"application/octet-stream","X-VoxBridge-Token":token,
+   "X-VoxBridge-Options":encodeURIComponent(JSON.stringify(data))
+  },body:selectedFile});
+  if(!response.ok)throw Error((await response.json()).error);
+  const wav=await response.blob();
+  if(wav.type!=="audio/wav"||wav.size<=44)throw Error("No se recibió un WAV válido.");
+  const url=URL.createObjectURL(wav);
+  $("file-result").src=url;
+  $("file-result").hidden=false;
+  $("file-empty").hidden=true;
+  $("file-download").download=selectedFile.name.replace(/\.[^.]*$/,"")+"-"+data.theirs+".wav";
+  $("file-download").href=url;
+  $("file-download").hidden=false;
+  fileMessage("Audio listo para escuchar o descargar.");
+ }catch(e){
+  fileMessage(e.message,true);
+  document.querySelector(".diagnostics").open=true;
+ }finally{
+  filePending=false;
+  syncFileButtons();
+ }
+};
 $("hex-run").onclick=()=>act("hex",{input:value("hex-input"),strict:$("strict").checked});
 $("phone-run").onclick=async()=>{
  const button=$("phone-run");button.disabled=true;showError("");$("phone-result").replaceChildren();
@@ -358,8 +489,8 @@ function render(state){
  activeEndpoints=state.endpoints||{};
  if(busy&&state.operation==="start"&&state.session_mode&&value("session-mode")!==state.session_mode){$("session-mode").value=state.session_mode;modeUI();}
  if(busy&&state.operation==="start"){for(const [id,selected] of Object.entries(activeEndpoints)){if(selected&&$(id)&&Array.from($(id).options).some(o=>o.value===selected))$(id).value=selected;}deviceDetails();}
- for(const id of ["start","file-run","hex-run","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
- syncModeCards();syncDevicePickers();
+ for(const id of ["start","hex-run","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
+ syncFileButtons();syncModeCards();syncDevicePickers();
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
  const active=state.status==="active";
  $("live-badge").hidden=!active;
@@ -411,6 +542,7 @@ function renderModels(){
  const chosen=id=>info.models.find(m=>m.id===id);
  const selected=chosen(chain.config);
  const key=stage==="engine"?"config":stage==="translation"?"translation":"voice";
+ $("file-return").hidden=use!=="file";
  $("model-privacy").textContent=usesCloud(chain)?"Híbrido":"Local";
  $("model-chain").textContent=selected?[selected.engine,chosen(chain.translation)?.translation,chosen(chain.voice)?.voice.toUpperCase()].join(" → "):prefs[use];
  document.querySelectorAll("[data-preset]").forEach(b=>{
@@ -549,11 +681,11 @@ function openStage(use,next){
  document.querySelector('[data-tab="models"]').click();
  document.querySelector('[data-stage="'+next+'"]').focus();
 }
-$("hex-models").onclick=()=>openStage(value("session-mode"),"engine");
-$("file-languages").onclick=()=>{
- document.querySelector('[data-tab="live"]').click();
- $("mine").focus();
+$("file-return").onclick=()=>{
+ document.querySelector('[data-tab="files"]').click();
+ $("file-target").focus();
 };
+$("hex-models").onclick=()=>openStage(value("session-mode"),"engine");
 function missingFor(model,part){
  if(!model)return ["perfil no disponible"];
  return model.missing.filter(x=>x==="manifiesto"||(part==="engine"?x==="Whisper":
@@ -601,7 +733,7 @@ function checkProfile(id,use){
 }
 function refreshChecks(){
  if(!info)return;
- $("file-direction").textContent=selectedLabel("mine")+" → "+selectedLabel("theirs");
+ refreshFile();
  $("settings-use").textContent=listening()?"Contenido multimedia":"Llamadas";
  const chain=stagesFor(value("session-mode"));
  $("current-profile").textContent=[chain.config,chain.translation,chain.voice].map(profileName).join(" → ");

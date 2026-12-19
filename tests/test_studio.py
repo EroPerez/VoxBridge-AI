@@ -31,6 +31,57 @@ class StudioTest(unittest.TestCase):
         request = Request(self.server.origin + path, headers=headers,
                           data=None if body is None else json.dumps(body).encode())
         return urlopen(request, timeout=4)
+    def upload(self, payload, options, origin=True, token=True):
+        from urllib.parse import quote
+        headers = {"Content-Type": "application/octet-stream",
+                   "X-VoxBridge-Options": quote(json.dumps(options))}
+        if token:
+            headers["X-VoxBridge-Token"] = self.server.token
+        if origin:
+            headers["Origin"] = self.server.origin
+        return urlopen(Request(self.server.origin + "/api/translate-file", data=payload,
+                               headers=headers), timeout=8)
+
+    def test_file_transfer_is_authenticated_and_requires_cloud_permission(self):
+        for origin, token in [(False, True), (True, False)]:
+            with self.assertRaises(HTTPError) as error:
+                self.upload(b"abc", {}, origin, token)
+            self.assertEqual(error.exception.code, 403)
+        with patch("voxbridge.studio.subprocess.Popen") as popen:
+            for body, data in [(b"", {}), (b"a", []),
+                               (b"a", dict(config="cloud.example", mine="es", theirs="en"))]:
+                with self.assertRaises(HTTPError) as error:
+                    self.upload(body, data)
+                self.assertEqual(error.exception.code, 400)
+            popen.assert_not_called()
+
+    def test_file_transfer_returns_wav_and_removes_private_files(self):
+        from pathlib import Path
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as stream:
+            stream.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+            stream.writeframes(bytes(3200))
+        options = dict(config="installed.example", translation="installed.example",
+                       voice="installed.example", mine="es", theirs="en",
+                       input="ignore-me", output="ignore-me")
+        # A tiny subprocess substitutes only for model inference in the HTTP test.
+        script = ("import sys,shutil; a=sys.argv; "
+                  "assert a[a.index('--source')+1]=='es' and a[a.index('--target')+1]=='en'; "
+                  "shutil.copyfile(a[a.index('--input')+1],a[a.index('--output')+1])")
+        with patch("voxbridge.studio.child_command", return_value=[sys.executable, "-c", script]), \
+             patch("voxbridge.studio.build_command", wraps=build_command) as build:
+            with self.upload(buffer.getvalue(), options) as response:
+                self.assertEqual(response.headers["Content-Type"], "audio/wav")
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertEqual(response.read(), buffer.getvalue())
+            paths = build.call_args.args[1]
+            self.assertNotEqual(paths["input"], "ignore-me")
+            self.assertFalse(Path(paths["input"]).parent.exists())
+            with self.assertRaises(HTTPError):
+                self.upload(b"not audio", options)
+            self.assertFalse(Path(build.call_args.args[1]["output"]).parent.exists())
+            self.assertFalse(self.server.speech_lock.locked())
+
     def test_assets_and_status(self):
         with self.request("/", token=False) as response:
             self.assertIn(b"VoxBridge", response.read())

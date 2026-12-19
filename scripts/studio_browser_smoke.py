@@ -2,6 +2,8 @@
 from pathlib import Path
 import sys
 import argparse
+import io
+import wave
 import threading
 import tempfile
 
@@ -208,6 +210,31 @@ def main(screenshots=None):
             desktop.wait_for_function("!document.querySelector('#mine').disabled")
             desktop.locator("#mine").select_option("en")
             assert desktop.locator("#outMode").input_value() == "normalize"
+            desktop.locator('[data-tab="files"]').click()
+            assert desktop.locator("#file-source").input_value() == "es"
+            assert desktop.locator("#file-run").is_disabled()
+            clip = io.BytesIO()
+            with wave.open(clip, "wb") as stream:
+                stream.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+                stream.writeframes(bytes(32000))
+            desktop.locator("#file-input").set_input_files(
+                {"name":"demo.wav", "mimeType":"audio/wav", "buffer":clip.getvalue()})
+            desktop.wait_for_function("document.querySelector('#file-preview').duration === 1")
+            desktop.locator('[data-file-stage="voice"]').click()
+            assert desktop.locator("#model-use").input_value() == "file"
+            desktop.locator("#file-return").click()
+            capture(desktop, "files-ready")
+            desktop.route("**/api/translate-file", lambda route: route.fulfill(
+                status=200, content_type="audio/wav", body=clip.getvalue()))
+            desktop.locator("#file-run").click()
+            desktop.locator("#file-download").wait_for(state="visible")
+            assert desktop.locator("#file-download").get_attribute("download") == "demo-en.wav"
+            desktop.wait_for_function("document.querySelector('#file-result').duration === 1")
+            desktop.locator("#file-target").select_option("es")
+            assert desktop.locator("#file-download").is_hidden()
+            assert desktop.locator("#mine").input_value() == "en"
+            desktop.locator("#file-clear").click()
+            assert desktop.locator("#file-run").is_disabled()
             desktop.locator('[data-tab="practice"]').click()
             check_practice_layout(desktop, stacked=False)
             desktop.set_viewport_size({"width":942,"height":847})
@@ -237,6 +264,10 @@ def main(screenshots=None):
             capture(mobile,"06-narrow")
             for tab in ("settings", "files", "hex", "practice", "live"):
                 mobile.locator(f'[data-tab="{tab}"]').click()
+                if tab == "files":
+                    source, target = [card.bounding_box() for card in mobile.locator(".file-card").all()]
+                    assert target["y"] >= source["y"] + source["height"] + 11
+                    capture(mobile, "files-narrow")
                 if tab == "practice":
                     check_practice_layout(mobile, stacked=True)
                     capture(mobile,"practice-390")

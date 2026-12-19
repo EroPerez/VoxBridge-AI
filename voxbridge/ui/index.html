@@ -52,13 +52,49 @@
     <div id="phone-result" aria-live="polite"></div>
   </article>
 </section>
-<section id="files" class="page" hidden><article class="card workspace"><h3>Procesar un archivo local</h3><p>Traduce y sintetiza un archivo de hasta 60 segundos. <strong id="file-direction"></strong></p><button id="file-languages" class="secondary">Cambiar idiomas en Conversación</button><div id="file-check" class="model-check" role="status" hidden></div><label for="file-input">Ruta del archivo de audio</label><input id="file-input" placeholder="/home/usuario/audio.wav"><label for="file-output">Ruta de salida WAV (nueva)</label><input id="file-output" placeholder="/home/usuario/traducido.wav"><button class="primary" id="file-run">Procesar archivo</button></article></section>
+<section id="files" class="page" hidden>
+  <div class="file-grid">
+    <article class="card file-card" aria-labelledby="source-heading">
+      <h3 id="source-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11v2m4-6v10m5-14v18m5-14v10m4-6v2"/></svg>Archivo original</h3>
+      <label for="file-source">Idioma del audio</label>
+      <select id="file-source"><option value="es">Español</option><option value="en">Inglés</option></select>
+      <input hidden type="file" id="file-input" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm">
+      <button id="file-drop" type="button" aria-describedby="file-limit">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <strong id="file-name">Arrastra un audio o elige un archivo</strong>
+        <span id="file-limit">Hasta 60 segundos · 64 MiB</span>
+      </button>
+      <div class="file-meta"><span id="file-size">Sin archivo seleccionado</span><button class="secondary" id="file-clear" hidden>Quitar</button></div>
+      <audio controls id="file-preview" aria-label="Reproducir original" preload="metadata" hidden></audio>
+    </article>
+    <article class="card file-card" aria-labelledby="target-heading">
+      <h3 id="target-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12M9 2v3M5 8q2 5 8 8M13 5Q11 14 3 17m10 4 4-11 4 11m-6-4h5"/></svg>Traducción</h3>
+      <label for="file-target">Idioma de destino</label>
+      <select id="file-target"><option value="en">Inglés</option><option value="es">Español</option></select>
+      <div class="file-models">
+        <button data-file-stage="engine"><span>Transcripción</span><strong id="file-engine"></strong></button>
+        <button data-file-stage="translation"><span>Traducción</span><strong id="file-translation"></strong></button>
+        <button data-file-stage="voice"><span>Voz</span><strong id="file-voice"></strong></button>
+      </div>
+      <div id="file-check" class="model-check" role="status" hidden></div>
+      <p id="file-empty">Aquí podrás escuchar y descargar el resultado.</p>
+      <audio controls id="file-result" aria-label="Reproducir resultado" hidden></audio>
+      <a class="secondary" id="file-download" hidden download>Descargar WAV</a>
+    </article>
+  </div>
+  <div class="card file-bar">
+    <div><strong id="file-direction"></strong><p id="file-message" role="status">Selecciona un audio para comenzar.</p></div>
+    <progress id="file-progress" aria-label="Procesando audio" hidden></progress>
+    <button class="primary" id="file-run" disabled>Traducir audio</button>
+  </div>
+</section>
 <section id="hex" class="page" hidden><article class="card workspace"><h3>Hex · transcripción local</h3><p>Importa un archivo de audio con Hex instalado. Para usar Hex en directo, elígelo en Transcripción sin cambiar la traducción ni la voz.</p><button class="secondary" id="hex-models">Abrir Transcripción en Model Studio</button><label for="hex-input">Ruta del archivo de audio</label><input id="hex-input" placeholder="/home/usuario/reunion.wav"><button class="primary" id="hex-run">Transcribir con Hex</button></article></section>
 <section id="models" class="page" hidden>
 <article class="card model-panel">
 <div class="studio-row"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <div><h3>Motores de voz</h3><p>Transcripción, traducción y síntesis</p></div>
 <span id="model-privacy" role="status" class="tag"></span></div>
+<button class="secondary" id="file-return" hidden>← Volver a Archivos de audio</button>
 <label for="model-use">Aplicar a</label>
 <select id="model-use"><option value="call">Llamadas</option><option value="listen">Contenido multimedia</option><option value="file">Archivos de audio</option></select>
 <h4>Perfil de rendimiento</h4>
