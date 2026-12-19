@@ -12,8 +12,17 @@ diagnostics chip. Current registrations live in `voxbridge/studio.py`:
 | Platform  | Backend          | Adapter                          |
 |-----------|------------------|----------------------------------|
 | Linux     | `pipewire-pulse` | `adapters/linux/bridge.py`       |
+| Linux (opt-in) | `jack`      | `adapters/jack/bridge.py` (phase 1: discovery; session = F1-06 phase 2) |
 | macOS     | `coreaudio`      | `adapters/macos/bridge.py`       |
 | Windows   | `wasapi`         | native adapter via `voxbridge.windows_devices` |
+
+The Linux JACK backend is opt-in: set `VOXBRIDGE_LINUX_BACKEND=jack` (and
+optionally `VOXBRIDGE_JACK_LIB` for a non-default libjack). It maps JACK
+output ports (emitting nodes: microphones, application playback) to sources
+and input ports (consuming nodes: speakers) to sinks, excludes `voxbridge_*`
+virtual clients, and fails closed — no partial JSON — when libjack, the
+server, or port introspection is unavailable. Note that some PipeWire libjack
+builds resolve no port names at all; the bridge detects that and refuses.
 
 ## 1. Discovery contract
 
