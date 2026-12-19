@@ -775,7 +775,7 @@ async function consultHex(){
  hexPending=true;
  refreshHex();
  const status=$("hex-api"), list=$("hex-live-catalog"), output=$("hex-catalog");
- status.classList.remove("hex-ready");
+ status.classList.remove("hex-ready","hex-error");
  status.textContent=output.textContent="Consultando Hex…";
  list.hidden=true;
  list.replaceChildren();
@@ -791,7 +791,7 @@ async function consultHex(){
    list.append(line.cloneNode(true));
   }
   list.hidden=!models.length;
- }catch(e){status.textContent=output.textContent=e.message;}
+ }catch(e){status.classList.add("hex-error");status.textContent=output.textContent=e.message;}
  finally{hexPending=false;refreshHex();}
 }
 $("discover-hex").onclick=$("hex-check").onclick=consultHex;

@@ -32,7 +32,8 @@ class Hex:
         self.port=d.get("port");self.token=d.get("token")
         if not isinstance(self.port,int) or not 1<=self.port<=65535 or not isinstance(self.token,str) or not self.token or any(ord(c)<33 or ord(c)>126 for c in self.token):
             raise ProviderError("Invalid Hex discovery credentials")
-        if d.get("apiVersion")!=SUPPORTED_API_VERSION:
+        # Hex writes apiVersion as the string "2"; accept the integer form too.
+        if isinstance(d.get("apiVersion"),bool) or str(d.get("apiVersion"))!=str(SUPPORTED_API_VERSION):
             raise ProviderError(f"Unsupported Hex local API version {d.get('apiVersion')!r}; this build is pinned to version {SUPPORTED_API_VERSION}")
         self.language=cfg.get("language","auto")
         if self.language not in ("auto","en","es"):raise ProviderError("Invalid Hex model language")
@@ -51,7 +52,7 @@ class Hex:
                 return ProviderError("Hex live engine is busy with another stream; stop it and retry")
         return ProviderError(f"Hex request failed (HTTP {status})")
 
-    def request(self,method,path,body,owner,status,content_type="application/json"):
+    def request(self,method,path,body,owner,status,content_type="application/json",kind=dict):
         c=http.client.HTTPConnection("127.0.0.1",self.port,timeout=18)
         headers={"Authorization":"Bearer "+self.token}
         if owner is not None:headers["X-Hex-Stream-Token"]=owner
@@ -63,7 +64,7 @@ class Hex:
             if r.status!=status or len(data)>MAX_RESPONSE:raise self.failure(r.status,data)
             if status==204:return {}
             value=json.loads(data)
-            if not isinstance(value,dict):raise ProviderError("Invalid Hex JSON response")
+            if not isinstance(value,kind):raise ProviderError("Invalid Hex JSON response")
             return value
         except (OSError,http.client.HTTPException,ValueError) as exc:
             raise ProviderError("Hex local API request failed") from exc

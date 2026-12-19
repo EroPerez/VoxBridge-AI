@@ -407,6 +407,8 @@ footer{margin-top:9px}
 }
 .hex-status span{flex:1 1 124px;overflow-wrap:anywhere;line-height:1.5}
 .hex-ready{color:var(--green);font-weight:600}
+#hex-api.hex-error{color:var(--error-ink);font-weight:600}
+[data-theme=light] #hex-api.hex-error{color:var(--error-ink-light)}
 #hex-live-catalog{max-height:155px;overflow:auto;overflow-wrap:anywhere;padding:0 10px 8px}
 .hex-card select,.hex-card button{min-height:40px}
 #hex-current,#hex-progress{padding-bottom:14px;font-size:var(--fs-caption);overflow-wrap:anywhere}
