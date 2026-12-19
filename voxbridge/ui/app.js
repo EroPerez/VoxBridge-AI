@@ -95,7 +95,7 @@ async function confirmCloud(data){
  if(!cloudAllowed(data))return false;
  if(!usesCloud(data))return true;
  return askConfirmation({title:"Autorizar procesamiento externo",description:"El perfil híbrido puede procesar voz o texto fuera de tu equipo.",
-  summary:engineSummary(data),privacyTitle:"Servicio externo",privacyText:"No se enviará información hasta que confirmes esta operación.",requirements:["Autorizo al servicio externo configurado a procesar voz o texto para esta operación."],accept:"Autorizar procesamiento",cloud:true});
+  summary:[["Archivo",selectedFile.name],["Idiomas",selectedLabel("file-source")+" → "+selectedLabel("file-target")],...engineSummary(data)],privacyTitle:"Servicio externo",privacyText:"No se enviará información hasta que confirmes esta operación.",requirements:["Autorizo al servicio externo configurado a procesar voz o texto para esta operación."],accept:"Autorizar procesamiento",cloud:true});
 }
 async function act(action, data={}){try{showError("");render(await api(action,data));if(["start","file","hex"].includes(action))document.querySelector(".diagnostics").open=true;}catch(e){showError(e.message);}}
 function listening(){return value("session-mode")==="listen";}
@@ -125,7 +125,7 @@ function modeUI(){
 $("session-mode").onchange=modeUI;
 $("echo-enabled").onchange=()=>{$("echo-controls").hidden=!$("echo-enabled").checked;};
 $("record").onchange=()=>{$("record-fields").hidden=!$("record").checked;if($("record").checked)$("captions").checked=true;};
-function routeConsent(){ $("route-consent").hidden=!rawRoute()||$("original").checked; }
+function routeConsent(){refreshChecks(); $("route-consent").hidden=!rawRoute()||$("original").checked; }
 $("outMode").onchange=$("inMode").onchange=$("original").onchange=routeConsent;
 function routeOptions(){
  const same=value("mine")===value("theirs");
@@ -240,9 +240,140 @@ async function refreshDevices(){
 }
 $("refresh").onclick=refreshDevices;
 $("mic").onchange=$("headphones").onchange=()=>{deviceDetails();for(const id of Object.keys(pickerGroups))refreshPicker(id);};
-$("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
+$("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
-$("file-run").onclick=async()=>{const data={...settings("file"),input:value("file-input"),output:value("file-output")};if(await confirmCloud(data))await act("file",data);};
+let selectedFile=null,filePending=false,fileTooLong=false,fileSignature="";
+const fileMessage=(text,error=false)=>{
+ $("file-message").textContent=text;
+ $("file-message").classList.toggle("file-error",error);
+};
+function resetAudio(id){
+ const player=$(id);
+ if(player.hasAttribute("src")){
+  player.pause();
+  URL.revokeObjectURL(player.src);
+  player.removeAttribute("src");
+  player.load();
+ }
+ player.hidden=true;
+}
+function resetResult(){
+ resetAudio("file-result");
+ $("file-download").removeAttribute("href");
+ $("file-download").hidden=true;
+ $("file-empty").hidden=false;
+}
+function syncFileButtons(){
+ const locked=filePending||sessionBusy||!info;
+ for(const button of document.querySelectorAll("[data-file-stage]"))button.disabled=locked;
+ for(const id of ["file-clear","file-drop","file-input","file-source","file-target"])$(id).disabled=locked;
+ $("file-run").disabled=locked||!selectedFile||fileTooLong||!info;
+ $("file-progress").hidden=!filePending;
+ $("file-run").textContent=filePending?"Procesando…":value("file-source")===value("file-target")?"Normalizar voz":"Traducir audio";
+}
+function fileSettings(){
+ return {...settings("file"),mine:value("file-source"),theirs:value("file-target")};
+}
+function refreshFile(){
+ const data=fileSettings();
+ const signature=JSON.stringify([data.mine,data.theirs,data.config,data.translation,data.voice,data.preset]);
+ if(signature!==fileSignature&&!filePending){
+  fileSignature=signature;
+  resetResult();
+  if(selectedFile&&!fileTooLong)fileMessage("Audio listo para procesar.");
+ }
+ const direction=selectedLabel("file-source")+" → "+selectedLabel("file-target");
+ $("file-direction").textContent=direction+" · "+(usesCloud(data)?"Híbrido":"Local");
+ const labels=engineSummary(data);
+ ["engine","translation","voice"].forEach((part,i)=>$("file-"+part).textContent=labels[i][1]);
+ syncFileButtons();
+}
+$("file-source").onchange=$("file-target").onchange=refreshFile;
+document.querySelectorAll("[data-file-stage]").forEach(b=>b.onclick=()=>openStage("file",b.dataset.fileStage));
+function selectAudio(file){
+ if(filePending||sessionBusy)return;
+ resetAudio("file-preview");
+ resetResult();
+ selectedFile=null;
+ fileTooLong=false;
+ $("file-input").value="";
+ $("file-clear").hidden=true;
+ $("file-name").textContent="Arrastra un audio o elige un archivo";
+ $("file-size").textContent="Sin archivo seleccionado";
+ syncFileButtons();
+ if(!file)return fileMessage("Selecciona un audio para comenzar.");
+ if(!file.size||file.size>64*1024**2)return fileMessage("Elige un audio no vacío de hasta 64 MiB.",true);
+ if(!file.type.startsWith("audio/")&&!/\.(wav|mp3|ogg|flac|m4a|webm|aac|opus)$/i.test(file.name))
+  return fileMessage("Selecciona un archivo de audio.",true);
+ selectedFile=file;
+ $("file-clear").hidden=false;
+ $("file-name").textContent=file.name;
+ const size=file.size<1048576?Math.ceil(file.size/1024)+" KiB":(file.size/1048576).toLocaleString("es",{maximumFractionDigits:2})+" MiB";
+ $("file-size").textContent=size;
+ const player=$("file-preview"),url=URL.createObjectURL(file);
+ player.onloadedmetadata=()=>{
+  if(player.src!==url||!Number.isFinite(player.duration))return;
+  $("file-size").textContent=size+" · "+player.duration.toFixed(1)+" s";
+  fileTooLong=player.duration>60;
+  if(fileTooLong)fileMessage("Recorta el audio a 60 segundos o menos.",true);
+  syncFileButtons();
+ };
+ player.onerror=()=>{
+  if(player.src!==url)return;
+  player.hidden=true;
+  $("file-size").textContent=size+" · Vista previa no disponible";
+ };
+ player.src=url;
+ player.hidden=false;
+ fileMessage("Audio listo para procesar.");
+ syncFileButtons();
+}
+$("file-drop").onclick=()=>$("file-input").click();
+$("file-input").onchange=e=>selectAudio(e.target.files[0]);
+$("file-clear").onclick=()=>selectAudio(null);
+$("file-drop").ondragover=e=>{e.preventDefault();e.currentTarget.classList.add("dragging");};
+$("file-drop").ondragleave=e=>e.currentTarget.classList.remove("dragging");
+$("file-drop").ondrop=e=>{
+ e.preventDefault();
+ e.currentTarget.classList.remove("dragging");
+ if(e.dataTransfer.files.length!==1)return fileMessage("Arrastra un solo archivo de audio.",true);
+ selectAudio(e.dataTransfer.files[0]);
+};
+$("file-run").onclick=async()=>{
+ if(!selectedFile||fileTooLong||sessionBusy||filePending||!voiceReady("file"))return;
+ const data=fileSettings();
+ data.cloud=data.cloud&&usesCloud(data);
+ if(!await confirmCloud(data))return;
+ filePending=true;
+ syncFileButtons();
+ resetResult();
+ showError("");
+ fileMessage("Procesando el audio…");
+ $("file-preview").pause();
+ try{
+  const response=await fetch("/api/translate-file",{method:"POST",headers:{
+   "Content-Type":"application/octet-stream","X-VoxBridge-Token":token,
+   "X-VoxBridge-Options":encodeURIComponent(JSON.stringify(data))
+  },body:selectedFile});
+  if(!response.ok)throw Error((await response.json()).error);
+  const wav=await response.blob();
+  if(wav.type!=="audio/wav"||wav.size<=44)throw Error("No se recibió un WAV válido.");
+  const url=URL.createObjectURL(wav);
+  $("file-result").src=url;
+  $("file-result").hidden=false;
+  $("file-empty").hidden=true;
+  $("file-download").download=selectedFile.name.replace(/\.[^.]*$/,"")+"-"+data.theirs+".wav";
+  $("file-download").href=url;
+  $("file-download").hidden=false;
+  fileMessage("Audio listo para escuchar o descargar.");
+ }catch(e){
+  fileMessage(e.message,true);
+  document.querySelector(".diagnostics").open=true;
+ }finally{
+  filePending=false;
+  syncFileButtons();
+ }
+};
 $("hex-run").onclick=()=>act("hex",{input:value("hex-input"),strict:$("strict").checked});
 $("phone-run").onclick=async()=>{
  const button=$("phone-run");button.disabled=true;showError("");$("phone-result").replaceChildren();
@@ -260,13 +391,13 @@ $("phone-run").onclick=async()=>{
 };
 let speechUrl;
 $("practice-run").onclick=async()=>{
- const button=$("practice-run");button.disabled=true;showError("");
+ speaking=true;checkPractice();showError("");
  try{
   const response=await fetch("/api/speak",{method:"POST",headers:{"X-VoxBridge-Token":token,"Content-Type":"application/json"},body:JSON.stringify({config:value("practice-config"),language:value("practice-language"),text:value("practice-text"),strict:$("strict").checked})});
   if(!response.ok)throw Error((await response.json()).error);
   if(speechUrl)URL.revokeObjectURL(speechUrl);
   speechUrl=URL.createObjectURL(await response.blob());$("practice-audio").src=speechUrl;$("practice-audio").hidden=false;
- }catch(e){showError(e.message);}finally{button.disabled=false;}
+ }catch(e){showError(e.message);}finally{speaking=false;checkPractice();}
 };
 $("export").onclick=async()=>{const captions=lastEvents.filter(e=>e.kind==="caption");if(!captions.length)return;if(!await askConfirmation({title:"Guardar transcripción",description:"Se descargará una copia de la conversación visible en un archivo de texto.",summary:[["Frases",String(captions.length)],["Archivo","voxbridge-transcripcion.txt"]],privacyTitle:"Archivo local",privacyText:"La copia permanecerá en tu equipo hasta que decidas eliminarla o compartirla.",accept:"Guardar archivo"}))return;const text=captions.map(e=>`[${e.time}] ${e.channel===0?"Tú":"Interlocutor"}: ${e.original}\n${e.translated}`).join("\n\n");const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="voxbridge-transcripcion.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 const logLevels={success:"Correcto",info:"Información",warning:"Advertencia",error:"Error"};
@@ -358,8 +489,8 @@ function render(state){
  activeEndpoints=state.endpoints||{};
  if(busy&&state.operation==="start"&&state.session_mode&&value("session-mode")!==state.session_mode){$("session-mode").value=state.session_mode;modeUI();}
  if(busy&&state.operation==="start"){for(const [id,selected] of Object.entries(activeEndpoints)){if(selected&&$(id)&&Array.from($(id).options).some(o=>o.value===selected))$(id).value=selected;}deviceDetails();}
- for(const id of ["start","file-run","hex-run","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
- syncModeCards();syncDevicePickers();
+ for(const id of ["start","hex-run","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
+ syncFileButtons();syncModeCards();syncDevicePickers();
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
  const active=state.status==="active";
  $("live-badge").hidden=!active;
@@ -406,11 +537,13 @@ function syncProfile(){
  renderModels();
 }
 function renderModels(){
+ refreshChecks();
  const use=value("model-use"), preset=prefs[use+"Preset"]||"balanced";
  const chain=stagesFor(use);
  const chosen=id=>info.models.find(m=>m.id===id);
  const selected=chosen(chain.config);
  const key=stage==="engine"?"config":stage==="translation"?"translation":"voice";
+ $("file-return").hidden=use!=="file";
  $("model-privacy").textContent=usesCloud(chain)?"Híbrido":"Local";
  $("model-chain").textContent=selected?[selected.engine,chosen(chain.translation)?.translation,chosen(chain.voice)?.voice.toUpperCase()].join(" → "):prefs[use];
  document.querySelectorAll("[data-preset]").forEach(b=>{
@@ -427,7 +560,7 @@ function renderModels(){
   if(["voice-clone.example","voice-vault.example","local.example"].includes(m.id))return false;
   return stage==="engine"||m.id!=="hex.example";
  });
- $("model-count").textContent=entries.length+" opciones";
+ $("model-count").textContent=entries.length+(entries.length===1?" opción":" opciones");
  entries.sort((a,b)=>Number(b.id===chain[key])-Number(a.id===chain[key]));
  const cards=$("model-cards");
  cards.replaceChildren();
@@ -437,13 +570,14 @@ function renderModels(){
   button.type="button";button.className="mode-card";button.disabled=sessionBusy;
   button.setAttribute("aria-pressed",active);
   button.innerHTML='<span class="picker-icon" aria-hidden="true">◈</span><span class="mode-copy"><strong></strong><small></small><small></small></span><span class="mode-check" aria-hidden="true">✓</span>';
-  button.querySelector("strong").textContent=stage==="clone"?"XTTS":stage==="voice"?m.voice.toUpperCase():m[stage];
+  button.querySelector("strong").textContent=stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?m.voice.toUpperCase():m[stage];
   const [detail,status]=button.querySelectorAll("small");
   const remote=stage==="engine"?m.remoteAsr:stage==="translation"&&m.remoteTranslation;
   const hex=stage==="engine"&&m.hex;
   button.title=m.id;
-  detail.textContent=({"installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex","voice-vault.example":"Muestra cifrada","voice-clone.example":"Muestra local","local.example":"Perfil local"}[m.id]||m.id)+" · "+(remote?"Nube":hex?"API local":stage==="voice"?"ONNX":stage==="clone"?"XTTS":"CPU · INT8");
-  const missing=m.missing.filter(x=>x==="manifiesto"||(stage==="engine"?x==="Whisper":stage==="translation"?x.includes("-"):["Piper","autorización","XTTS"].includes(x)));
+  detail.textContent=stage==="clone"?"Clonación local":profileName(m.id)+" · "+(remote?"Nube":hex?"API local":stage==="voice"?"ONNX":"CPU · INT8");
+  const missing=missingFor(m,stage);
+  button.classList.toggle("incomplete",missing.length>0);
   status.textContent=(active?"Seleccionado · ":"")+(missing.length?"Requiere · "+missing.join(", "):remote?"Requiere permiso al iniciar":hex?"Se utiliza el modelo activo de Hex":"Pendiente de prueba");
   button.onclick=()=>{
    if(key==="config"){
@@ -518,7 +652,7 @@ async function trackJob(){
   if(jobActive){setTimeout(trackJob,900);return;}
   if(result.state!=="idle"){
    const fresh=await api("info");
-   info.models=fresh.models;info.bundle=fresh.bundle;renderBundle();renderModels();
+   info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;renderBundle();renderModels();
   }
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
 }
@@ -535,9 +669,104 @@ $("library").addEventListener("click",async event=>{
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
 });
 $("strict").addEventListener("change",lockBundle);
+const profileNames={
+ "installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex",
+ "voice-vault.example":"Muestra cifrada","voice-clone.example":"Muestra local",
+ "local.example":"Perfil local","flite-en":"Inglés integrado"
+};
+function profileName(id){return Object.hasOwn(profileNames,id)?profileNames[id]:id;}
+function openStage(use,next){
+ $("model-use").value=use;
+ stage=next;
+ renderModels();
+ document.querySelector('[data-tab="models"]').click();
+ document.querySelector('[data-stage="'+next+'"]').focus();
+}
+$("file-return").onclick=()=>{
+ document.querySelector('[data-tab="files"]').click();
+ $("file-target").focus();
+};
+$("hex-models").onclick=()=>openStage(value("session-mode"),"engine");
+function missingFor(model,part){
+ if(!model)return ["perfil no disponible"];
+ return model.missing.filter(x=>x==="manifiesto"||(part==="engine"?x==="Whisper":
+  part==="translation"?x.includes("-"):["Piper","autorización","XTTS","muestra de voz"].includes(x)));
+}
+function stageNeeded(use,part){
+ if(use==="file")return true;
+ const modes=use==="call"?[value("inMode"),value("outMode")]:[value("inMode")];
+ if(part==="voice")return modes.some(m=>["translate","normalize"].includes(m));
+ const speech=modes.some(m=>!["original","mute"].includes(m));
+ return speech&&(part==="engine"||value("mine")!==value("theirs"));
+}
+function voiceReady(use){
+ const model=info.models.find(m=>m.id===stagesFor(use).voice);
+ if(!stageNeeded(use,"voice")||model?.voice!=="xtts"||!missingFor(model,"voice").length)return true;
+
+ $(use==="file"?"file-check":"live-check").querySelector("button")?.focus();
+ return false;
+}
+function checkProfile(id,use){
+ const box=$(id),chain=stagesFor(use);
+ const issues=[],parts=[["voice",chain.voice],["engine",chain.config],["translation",chain.translation]];
+ let next;
+ for(const [part,key] of parts){
+  if(id==="live-check"&&!stageNeeded(use,part))continue;
+  const model=info.models.find(m=>m.id===key);
+  const missing=missingFor(model,part);
+  if(!missing.length)continue;
+  const clone=part==="voice"&&model?.voice==="xtts";
+  next??=part;
+  issues.push((clone?"XTTS":part==="voice"?"Voz":part==="engine"?"Transcripción":"Traducción")+" · "+
+   missing.map(item=>item==="XTTS"?"modelo":item).join(", "));
+ }
+ box.hidden=!issues.length;
+ box.replaceChildren();
+ if(box.hidden)return;
+ const text=document.createElement("span");
+ text.textContent="Falta completar · "+issues.join(" / ");
+ if(issues[0].startsWith("XTTS"))text.textContent+=". Completa Clonación o elige otra voz.";
+ const action=document.createElement("button");
+ action.className="secondary";
+ action.textContent="Revisar "+({voice:"síntesis",engine:"transcripción",translation:"traducción"})[next];
+ action.onclick=()=>openStage(use,next);
+ box.append(text,action);
+}
+function refreshChecks(){
+ if(!info)return;
+ refreshFile();
+ $("settings-use").textContent=listening()?"Contenido multimedia":"Llamadas";
+ const chain=stagesFor(value("session-mode"));
+ $("current-profile").textContent=[chain.config,chain.translation,chain.voice].map(profileName).join(" → ");
+ checkProfile("live-check",value("session-mode"));
+ checkProfile("file-check","file");
+ checkProfile("profile-check",value("model-use"));
+}
+function checkPractice(){
+ const choice=info.practiceVoices.find(v=>v.id===value("practice-config"));
+ $("voice-help").textContent=!choice?"No hay voces locales para este idioma.":choice.missing.length?
+  "Falta completar · "+choice.missing.join(", "):"";
+ $("practice-run").disabled=!choice||!!choice.missing.length||speaking;
+}
+let speaking=false;
+function refreshPractice(){
+ const select=$("practice-config"),previous=select.value;
+ const voices=info.practiceVoices.filter(v=>v.languages.includes(value("practice-language")));
+ select.replaceChildren(...voices.map(v=>{
+  const option=new Option(v.provider.toUpperCase()+" · "+profileName(v.id)+(v.missing.length?" (incompleto)":""),v.id);
+  option.title=v.id;
+  return option;
+ }));
+ select.disabled=!voices.length;
+ const preferred=[previous,"flite-en","installed.example"].find(id=>voices.some(v=>v.id===id&&!v.missing.length));
+ if(voices.length)select.value=preferred||voices.find(v=>!v.missing.length)?.id||voices[0].id;
+ checkPractice();
+}
+$("practice-language").onchange=refreshPractice;
+$("practice-config").onchange=checkPractice;
 function initializeProfiles(){
  const fallback=value("config");
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
  syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
 }
-(async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));$("practice-config").replaceChildren(...info.configs.filter(x=>!info.cloud_configs.includes(x)).map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));if(info.platform.startsWith("linux")&&info.configs.includes("flite-en"))$("practice-config").value="flite-en";else if(info.configs.includes("installed.example"))$("practice-config").value="installed.example";if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
+(async()=>{try{info=await api("info");$("platform").textContent=info.platform;$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError("Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

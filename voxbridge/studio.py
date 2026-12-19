@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-from .model_studio import PRESETS, inventory, preferences, hex_catalog, compose, bundle_info
+from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, compose, bundle_info
 from .pipeline import Route
 from .providers import load_config, text_limit
 from .history import HistoryStore, default_db, unlock_passphrase
@@ -282,7 +282,9 @@ class Session:
             self.endpoints = ({key:data[key] for key in endpoint_keys} if action=="start" else {})
             self.started = time.monotonic()
             self.log("Operation started",code="session_start")
-            threading.Thread(target=self.read, args=(self.child,), daemon=True).start()
+            reader = threading.Thread(target=self.read, args=(self.child,), daemon=True)
+            reader.start()
+            return reader
 
     def cleanup_profile(self):
         if self.session_file:
@@ -519,17 +521,65 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
             if self.path == "/api/info":
-                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"platform": sys.platform, "live": LIVE_SUPPORTED, "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
             self.reply(404, {"error": "Not found"})
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
             self.reply(400, {"error": str(exc)})
+    def translate_upload(self, length):
+        """Keep both paths private to this request. Return only the generated WAV."""
+        if not 0 < length <= 64 * 1024**2:
+            raise ValueError("Selecciona un archivo de hasta 64 MiB.")
+        from urllib.parse import unquote
+        options = self.headers.get("X-VoxBridge-Options", "")
+        if len(options) > 8192:
+            raise ValueError("Configuración demasiado larga.")
+        data = json.loads(unquote(options))
+        if not isinstance(data, dict):
+            raise ValueError("Configuración de archivo no válida.")
+        with tempfile.TemporaryDirectory(prefix="voxbridge-") as directory:
+            src = Path(directory) / "original.audio"
+            dst = Path(directory) / "translated.wav"
+            with src.open("xb") as target:
+                remaining = length
+                while remaining:
+                    chunk = self.rfile.read(min(remaining, 65536))
+                    if not chunk:
+                        raise ValueError("La carga del audio quedó incompleta.")
+                    target.write(chunk)
+                    remaining -= len(chunk)
+            data.update(input=str(src), output=str(dst))
+            if not self.server.speech_lock.acquire(blocking=False):
+                raise ValueError("Hay otra operación en curso.")
+            try:
+                session = self.server.session
+                reader = session.start("file", data)
+                reader.join(timeout=600)
+                if reader.is_alive():
+                    session.stop()
+                    reader.join()
+                    raise ValueError("La traducción superó el tiempo de espera.")
+                if session.status != "idle" or not dst.is_file():
+                    raise ValueError("No se generó audio. Revisa la duración, la voz y el diagnóstico.")
+                if not 44 < dst.stat().st_size <= 2_000_000:
+                    raise ValueError("Tamaño de salida WAV no válido.")
+                audio = dst.read_bytes()
+                if audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+                    raise ValueError("El resultado no es un WAV válido.")
+            finally:
+                self.server.speech_lock.release()
+        return audio
+
     def do_POST(self):
-        if not self.authorized() or self.headers.get("Origin") != self.server.origin or self.headers.get("Content-Type") != "application/json":
+        upload = self.path == "/api/translate-file"
+        mime = "application/octet-stream" if upload else "application/json"
+        if not self.authorized() or self.headers.get("Origin") != self.server.origin or self.headers.get("Content-Type") != mime:
             return self.reply(403, {"error": "Forbidden"})
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if upload:
+                return self.reply(200, self.translate_upload(length), "audio/wav")
             if not 0 < length <= 16384:
                 raise ValueError("Invalid request size")
             data = json.loads(self.rfile.read(length))

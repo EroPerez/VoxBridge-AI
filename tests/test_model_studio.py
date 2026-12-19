@@ -4,12 +4,36 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from voxbridge.model_studio import preferences, inventory, hex_catalog
+from voxbridge.model_studio import preferences, inventory, hex_catalog, practice_voices, voice_requirements
 from voxbridge.providers import decoding_beams
 from voxbridge.studio import CONFIGS, ROOT
 
 
 class ModelStudioTest(unittest.TestCase):
+    def test_practice_profiles_are_local_and_language_aware(self):
+        linux = {v["id"]: v for v in practice_voices(ROOT, CONFIGS, "linux")}
+        self.assertNotIn("glossary.example", linux)
+        self.assertNotIn("cloud.example", linux)
+        self.assertEqual(linux["flite-en"]["languages"], ["en"])
+        self.assertEqual(linux["installed.example"]["languages"], ["en", "es"])
+        self.assertNotIn("flite-en", [v["id"] for v in practice_voices(ROOT, CONFIGS, "win32")])
+
+    def test_voice_requirements_check_config_reference_and_consent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            piper = dict(provider="piper", voices={"en": "voice.onnx"})
+            (root / "voice.onnx").touch()
+            self.assertEqual(voice_requirements(piper, root), ["Piper"])
+            (root / "voice.onnx.json").touch()
+            self.assertEqual(voice_requirements(piper, root), [])
+            voice = dict(provider="xtts", model=".", config="config.json", reference_vault="vault")
+            self.assertEqual(voice_requirements(voice, root), ["autorización", "XTTS", "muestra de voz"])
+            (root / "config.json").touch()
+            (root / "vault").touch()
+            self.assertEqual(voice_requirements(voice, root), ["autorización"])
+            voice["consent"] = "own_or_authorized_voice"
+            self.assertEqual(voice_requirements(voice, root), [])
+
     def test_settings_are_scoped_and_consent_cannot_be_saved(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

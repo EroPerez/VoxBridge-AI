@@ -12,7 +12,7 @@ python3 -m voxbridge speak --config configs/flite-en.json --text "I have no bloc
 python3 -m voxbridge.desktop
 ```
 
-The WAV output must not already exist. Text passed as command arguments may be visible in process listings: do not include sensitive content. GUI file processing uses only file paths. Flite stores its input text in an anonymous Linux memory file, not a persistent text file.
+The WAV output must not already exist. Text passed as command arguments may be visible in process listings: do not include sensitive content. In Studio, open **Archivos de audio** and drop or select a single audio file (up to 60 seconds and 64 MiB). Choose the source and output languages independently of live calls. Matching languages use standard pronunciation. Click a model row to edit the file profile in Model Studio. Process the clip, preview it and select **Descargar WAV** before leaving or changing the clip, languages or models. The browser sends the audio to the authenticated loopback server, which uses a temporary directory for input and output and removes it at the end of the request. A hybrid profile requires separate permission for external processing. Original preview depends on browser codec support. Flite stores its input text in an anonymous Linux memory file, not a persistent text file.
 
 ## Local AI installation
 

@@ -2,6 +2,8 @@
 from pathlib import Path
 import sys
 import argparse
+import io
+import wave
 import threading
 import tempfile
 
@@ -18,6 +20,18 @@ def main(screenshots=None):
         if screenshots:
             screenshots.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screenshots / (name + ".png")), full_page=True, animations="disabled")
+
+    def check_practice_layout(page, stacked):
+        cards = page.locator("#practice article")
+        assert cards.count() == 2
+        first, second = [cards.nth(i).bounding_box() for i in range(2)]
+        if stacked:
+            assert second["y"] - first["y"] - first["height"] >= 15.9
+        else:
+            assert second["x"] - first["x"] - first["width"] >= 15.9
+            assert abs(first["height"] - second["height"]) < 1
+            assert abs(first["y"] - second["y"]) < 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     fixture={"sources":[{"id":"alsa_input.test","name":"Micrófono integrado","default":True,"state":"RUNNING"},
                         {"id":"bluez_input.00:11:22:33:44:55","name":"Auriculares","kind":"bluetooth","muted":True,"state":"SUSPENDED"}],
@@ -196,7 +210,41 @@ def main(screenshots=None):
             desktop.wait_for_function("!document.querySelector('#mine').disabled")
             desktop.locator("#mine").select_option("en")
             assert desktop.locator("#outMode").input_value() == "normalize"
+            desktop.locator('[data-tab="files"]').click()
+            assert desktop.locator("#file-source").input_value() == "es"
+            assert desktop.locator("#file-run").is_disabled()
+            clip = io.BytesIO()
+            with wave.open(clip, "wb") as stream:
+                stream.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+                stream.writeframes(bytes(32000))
+            desktop.locator("#file-input").set_input_files(
+                {"name":"demo.wav", "mimeType":"audio/wav", "buffer":clip.getvalue()})
+            desktop.wait_for_function("document.querySelector('#file-preview').duration === 1")
+            desktop.locator('[data-file-stage="voice"]').click()
+            assert desktop.locator("#model-use").input_value() == "file"
+            desktop.locator("#file-return").click()
+            capture(desktop, "files-ready")
+            desktop.route("**/api/translate-file", lambda route: route.fulfill(
+                status=200, content_type="audio/wav", body=clip.getvalue()))
+            desktop.locator("#file-run").click()
+            desktop.locator("#file-download").wait_for(state="visible")
+            assert desktop.locator("#file-download").get_attribute("download") == "demo-en.wav"
+            desktop.wait_for_function("document.querySelector('#file-result').duration === 1")
+            desktop.locator("#file-target").select_option("es")
+            assert desktop.locator("#file-download").is_hidden()
+            assert desktop.locator("#mine").input_value() == "en"
+            desktop.locator("#file-clear").click()
+            assert desktop.locator("#file-run").is_disabled()
             desktop.locator('[data-tab="practice"]').click()
+            check_practice_layout(desktop, stacked=False)
+            desktop.set_viewport_size({"width":942,"height":847})
+            check_practice_layout(desktop, stacked=False)
+            capture(desktop,"practice-942")
+            desktop.set_viewport_size({"width":1440,"height":920})
+            assert not desktop.locator('#practice-config option[value="glossary.example"]').count()
+            desktop.locator("#practice-language").select_option("es")
+            assert not desktop.locator('#practice-config option[value="flite-en"]').count()
+            desktop.locator("#practice-language").select_option("en")
             desktop.locator("#practice-config").select_option("flite-en")
             desktop.locator("#practice-text").fill("I have no blockers today.")
             desktop.locator("#practice-run").click()
@@ -211,7 +259,19 @@ def main(screenshots=None):
             mobile.goto(url)
             mobile.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert mobile.locator(".sidebar").bounding_box()["height"] < 160
+            assert mobile.locator("#start").bounding_box()["y"] < mobile.locator(".transcript").bounding_box()["y"]
             capture(mobile,"06-narrow")
+            for tab in ("settings", "files", "hex", "practice", "live"):
+                mobile.locator(f'[data-tab="{tab}"]').click()
+                if tab == "files":
+                    source, target = [card.bounding_box() for card in mobile.locator(".file-card").all()]
+                    assert target["y"] >= source["y"] + source["height"] + 11
+                    capture(mobile, "files-narrow")
+                if tab == "practice":
+                    check_practice_layout(mobile, stacked=True)
+                    capture(mobile,"practice-390")
+                assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
             mobile.locator('[data-tab="models"]').click()
             capture(mobile,"07-narrow-models")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -243,6 +303,15 @@ def main(screenshots=None):
             desktop.locator("[data-stage=translation]").click()
             assert desktop.locator("#model-cards button[aria-pressed=true]").get_attribute("data-profile")=="cloud.example"
             capture(desktop,"08-models-light")
+            desktop.locator('[data-stage="clone"]').click()
+            desktop.locator('[data-profile="voice-clone.example"]').click()
+            desktop.locator('[data-tab="live"]').click()
+            assert "XTTS" in desktop.locator("#live-check").inner_text()
+            desktop.locator("#live-check button").click()
+            assert desktop.locator('[data-stage="voice"]').get_attribute("aria-pressed") == "true"
+            assert desktop.locator("#model-use").input_value() == "listen"
+            desktop.locator('[data-profile="installed.example"]').click()
+            assert "XTTS" not in desktop.locator("#live-check").text_content()
             assert not errors, errors
             browser.close()
     finally:

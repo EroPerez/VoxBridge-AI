@@ -177,3 +177,126 @@ footer{margin-top:9px}
  .route select{padding-inline:3px}
 }
 #input-hint{margin:0 0 9px;color:var(--blue);font-size:12px}
+
+/* Keep the six destinations visible without a drawer on small screens. */
+.nav b,.nav em{font:inherit}
+.nav em{display:none}
+.nav span{flex:none}
+.model-check:not([hidden]){
+ display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
+ margin:8px 0;padding:7px 10px;border-radius:9px;border:1px solid #825e30;
+ font-size:12px;line-height:1.45;overflow-wrap:anywhere;background:#302519;color:#ffd691
+}
+.model-check .secondary{padding:6px 9px;font-size:12px}
+#model-cards .incomplete small:last-child,#voice-help{color:#ffd691}
+[data-theme=light] .model-check{background:#fff5da;border-color:#c59138;color:#714500}
+[data-theme=light] :is(#model-cards .incomplete small:last-child,#voice-help,.session .notice){color:#814800}
+#hex-models{margin-top:10px}
+#file-direction{color:var(--text);white-space:nowrap}
+/* Account for the sidebar and scrollbar when deciding if two cards fit. */
+#practice:not([hidden]){
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));
+ gap:16px;
+ max-width:1200px;
+}
+#practice .workspace{
+ display:flex;flex-direction:column;min-width:0;max-width:none;
+ margin:0;padding:clamp(14px,1.6vw,22px);overflow-wrap:anywhere
+}
+#practice h3{display:flex;align-items:center;gap:10px}
+#practice h3 svg{
+ width:34px;height:34px;flex:none;padding:7px;border-radius:10px;
+ fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+ background:#203756;color:#a6caff
+}
+#practice .workspace + .workspace h3 svg{background:#332c55;color:#cbbaff}
+[data-theme=light] #practice h3 svg{background:#e5efff;color:#174eae}
+[data-theme=light] #practice .workspace + .workspace h3 svg{background:#eee9ff;color:#5a3ea5}
+.practice-fields{flex:1}
+.practice-fields label{margin:12px 0 5px}
+.practice-fields :is(input,textarea,select){display:block;width:100%;min-width:0;min-height:40px}
+#practice .primary{width:100%;min-height:44px}
+#practice audio{width:100%;min-width:0;margin-top:12px}
+#phone-result:not(:empty){max-height:240px;overflow:auto;margin-top:12px}
+#voice-help:empty{margin:0}
+@media(min-width:761px) and (max-width:1199px){
+ .nav{font-size:12px;gap:6px;padding-inline:5px}
+ .nav span{width:17px}
+}
+@media(max-width:760px){
+ .sidebar nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+ .nav{justify-content:center;padding:4px;gap:5px}
+ .nav b{display:none}.nav em{display:inline}
+ .sidebar .brand{font-size:17px;gap:8px;margin-bottom:5px;letter-spacing:-.6px}
+ .sidebar .brand span{display:inline;margin-left:8px;letter-spacing:2px}
+ .sidebar .mark{width:32px;height:32px;border-radius:10px}
+ .sidebar .mark i{transform:scaleY(.75)}
+ .sidebar{padding:7px 10px}
+ header{flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:7px}
+ header h1{font-size:18px;line-height:1.2}
+ header .header-status{margin:0;gap:5px}
+ #theme{padding-inline:6px}
+ .right-column .session{order:-1}
+ .transcript{min-height:180px}
+ .model-check .secondary,#hex-models,.workspace select,.workspace .primary{min-height:44px}
+ .model-check span{flex:1 1 155px}
+}
+@media(max-width:359px){
+ .sidebar .nav span{display:none}
+ .routes{grid-template-columns:1fr}
+}
+
+/* Audio files */
+.file-grid{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));gap:16px
+}
+.file-card{display:flex;flex-direction:column;min-width:0;padding:clamp(14px,1.6vw,22px)}
+.file-card h3{display:flex;align-items:center;gap:10px}
+.file-card svg{
+ width:36px;height:36px;flex:none;padding:7px;fill:none;stroke:currentColor;
+ stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--blue)
+}
+.file-card h3 svg{border-radius:11px;background:color-mix(in srgb,var(--blue) 15%,transparent)}
+#target-heading svg{color:var(--purple);background:color-mix(in srgb,var(--purple) 15%,transparent)}
+.file-card label{margin:16px 0 6px}
+.file-card select{min-height:44px;width:100%}
+.file-card audio{width:100%;min-width:0;margin-top:12px}
+#file-drop{
+ display:flex;flex:1;align-items:center;justify-content:center;flex-direction:column;
+ gap:8px;min-height:157px;margin-top:16px;padding:18px 12px;width:100%;
+ background:color-mix(in srgb,var(--blue) 6%,var(--panel));
+ border:1.5px dashed var(--blue);border-radius:12px;color:var(--text);font-size:14px
+}
+#file-drop:hover:enabled,#file-drop.dragging{background:color-mix(in srgb,var(--blue) 16%,var(--panel))}
+#file-drop>*{pointer-events:none;max-width:100%;overflow-wrap:anywhere}
+#file-drop svg{width:42px;height:42px}
+.file-meta,#file-limit,.file-models span{color:var(--muted);font-size:12px}
+.file-meta{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:12px}
+.file-models{margin-top:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.file-models button{
+ display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;gap:3px 8px;
+ padding:10px 13px;width:100%;background:transparent;color:var(--text);font-size:13px;
+ border:0;border-radius:10px;overflow-wrap:anywhere
+}
+.file-models button+button{border-top:1px solid var(--line)}
+.file-models button::after{content:"›";grid-area:1/2/3/3;color:var(--blue);font-size:20px}
+.file-models button:hover strong{color:var(--blue)}
+#file-download{margin-top:10px;text-align:center;text-decoration:none;padding:13px}
+#file-empty{margin-top:auto;padding-top:12px}
+.file-bar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:16px}
+.file-bar>div{flex:1 1 210px;overflow-wrap:anywhere}
+.file-bar strong{font-size:14px}
+#file-message{margin-top:3px}
+#file-message.file-error{color:#ffb599}
+[data-theme=light] #file-message.file-error{color:#9e321a}
+#file-progress{min-width:0;max-width:100%;accent-color:var(--blue)}
+#file-run{min-height:44px;min-width:155px}
+#file-run:disabled{background:var(--line);color:var(--muted);border-color:transparent;box-shadow:none}
+@media(max-width:600px){
+ .file-grid{gap:12px}
+ .file-bar{gap:10px;margin-top:12px}
+ #file-progress,#file-run{width:100%}
+ #file-clear{min-height:44px}
+ #file-drop{min-height:130px}
+}
