@@ -20,7 +20,8 @@ import webbrowser
 from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, compose, bundle_info
 from .pipeline import Route
 from .path_picker import pick_path
-from .providers import load_config, text_limit
+from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
+                        CLOUD_KEY_SERVICE, cloud_api_key, cloud_config_valid)
 from .history import HistoryStore, default_db, unlock_passphrase
 
 from .runtime import command as child_command, data_root
@@ -113,6 +114,18 @@ def build_command(action, data):
         from .offline import command as offline_command
         return offline_command(path, strict_action, args)
     return command + args + common
+
+
+def cloud_state():
+    """Non-secret cloud provider preferences plus where the API key resolves from."""
+    cfg = dict(CLOUD_DEFAULTS)
+    stored = preferences(ROOT, CONFIGS).get("cloud") or {}
+    cfg.update({field: stored[field] for field in CLOUD_FIELDS if field in stored})
+    try:
+        _, source = cloud_api_key(cfg)
+    except ProviderError:
+        source = None
+    return {**{field: cfg[field] for field in CLOUD_FIELDS}, "key_source": source}
 
 
 def list_devices():
@@ -269,6 +282,12 @@ class Session:
                     snapshot = compose(ROOT, CONFIGS, data)
                     if snapshot.get("profile") == "hybrid" and data.get("cloud") is not True:
                         raise ValueError("Explicit cloud permission required")
+                    override = {field: value for field, value in
+                                (preferences(ROOT, CONFIGS).get("cloud") or {}).items() if field in CLOUD_FIELDS}
+                    if override:
+                        if not cloud_config_valid({**CLOUD_DEFAULTS, **override}):
+                            raise ValueError("Cloud provider config invalid")
+                        snapshot["cloud"] = {**snapshot.get("cloud", {}), **override}
                     with tempfile.NamedTemporaryFile(mode="w", dir=ROOT / "configs", suffix=".session",
                                                      delete=False, encoding="utf-8") as file:
                         self.session_file = Path(file.name)
@@ -557,6 +576,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "backend": BACKENDS.get(sys.platform, "unknown"), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/devices":
                 return self.reply(200, list_devices())
+            if self.path == "/api/cloud-config":
+                return self.reply(200, cloud_state())
             self.reply(404, {"error": "Not found"})
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
             self.reply(400, {"error": str(exc)})
@@ -632,6 +653,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.server.model_job)
             if action == "preferences":
                 return self.reply(200, preferences(ROOT, CONFIGS, data))
+            if action in ("cloud-key", "cloud-key-remove"):
+                from .voice_vault import trusted_keyring
+                cfg = dict(CLOUD_DEFAULTS)
+                cfg.update({field: value for field, value in
+                            (preferences(ROOT, CONFIGS).get("cloud") or {}).items() if field in CLOUD_FIELDS})
+                ring = trusted_keyring()
+                if action == "cloud-key":
+                    key = data.get("key")
+                    if not isinstance(key, str) or not 1 <= len(key) <= 512 or any(ord(c) < 32 for c in key):
+                        raise ValueError("Clave de API inválida: usa 1-512 caracteres sin saltos de línea")
+                    ring.set_password(CLOUD_KEY_SERVICE, cfg["provider"], key)
+                else:
+                    ring.delete_password(CLOUD_KEY_SERVICE, cfg["provider"])
+                return self.reply(200, cloud_state())
             if action == "assess":
                 for key in ("model","reference","attempt"):
                     if not isinstance(data.get(key),str) or not data[key] or len(data[key])>4096:

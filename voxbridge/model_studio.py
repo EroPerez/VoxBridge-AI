@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import shutil
 
-from .providers import load_config
+from .providers import load_config, cloud_config_valid
 
 PRESETS = {"fast": (1, 1), "balanced": (1, 2), "quality": (4, 4)}
 
@@ -32,6 +32,8 @@ def preferences(root, configs, update=None):
 
 
 def valid(key, value, configs):
+    if key == "cloud":
+        return cloud_config_valid(value)
     if not isinstance(value, str):
         return False
     if key == "theme":
