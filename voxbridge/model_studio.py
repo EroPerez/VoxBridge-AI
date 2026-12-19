@@ -128,11 +128,18 @@ def inventory(root, configs):
 
 def hex_catalog():
     from .hex_api import Hex
+    from .providers import ProviderError
     try:
         client = Hex({}, Path.cwd())
-        entries = client.request("GET", "/models", None, None, 200).get("models", [])
+        entries = client.request("GET", "/models", None, None, 200, kind=(dict, list))
+        if isinstance(entries, dict):  # Hex returns a bare list; keep the wrapped form working
+            entries = entries.get("models", [])
         return [{"name": item["name"][:100], "installed": item.get("installed") is True}
                 for item in entries[:100] if isinstance(item, dict) and isinstance(item.get("name"), str)]
+    except FileNotFoundError as exc:
+        raise ValueError("No se encontró la API local de Hex. Abre Hex y activa su API local.") from exc
+    except ProviderError as exc:
+        raise ValueError("Hex respondió con un error: " + str(exc)) from exc
     except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
         raise ValueError("Comprueba la API local de Hex y su modelo de streaming.") from exc
 

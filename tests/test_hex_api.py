@@ -45,11 +45,20 @@ class HexTests(unittest.TestCase):
             p=Path(d)/"local-api.json";p.write_text("{}");p.chmod(0o644)
             with self.assertRaises(ProviderError):Hex({"discovery":str(p)},Path(d))
 
+    def test_string_api_version_accepted(self):
+        # Real Hex writes apiVersion as the string "2".
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"local-api.json";p.write_text('{"port":12345,"token":"t","apiVersion":"2"}');p.chmod(0o600)
+            with patch.object(Hex,"request",return_value={"streams":True}):
+                Hex({"discovery":str(p)},Path(d))
+
     def test_unsupported_api_version_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"local-api.json"
             for discovery in ('{"port":12345,"token":"t","apiVersion":1}',
                               '{"port":12345,"token":"t","apiVersion":3}',
+                              '{"port":12345,"token":"t","apiVersion":"3"}',
+                              '{"port":12345,"token":"t","apiVersion":true}',
                               '{"port":12345,"token":"t"}'):
                 p.write_text(discovery);p.chmod(0o600)
                 with self.assertRaisesRegex(ProviderError,"pinned to version 2"):

@@ -59,6 +59,17 @@ class ModelStudioTest(unittest.TestCase):
                 {"name": "Parakeet", "installed": True, "token": "private"}]}
             self.assertEqual(hex_catalog(), [{"name": "Parakeet", "installed": True}])
 
+    def test_hex_catalog_accepts_bare_model_list(self):
+        with patch("voxbridge.hex_api.Hex") as client:
+            client.return_value.request.return_value = [
+                {"id": "parakeet_v2", "name": "Parakeet v2", "installed": False}]
+            self.assertEqual(hex_catalog(), [{"name": "Parakeet v2", "installed": False}])
+
+    def test_hex_catalog_missing_discovery_is_actionable(self):
+        with patch("voxbridge.hex_api.Hex", side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(ValueError, "Abre Hex"):
+                hex_catalog()
+
     def test_local_beam_sizes(self):
         for preset, expected in [("fast", (1, 1)), ("balanced", (1, 2)), ("quality", (4, 4))]:
             with patch.dict(os.environ, VOXBRIDGE_PRESET=preset):
