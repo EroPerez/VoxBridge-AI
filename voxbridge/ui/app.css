@@ -122,6 +122,11 @@ footer{margin-top:9px}
 #bundle-items small{color:var(--muted);margin-right:auto}
 #library .studio-row button{margin-left:0;color:var(--text);font-size:var(--fs-caption);padding:7px 10px}
 #library .studio-row button[data-operation=remove]{color:var(--muted)}
+#library .icon-btn,#library .verify-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+#library .icon-btn{width:38px;height:38px;padding:0}
+#library .icon-btn svg,#library .verify-btn svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#library .icon-btn[data-operation=remove]:hover:not(:disabled){color:var(--fail);border-color:var(--fail)}
+[data-theme=light] #library .icon-btn[data-operation=remove]:hover:not(:disabled){color:var(--error-ink-light);border-color:var(--error-ink-light)}
 #job-message{color:var(--blue)}
 
 /* Keep the reference hierarchy on spacious displays and the compact timer on laptops. */
@@ -341,6 +346,7 @@ footer{margin-top:9px}
 }
 #bundle-items strong,#bundle-items small{grid-column:1;overflow-wrap:anywhere}
 #library #bundle-items .studio-row button{grid-row:1/3;grid-column:2;padding:8px;font-size:var(--fs-caption)}
+#library #bundle-items .studio-row button.icon-btn{padding:0;align-self:center}
 #library #bundle-items .studio-row button[data-operation=import]{grid-column:3}
 #bundle-items [data-operation=add]:focus{outline:3px solid var(--blue);outline-offset:2px}
 #import-settings summary{font-size:var(--fs-caption);color:var(--muted);cursor:pointer}
