@@ -517,15 +517,16 @@ function renderOutput(state){
  outputTarget=target;
  outputTemporary=!!state.temporary_output;
  $("system-output").hidden=!target;
- $("output-toggle").disabled=outputPending;
- $("output-toggle").textContent=outputPending?"Aplicando…":outputTemporary?"Restaurar salida anterior":"Usar como salida predeterminada";
+ $("output-switch").disabled=outputPending;
+ $("output-switch").checked=outputTemporary;
+ $("output-pill").hidden=!outputTemporary;
  $("output-note").textContent=outputTemporary?
-  "Cambio temporal. Si una aplicación sigue sonando por otra salida, reinicia su reproducción.":
-  "Afecta a las aplicaciones que usan la salida del sistema. Al detener la sesión se intentará restaurar la salida anterior.";
+  "Temporal: se restaura al detener la sesión.":
+  "Cambio temporal; se restaura al detener la sesión.";
 }
-$("output-toggle").onclick=async()=>{
- if(!outputTarget||outputPending)return;
- const speaker=outputTarget,enable=!outputTemporary;
+$("output-switch").onchange=async()=>{
+ if(!outputTarget||outputPending){$("output-switch").checked=outputTemporary;return;}
+ const speaker=outputTarget,enable=$("output-switch").checked;
  if(enable&&!await askConfirmation({
   title:"¿Usar VoxBridge como salida predeterminada?",
   description:"Linux enviará a esta sesión el sonido de las aplicaciones que usen la salida predeterminada, incluidas las notificaciones. El micrófono seguirá apagado.",
@@ -533,17 +534,17 @@ $("output-toggle").onclick=async()=>{
   privacyTitle:"Durante esta sesión",
   privacyText:"Todo ese audio podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se intentará recuperar la salida anterior, salvo que elijas otra en Linux.",
   accept:"Cambiar salida"
- }))return;
+ })){$("output-switch").checked=outputTemporary;return;}
  if(speaker!==outputTarget)return;
  outputPending=true;
- $("output-toggle").disabled=true;
+ $("output-switch").disabled=true;
  $("output-result").textContent="Aplicando cambio…";
  try{
   const result=await api("session-output",{speaker,enable,consent:enable});
   render(result);
   $("output-result").textContent=enable?"Se aplicó el cambio de salida en Linux.":"VoxBridge ya no controla la salida del sistema.";
- }catch(e){$("output-result").textContent="No se pudo cambiar la salida. "+e.message;}
- finally{outputPending=false;$("output-toggle").disabled=false;await poll();}
+ }catch(e){$("output-switch").checked=outputTemporary;$("output-result").textContent="No se pudo cambiar la salida. "+e.message;}
+ finally{outputPending=false;$("output-switch").disabled=false;await poll();}
 };
 function render(state){
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
@@ -565,7 +566,8 @@ function render(state){
  const media=!!state.call_routes?.listen_only;
  $("call-route-mic-group").hidden=media;
  $("call-route-title").textContent=media?"Conecta el reproductor o navegador":"Conecta tu aplicación de llamadas";
- $("call-route-help").textContent=media?"Para traducir solo una aplicación, elige esta salida en el mezclador de Linux (pavucontrol).":"En Teams, Meet, Zoom u otra aplicación, elige estos dispositivos. No cambies los dispositivos predeterminados del sistema.";
+ $("call-route-help").textContent=media?"Elige esta salida en tu reproductor para traducir solo esa aplicación.":"Elige estos dispositivos en tu app de reuniones; no cambies los predeterminados del sistema.";
+ $("route-ids").open=!media;
  $("call-route-speaker-label").textContent=media?"Salida del reproductor":"Altavoz de la llamada";
  $("call-route-mic").textContent=state.call_routes?.microphone||"";
  $("call-route-speaker").textContent=state.call_routes?.speaker||"";
