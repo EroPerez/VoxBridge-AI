@@ -107,6 +107,11 @@ class StudioAccessibilityTest(unittest.TestCase):
             self.assertIn("Esc", match.group(0))
             self.assertIn('aria-keyshortcuts="Escape"', match.group(0))
 
+    def test_settings_links_the_user_guide(self):
+        html = UI.read_text(encoding="utf-8")
+        settings = html.split('<section id="settings"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("docs/user-guide.md", settings)
+
 
 if __name__ == "__main__":
     unittest.main()
