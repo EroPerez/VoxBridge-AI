@@ -326,7 +326,10 @@ class Cloud:
         self.base=cloud_base_url(cfg)
         self.client=None
         if self.provider in ("openai","openai-compatible"):
-            from openai import OpenAI
+            try:
+                from openai import OpenAI
+            except ImportError:
+                raise ProviderError("El proveedor "+self.provider+" requiere el paquete 'openai' instalado en este equipo") from None
             self.client=OpenAI(base_url=self.base,api_key=self.key,timeout=30,max_retries=0)
     def transcribe(self,pcm,language):
         if self.provider=="gemini":
