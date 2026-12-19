@@ -5,6 +5,7 @@ the markup itself: every control needs an accessible name, buttons need
 names, label references and ids must stay valid, and dynamic content needs
 live regions.
 """
+import re
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
@@ -97,6 +98,14 @@ class StudioAccessibilityTest(unittest.TestCase):
 
     def test_live_region_for_dynamic_content(self):
         self.assertGreaterEqual(self.parser.live_regions, 1)
+
+    def test_stop_buttons_advertise_the_emergency_shortcut(self):
+        html = UI.read_text(encoding="utf-8")
+        for button_id in ("global-stop", "stop"):
+            match = re.search(r'<button id="%s"[^>]*>' % button_id, html)
+            self.assertIsNotNone(match, button_id)
+            self.assertIn("Esc", match.group(0))
+            self.assertIn('aria-keyshortcuts="Escape"', match.group(0))
 
 
 if __name__ == "__main__":

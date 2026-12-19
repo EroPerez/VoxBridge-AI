@@ -77,6 +77,18 @@ class LinuxBridgeTests(unittest.TestCase):
             "default":True,"state":"SUSPENDED","muted":True,"kind":"bluetooth"})
         self.assertTrue(result["sinks"][0]["default"])
 
+    def test_device_listing_replaces_placeholder_descriptions(self):
+        p=FakePulse()
+        # pactl JSON reports unset descriptions as the literal "(null)" string.
+        p.data["sources"]=[{"name":"alsa_input.test","description":"(null)",
+                            "properties":{"device.description":"Ryzen HD Audio Controller"},
+                            "state":"SUSPENDED","mute":False}]
+        p.data["sinks"]=[{"name":"alsa_output.test","description":"N/A"}]
+        with patch.object(p,"command",side_effect=["alsa_input.test","alsa_output.test"]):
+            result=p.devices()
+        self.assertEqual(result["sources"][0]["name"],"Ryzen HD Audio Controller")
+        self.assertEqual(result["sinks"][0]["name"],"alsa_output.test")
+
     def test_listen_only_opens_no_microphone_or_outgoing_sink(self):
         pulse=Mock()
         pulse.device.return_value=12

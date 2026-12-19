@@ -138,8 +138,13 @@ let discovering=false;
 let available={sources:[],sinks:[]};
 const pickerGroups={mic:"sources",headphones:"sinks"};
 const pickerActive={mic:0,headphones:0};
+const PLACEHOLDER_DEVICE_NAME=/^\(?(null|n\/?a)\)?$/i;
+function deviceLabel(d){
+ const raw=String(d.name??"").trim();
+ return !raw||PLACEHOLDER_DEVICE_NAME.test(raw)?String(d.id??""):raw;
+}
 function deviceBase(d,id){
- const raw=String(d.name||d.id);
+ const raw=deviceLabel(d);
  const label=/^(alsa_|bluez_|pulse_|voxbridge_)/i.test(raw)
   ? (id==="mic"?"Micrófono":"Salida")+(/bluez/i.test(raw)?" Bluetooth":/hdmi/i.test(raw)?" HDMI":" del sistema")
   : raw;
@@ -221,7 +226,7 @@ function populate(id,devices,auto=false){
  const select=$(id),previous=activeEndpoints[id]||select.value;
  const first=new Option(id==="mic"?"Selecciona un micrófono":id==="headphones"?"Selecciona una salida":"Selecciona una ruta virtual","");
  first.disabled=true;
- const names=devices.map(d=>id in pickerGroups?deviceName(d,devices,id):String(d.name||d.id));
+ const names=devices.map(d=>id in pickerGroups?deviceName(d,devices,id):deviceLabel(d));
  const options=devices.map((d,i)=>new Option(names[i]+(d.kind==="bluetooth"?" · Bluetooth":"")+(d.default?" · Predeterminado":"")+(d.muted?" · Silenciado":"")+(names.filter(n=>n===names[i]).length>1?" · "+d.id:""),String(d.id)));
  select.replaceChildren(first,...options);
  const next=devices.find(d=>String(d.id)===previous)||(!previous&&!sessionBusy&&auto?(devices.find(d=>d.default)||(devices.length===1?devices[0]:null)):null);
@@ -242,6 +247,16 @@ $("refresh").onclick=refreshDevices;
 $("mic").onchange=$("headphones").onchange=()=>{deviceDetails();for(const id of Object.keys(pickerGroups))refreshPicker(id);};
 $("start").onclick=async()=>{const data={...settings(),sessionMode:value("session-mode"),mic:listening()?"":value("mic"),headphones:value("headphones"),"call-speaker":value("call-speaker"),send:value("send"),echoDelay:!listening()&&$("echo-enabled").checked?Number(value("echo-delay")):null,outMode:value("outMode"),inMode:value("inMode"),original:$("original").checked,captions:$("captions").checked};if(rawRoute()&&!data.original){routeConsent();$("original").focus();showError("Autoriza el audio original o selecciona «Traducir y sintetizar» en las dos rutas.");return;}if((!listening()&&!data.mic.trim())||!data.headphones.trim()){showError("Selecciona el micrófono y los auriculares antes de iniciar.");return;}if(!cloudAllowed(data)||!voiceReady(value("session-mode")))return;if($("record").checked){const profile=value("history-profile").trim();const days=Number(value("record-retention"));if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){showError("Indica el perfil de clave del historial cifrado. Créalo con: python -m voxbridge.history enroll --keyring-profile NOMBRE");return;}if(!(Number.isInteger(days)&&days>=1&&days<=365)){showError("La retención debe ser un entero entre 1 y 365 días.");return;}data.record=true;data.historyProfile=profile;data.recordRetention=days;}if(!await confirmSession(data))return;data.consent=true;if(data.record)data.record_consent=true;await act("start",data);};
 $("stop").onclick=$("global-stop").onclick=()=>act("stop");$("clear").onclick=()=>act("clear");
+// Emergency stop: Escape ends a live session when no dialog, device list or text field claims it first.
+document.addEventListener("keydown",event=>{
+ if(event.key!=="Escape"||event.ctrlKey||event.metaKey||event.altKey)return;
+ if(!sessionBusy||$("global-stop").hidden||$("global-stop").disabled)return;
+ if(document.querySelector("dialog[open]"))return;
+ const target=event.target;
+ if(target instanceof HTMLElement&&(target.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target.tagName)))return;
+ if(Object.keys(pickerGroups).some(id=>!$(id+"-options").hidden))return;
+ event.preventDefault();act("stop");
+});
 let selectedFile=null,filePending=false,fileTooLong=false,fileSignature="";
 const fileMessage=(text,error=false)=>{
  $("file-message").textContent=text;
