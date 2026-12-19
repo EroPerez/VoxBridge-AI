@@ -171,7 +171,12 @@ class LiveProcessor:
             except queue.Empty:break
             kind=msg[0]
             self.last_progress=time.monotonic()
-            if kind=="error":raise ProviderError("Inference worker failed; session stopped")
+            if kind=="error":
+                # The worker already sends the exception type and a curated
+                # detail (see safe_detail); surface them instead of dropping them.
+                etype=str(msg[1])[:60] if len(msg)>1 and isinstance(msg[1],str) else "unknown"
+                detail=msg[2] if len(msg)>2 and isinstance(msg[2],str) else ""
+                raise ProviderError("Inference worker failed ("+etype+")"+(": "+detail if detail else "")+"; session stopped")
             if kind=="text":
                 _,ch,created,original,translation,_metrics=msg
                 if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
