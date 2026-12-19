@@ -10,6 +10,10 @@ from .providers import load_providers,ProviderError
 
 MAX_AGE=20
 MAX_QUEUE=4
+# Partial previews are best effort: they back off while the queue already
+# carries pending work so they can never push a phrase segment into a
+# queue.Full session stop.
+PARTIAL_HEADROOM=2
 
 def safe_detail(exc,limit=160):
     """Curated ProviderError text only; other exception types never leak their message."""
@@ -135,9 +139,10 @@ class LiveProcessor:
                 self.acc[ch].extend(frame)
                 now=time.monotonic()
                 if now-self.next_partial[ch]>=self.partial_interval:
-                    self.next_partial[ch]=now
-                    try:self.requests.put_nowait(("partial",ch,now,bytes(self.acc[ch])))
-                    except queue.Full:pass  # best effort, never fatal
+                    if self.requests.qsize()<MAX_QUEUE-PARTIAL_HEADROOM:
+                        self.next_partial[ch]=now
+                        try:self.requests.put_nowait(("partial",ch,now,bytes(self.acc[ch])))
+                        except queue.Full:pass  # best effort, never fatal
         # A processed route must NEVER emit the unmodified original.
         return frame if route.mode in ("original","captions") else b""
     def drain(self):
