@@ -84,6 +84,11 @@ def main():
         launcher.write_text('#!/bin/sh\ncd -- "$(dirname -- "$0")" || exit 1\nexec ./.venv/bin/python -m voxbridge.studio "$@"\n',encoding="utf-8")
         launcher.chmod(0o700)
     print("Installed launcher:",launcher)
+    # Final readiness gate: every required piece, with exact fixes on failure.
+    doctor = subprocess.run([str(interpreter), str(ROOT / "scripts/check_install.py")],
+                            cwd=ROOT, check=False)
+    if doctor.returncode:
+        return doctor.returncode
     if not args.models:print("Models not installed by this command; configure an existing local bundle or run with --models.")
     return 0
 if __name__=="__main__":
