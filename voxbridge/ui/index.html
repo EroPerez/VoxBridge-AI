@@ -90,41 +90,53 @@
 </section>
 <section id="hex" class="page" hidden><article class="card workspace"><h3>Hex · transcripción local</h3><p>Importa un archivo de audio con Hex instalado. Para usar Hex en directo, elígelo en Transcripción sin cambiar la traducción ni la voz.</p><button class="secondary" id="hex-models">Abrir Transcripción en Model Studio</button><label for="hex-input">Ruta del archivo de audio</label><input id="hex-input" placeholder="/home/usuario/reunion.wav"><button class="primary" id="hex-run">Transcribir con Hex</button></article></section>
 <section id="models" class="page" hidden>
-<article class="card model-panel">
-<div class="studio-row"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-<div><h3>Motores de voz</h3><p>Transcripción, traducción y síntesis</p></div>
-<span id="model-privacy" role="status" class="tag"></span></div>
-<button class="secondary" id="file-return" hidden>← Volver a Archivos de audio</button>
-<label for="model-use">Aplicar a</label>
-<select id="model-use"><option value="call">Llamadas</option><option value="listen">Contenido multimedia</option><option value="file">Archivos de audio</option></select>
-<h4>Perfil de rendimiento</h4>
-<div class="performance">
-<button data-preset="fast"><span>ϟ</span>Rápido</button>
-<button data-preset="balanced"><span>☷</span>Equilibrado</button>
-<button data-preset="quality"><span>✧</span>Calidad</button></div>
-<p id="preset-details"></p>
-<div id="profile-check" class="model-check" role="status" hidden></div><div class="stages" role="group" aria-label="Etapa del procesamiento">
-<button data-stage="engine">Transcripción</button><button data-stage="translation">Traducción</button><button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button></div>
-<div class="studio-row"><h3 id="stage-heading"></h3><small id="model-count"></small></div>
-<p>Elige un motor para esta etapa. Se conservan las demás selecciones.</p>
-<div id="model-cards"></div>
-<details class="model-details" open><summary>Configuración del perfil</summary><p aria-live="polite" id="model-chain"></p>
-<button id="discover-hex" class="secondary">Consultar modelos de Hex</button>
-<div id="hex-catalog" role="status"></div></details>
-<p id="model-save" role="status"></p>
-<details class="model-details" id="library">
-<summary>Modelos locales · descargas y verificación</summary>
-<p id="hardware"></p>
-<p>OPUS-MT se convierte a INT8 al descargarlo. Para importar, selecciona una carpeta de VoxBridge de confianza con su manifiesto.</p>
-<label for="bundle-path">Carpeta de origen para importar</label>
-<input id="bundle-path" placeholder="Ruta local de la carpeta de modelos">
-<div id="bundle-items"></div>
-<div class="studio-row"><button class="secondary" data-operation="verify">Verificar archivos</button>
-<button class="secondary" data-operation="upgrade" hidden>Actualizar manifiesto</button>
-<button class="secondary" data-operation="benchmark">Probar paquete local EN ↔ ES</button></div>
-<p id="job-message" role="status"></p>
-</details>
-</article></section>
+<div class="studio-layout">
+ <article class="card model-panel model-catalog" aria-labelledby="catalog-title">
+  <div class="studio-row"><h3 id="catalog-title">Biblioteca de modelos</h3><small id="model-count"></small></div>
+  <div class="stages" role="group" aria-label="Etapa del procesamiento">
+   <button data-stage="engine">Transcripción</button><button data-stage="translation">Traducción</button>
+   <button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button>
+  </div>
+  <h4 id="stage-heading"></h4>
+  <div id="model-cards"></div>
+  <div id="hex-tools"><button id="discover-hex" class="secondary">Consultar modelos de Hex</button>
+   <div id="hex-catalog" role="status"></div>
+  </div>
+ </article>
+ <article class="card model-panel model-profile" aria-labelledby="profile-title">
+  <div class="studio-row"><h3 id="profile-title">Configuración activa</h3><span id="model-privacy" role="status" class="tag"></span></div>
+  <button class="secondary" id="file-return" hidden>← Volver a Archivos de audio</button>
+  <label for="model-use">Aplicar a</label>
+  <select id="model-use"><option value="call">Llamadas</option><option value="listen">Contenido multimedia</option><option value="file">Archivos de audio</option></select>
+  <p aria-live="polite" id="model-chain"></p>
+  <div id="profile-check" class="model-check" role="status" hidden></div>
+  <h4>Perfil de rendimiento</h4>
+  <div class="performance">
+   <button data-preset="fast">Rápido</button><button data-preset="balanced">Equilibrado</button><button data-preset="quality">Calidad</button>
+  </div>
+  <p id="preset-details"></p>
+  <p id="model-save" role="status"></p>
+  <div class="test-box">
+   <h4>Prueba de voz · EN ↔ ES</h4>
+   <p id="benchmark-result" role="status"></p>
+   <button class="primary" data-operation="benchmark" aria-describedby="benchmark-result">Probar configuración</button>
+  </div>
+  <p id="hardware"></p>
+  <p id="job-message" role="status"></p>
+ </article>
+ <article class="card model-panel" id="library" aria-labelledby="downloads-title">
+  <div class="studio-row"><h3 id="downloads-title">Descargas locales</h3><small id="installed-size"></small>
+   <button class="secondary" data-operation="verify">Verificar archivos</button>
+   <button class="secondary" data-operation="upgrade" hidden>Actualizar manifiesto</button>
+  </div>
+  <div id="bundle-items"></div>
+  <details id="import-settings"><summary>Importar desde otra carpeta</summary>
+   <p>Selecciona una carpeta de VoxBridge de confianza con su manifiesto. OPUS-MT se convierte a INT8 al descargarlo.</p>
+   <label for="bundle-path">Carpeta de origen</label>
+   <input id="bundle-path" placeholder="Ruta local de la carpeta de modelos">
+  </details>
+ </article>
+</div></section>
 <section id="settings" class="page" hidden><article class="card workspace"><h3>Procesamiento e inteligencia artificial</h3><p>Cambiar el perfil sustituye los tres motores del modo actual. En Model Studio puedes cambiarlos por separado.</p><label for="config">Perfil base · <span id="settings-use"></span></label><select id="config"><option value="installed.example">Paquete instalado</option></select><p>Transcripción → Traducción → Voz<br><strong id="current-profile"></strong></p><label class="check"><input id="cloud" type="checkbox"> Autorizar procesamiento externo para perfil híbrido</label><label class="check"><input id="strict" type="checkbox"> Aislamiento de red estricto (Linux, sin Hex)</label><details class="help"><summary>¿Qué es un perfil de modelos?</summary><p>Un perfil empaqueta los tres motores (transcripción, traducción y voz) que usan llamadas, contenido o archivos. Al cambiarlo aquí se sustituyen los tres a la vez; en Model Studio puedes ajustarlos por separado y guardar variantes rápido, equilibrado y calidad.</p></details><p class="notice">No se descargan modelos durante una sesión. La clonación requiere el perfil XTTS y una muestra de voz propia o autorizada.</p><p class="help-link">¿Primera vez? Lee la <a href="https://github.com/EroPerez/VoxBridge-AI/blob/main/docs/user-guide.md">guía de uso</a>: dispositivos virtuales, eco y perfiles.</p></article></section>
 <details class="diagnostics"><summary><span class="diag-heading"><strong>Actividad y diagnóstico</strong><small id="diag-summary">Sin actividad</small></span><span class="diag-summary-right"><span id="diag-state" class="diag-state" data-status="idle">Sin sesión</span><span id="platform" class="diag-platform">Local</span></span></summary>
 <div class="diag-content">

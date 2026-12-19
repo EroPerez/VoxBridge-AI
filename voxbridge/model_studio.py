@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import shutil
 
 from .providers import load_config
 
@@ -47,6 +48,8 @@ def practice_voices(root, configs, platform):
         cfg, base = load_config(root / path)
         if cfg.get("profile", "local") != "local":
             continue
+        if name in ("whisper-tiny.example", "whisper-small.example"):
+            continue  # These packaged variants only change recognition.
         spec = cfg.get("tts", {})
         provider = spec.get("provider", "piper")
         if provider == "flite" and platform.startswith("linux"):
@@ -190,4 +193,13 @@ def bundle_info(root):
             else:
                 size += path.stat().st_size
         items.append(dict(id=component, installed=bool(paths), complete=complete, bytes=size))
-    return dict(items=items, legacy=bool(files and "licenses" not in meta), cpu=os.cpu_count() or 1)
+    try:
+        free = shutil.disk_usage(root).free
+    except OSError:
+        free = None
+    try:
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, ValueError, OSError):
+        ram = None
+    return dict(items=items, legacy=bool(files and "licenses" not in meta),
+                cpu=os.cpu_count() or 1, ram=ram, free=free)

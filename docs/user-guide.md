@@ -198,7 +198,7 @@ shortcut stands down while a dialog, a device list or a text field has focus.
 * Rápido, equilibrado y calidad ajustan la búsqueda de Whisper y OPUS-MT
   a 1/1, 1/2 y 4/4 candidatos respectivamente. Elige claro, oscuro o sistema
   en la cabecera. Los permisos de nube y grabación no se guardan.
-* Abre **Modelos locales** para instalar Whisper Base, cada dirección
+* En **Descargas locales** puedes instalar Whisper Tiny, Base o Small, cada dirección
   OPUS-MT o cada voz Piper. La conversión de OPUS a INT8 se ejecuta tras
   validar la descarga. Si se corta, vuelve a pulsar Descargar. Se pide
   reanudar al servidor de OPUS y se utiliza la caché de Hugging Face.
@@ -209,8 +209,17 @@ shortcut stands down while a dialog, a device list or a text field has focus.
   Los hashes detectan cambios pero no autentican al autor del paquete.
   Actualizar manifiesto añade los registros de licencia a paquetes antiguos
   después de comprobar los hashes. Conserva una copia antes de eliminar modelos.
-* Verificar comprueba los archivos registrados. Probar paquete local usa
-  installed.example, una frase sintética y el ajuste de rendimiento elegido.
+* La instalación inicial incluye Base. Tiny y Small son opcionales. En
+  **Biblioteca de modelos**, elige Transcripción y pulsa el modelo instalado
+  para activarlo en el destino de **Configuración activa**. Si falta, la
+  tarjeta te lleva a Descargar. Activar otro tamaño conserva traducción y voz.
+  Los datos de RAM y disco indican capacidad total y espacio libre cuando
+  el sistema los proporciona.
+* Verificar comprueba los archivos registrados. **Probar configuración**
+  utiliza la combinación seleccionada de Whisper, OPUS-MT y Piper, una frase
+  sintética y el ajuste de rendimiento elegido. Muestra los tiempos de carga
+  y de cada dirección. Solo coincide con los mismos motores y rendimiento.
+  La prueba se desactiva con Hex, XTTS, nube y aislamiento estricto.
   No mide la calidad de la traducción ni utiliza el micrófono. Durante una
   operación no se puede iniciar una sesión. El procesamiento de Hex depende
   del modelo activo en la aplicación Hex y de su API local de streaming.
