@@ -240,6 +240,7 @@ class Session:
         self.events = deque(maxlen=500)
         self.sequence = 0
         self.call_routes = None
+        self.previous_output = None
         self.levels = None
         self.session_mode = "call"
         self.endpoints = {}
@@ -260,6 +261,7 @@ class Session:
     def snapshot(self):
         with self.lock:
             return dict(status=self.status, operation=self.operation, events=list(self.events),
+                        temporary_output=bool(self.previous_output),
                         call_routes=self.call_routes if self.status == "active" else None,
                         session_mode=self.session_mode, endpoints=self.endpoints if self.status in ("starting","active","stopping") else {},
                         levels=self.levels if self.status == "active" else None,
@@ -425,11 +427,68 @@ class Session:
             self.cleanup_profile()
             self.finalize_recording()
             with self.lock:
+                self.restore_output(closing=True)
                 self.child = None
                 self.started = None
                 self.status = "idle" if code == 0 else "error"
                 self.log(f"Operation finished (exit {code}). Audio capture off.",
                          "success" if code==0 else "error", code="session_finished", exit_code=code)
+
+    def change_output(self, data):
+        """Limit default changes to the authenticated session's own playback sink."""
+        with self.lock:
+            route = self.call_routes or {}
+            target = route.get("speaker")
+            if (not sys.platform.startswith("linux") or self.status != "active"
+                    or self.operation != "start" or self.session_mode != "listen"
+                    or not route.get("listen_only") or not target or self.child is None
+                    or self.child.poll() is not None or not isinstance(data, dict)
+                    or data.get("speaker") != target or type(data.get("enable")) is not bool):
+                raise ValueError("La sesión de escucha ya no está disponible.")
+            if not data["enable"]:
+                self.restore_output()
+                return
+            if data.get("consent") is not True:
+                raise ValueError("Confirma el cambio de salida del sistema.")
+            if self.previous_output:
+                return
+            from adapters.linux.bridge import Pulse, local_server
+            pulse = Pulse(local_server())
+            previous = pulse.command("get-default-sink").strip()
+            pulse.device("sinks", previous)
+            pulse.index("sinks", target)
+            if pulse.command("get-default-sink").strip() != previous:
+                raise ValueError("La salida ha cambiado. Vuelve a intentarlo.")
+            self.previous_output = (target, previous)
+            try:
+                pulse.command("set-default-sink", target)
+                if pulse.command("get-default-sink").strip() != target:
+                    raise ValueError("Linux no confirmó el cambio de salida.")
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+                self.restore_output()
+                raise
+            self.log("VoxBridge recibe la salida predeterminada del sistema.", code="default_output")
+
+    def restore_output(self, closing=False):
+        if not self.previous_output:
+            return
+        from adapters.linux.bridge import Pulse, local_server
+        target, previous = self.previous_output
+        try:
+            pulse = Pulse(local_server())
+            if pulse.command("get-default-sink").strip() == target:
+                pulse.device("sinks", previous)
+                if pulse.command("get-default-sink").strip() == target:
+                    pulse.command("set-default-sink", previous)
+                    if pulse.command("get-default-sink").strip() != previous:
+                        raise ValueError("Linux no confirmó la restauración de la salida.")
+            self.previous_output = None
+            self.log("Finalizó el uso de VoxBridge como salida predeterminada.", code="default_output_end")
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
+            self.log("No se pudo restaurar la salida. Revisa Sonido en Linux.", "warning", code="default_output_error")
+            if not closing:
+                raise ValueError("Comprueba la salida anterior en Sonido de Linux y vuelve a intentarlo.") from exc
+            self.previous_output = None
 
     def stop(self):
         with self.lock:
@@ -437,6 +496,7 @@ class Session:
             if child is None or child.poll() is not None:
                 return
             self.status = "stopping"
+            self.restore_output(closing=True)
             self.log("Stop requested",code="stop_requested")
             try:
                 child.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
@@ -758,6 +818,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Speech task already running")
                 try:self.server.session.start(action, data)
                 finally:self.server.speech_lock.release()
+            elif action == "session-output":
+                self.server.session.change_output(data)
             elif action == "stop":
                 self.server.session.stop()
             elif action == "clear":

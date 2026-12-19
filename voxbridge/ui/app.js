@@ -509,6 +509,42 @@ $("log-copy").onclick=async()=>{
  catch(e){fallback.value=report;fallback.hidden=false;fallback.focus();fallback.select();$("copy-status").textContent="No se pudo acceder al portapapeles. Copia manualmente el texto seleccionado.";}
  $("copy-status").hidden=false;
 };
+let outputTarget="",outputPending=false,outputTemporary=false;
+function renderOutput(state){
+ const route=state.call_routes;
+ const target=info?.platform.startsWith("linux")&&state.status==="active"&&state.session_mode==="listen"&&route?.listen_only?route.speaker:"";
+ if(target!==outputTarget)$("output-result").textContent="";
+ outputTarget=target;
+ outputTemporary=!!state.temporary_output;
+ $("system-output").hidden=!target;
+ $("output-toggle").disabled=outputPending;
+ $("output-toggle").textContent=outputPending?"Aplicando…":outputTemporary?"Restaurar salida anterior":"Usar como salida predeterminada";
+ $("output-note").textContent=outputTemporary?
+  "Cambio temporal. Si una aplicación sigue sonando por otra salida, reinicia su reproducción.":
+  "Afecta a las aplicaciones que usan la salida del sistema. Al detener la sesión se intentará restaurar la salida anterior.";
+}
+$("output-toggle").onclick=async()=>{
+ if(!outputTarget||outputPending)return;
+ const speaker=outputTarget,enable=!outputTemporary;
+ if(enable&&!await askConfirmation({
+  title:"¿Usar VoxBridge como salida predeterminada?",
+  description:"Linux enviará a esta sesión el sonido de las aplicaciones que usen la salida predeterminada, incluidas las notificaciones. El micrófono seguirá apagado.",
+  summary:[["Salida temporal","VoxBridge · Escuchar contenido"],["Escucharás por",$("headphones-current").textContent]],
+  privacyTitle:"Durante esta sesión",
+  privacyText:"Todo ese audio podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se intentará recuperar la salida anterior, salvo que elijas otra en Linux.",
+  accept:"Cambiar salida"
+ }))return;
+ if(speaker!==outputTarget)return;
+ outputPending=true;
+ $("output-toggle").disabled=true;
+ $("output-result").textContent="Aplicando cambio…";
+ try{
+  const result=await api("session-output",{speaker,enable,consent:enable});
+  render(result);
+  $("output-result").textContent=enable?"Se aplicó el cambio de salida en Linux.":"VoxBridge ya no controla la salida del sistema.";
+ }catch(e){$("output-result").textContent="No se pudo cambiar la salida. "+e.message;}
+ finally{outputPending=false;$("output-toggle").disabled=false;await poll();}
+};
 function render(state){
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
  $("status-text").textContent=states[state.status]||state.status;$("status-dot").className=state.status==="active"?"online":state.status==="error"?"failed":state.status==="idle"?"":"busy";$("rec-dot").hidden=!state.recording;
@@ -525,10 +561,11 @@ function render(state){
  const active=state.status==="active";
  $("live-badge").hidden=!active;
  $("call-routes").hidden=!active||!state.call_routes;
+ renderOutput(state);
  const media=!!state.call_routes?.listen_only;
  $("call-route-mic-group").hidden=media;
  $("call-route-title").textContent=media?"Conecta el reproductor o navegador":"Conecta tu aplicación de llamadas";
- $("call-route-help").textContent=media?"Reproduce el contenido y selecciona esta salida para esa aplicación en el mezclador de sonido de Linux (pavucontrol). No cambies la salida predeterminada del sistema.":"En Teams, Meet, Zoom u otra aplicación, elige estos dispositivos. No cambies los dispositivos predeterminados del sistema.";
+ $("call-route-help").textContent=media?"Para traducir solo una aplicación, elige esta salida en el mezclador de Linux (pavucontrol).":"En Teams, Meet, Zoom u otra aplicación, elige estos dispositivos. No cambies los dispositivos predeterminados del sistema.";
  $("call-route-speaker-label").textContent=media?"Salida del reproductor":"Altavoz de la llamada";
  $("call-route-mic").textContent=state.call_routes?.microphone||"";
  $("call-route-speaker").textContent=state.call_routes?.speaker||"";
