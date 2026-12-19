@@ -1,0 +1,13 @@
+changelog:
+  exclude:
+    labels: [skip-changelog]
+    authors: [dependabot, github-actions, coderabbitai]
+  categories:
+    - title: New
+      labels: [enhancement, feature, feat]
+    - title: Fixes
+      labels: [bug, fix]
+    - title: Docs
+      labels: [documentation, docs]
+    - title: Other changes
+      labels: ["*"]
