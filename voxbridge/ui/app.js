@@ -760,6 +760,30 @@ $("models").addEventListener("click",async event=>{
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
 });
 $("strict").addEventListener("change",lockBundle);
+function cloudUi(state){
+ $("cloud-provider").value=state.provider;
+ $("cloud-base").value=state.base_url;
+ $("cloud-asr").value=state.asr_model;
+ $("cloud-translation").value=state.translation_model;
+ $("cloud-base-group").hidden=state.provider!=="openai-compatible";
+ $("cloud-status").textContent=state.key_source==="keyring"?"Clave guardada en el keyring del sistema.":
+  state.key_source==="env"?"Clave tomada del entorno ("+state.api_key_env+").":
+  "Falta la clave: guárdala abajo o exporta "+state.api_key_env+".";
+}
+async function refreshCloud(){try{cloudUi(await api("cloud-config"));}catch(e){$("cloud-fields").hidden=true;}}
+$("cloud-provider").onchange=()=>$("cloud-base-group").hidden=$("cloud-provider").value!=="openai-compatible";
+$("cloud-save").onclick=async()=>{
+ prefs.cloud={provider:$("cloud-provider").value,base_url:$("cloud-base").value.trim(),
+  asr_model:$("cloud-asr").value.trim(),translation_model:$("cloud-translation").value.trim(),
+  api_key_env:$("cloud-provider").value==="openai"?"OPENAI_API_KEY":"VOXBRIDGE_CLOUD_API_KEY"};
+ savePreferences();await saving;await refreshCloud();
+};
+$("cloud-key-save").onclick=async()=>{
+ const key=$("cloud-key").value;
+ if(!key)return;
+ try{cloudUi(await api("cloud-key",{key}));$("cloud-key").value="";}catch(e){showError(e.message);}
+};
+$("cloud-key-remove").onclick=async()=>{try{cloudUi(await api("cloud-key-remove",{}));}catch(e){showError(e.message);}};
 const profileNames={
  "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small",
  "installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex",
@@ -861,4 +885,4 @@ function initializeProfiles(){
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
  syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
 }
-(async()=>{try{info=requireInfoFields(await api("info"));$("platform").textContent=info.platform+" · "+(info.backend||"backend desconocido");$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
+(async()=>{try{info=requireInfoFields(await api("info"));$("platform").textContent=info.platform+" · "+(info.backend||"backend desconocido");$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();refreshCloud();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

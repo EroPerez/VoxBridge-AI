@@ -296,5 +296,28 @@ class StudioTest(unittest.TestCase):
         with self.request("/api/info") as response:
             self.assertIn("backend", json.load(response))
 
+    def test_cloud_key_endpoints_never_echo_the_secret(self):
+        class Ring:
+            def __init__(self):
+                self.secret = None
+            def get_password(self, service, user):
+                return self.secret
+            def set_password(self, service, user, key):
+                self.secret = key
+            def delete_password(self, service, user):
+                self.secret = None
+        ring = Ring()
+        with patch("voxbridge.voice_vault.trusted_keyring", return_value=ring):
+            with self.request("/api/cloud-key", {"key": "sk-secret-123"}) as response:
+                body = json.load(response)
+                self.assertEqual(body["key_source"], "keyring")
+                self.assertNotIn("sk-secret-123", json.dumps(body))
+            with self.request("/api/cloud-config") as response:
+                self.assertEqual(json.load(response)["key_source"], "keyring")
+            with self.assertRaises(HTTPError):
+                self.request("/api/cloud-key", {"key": ""})
+            with self.request("/api/cloud-key-remove", {}) as response:
+                self.assertIsNone(json.load(response)["key_source"])
+
 if __name__ == "__main__":
     unittest.main()

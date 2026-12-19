@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -230,12 +231,70 @@ class VoiceClone:
         pcm=(np.clip(np.asarray(audio),-1,1)*32767).astype("<i2").tobytes()
         return speed_audio(resample(pcm,int(self.model.synthesizer.output_sample_rate)),self.rate)
 
+CLOUD_PROVIDERS = {"openai": "https://api.openai.com/v1", "openai-compatible": ""}
+CLOUD_KEY_SERVICE = "voxbridge-cloud"
+CLOUD_KEY_ENV = {"openai": "OPENAI_API_KEY", "openai-compatible": "VOXBRIDGE_CLOUD_API_KEY"}
+CLOUD_FIELDS = ("provider", "base_url", "asr_model", "translation_model", "api_key_env")
+CLOUD_DEFAULTS = {"provider": "openai", "base_url": "", "asr_model": "gpt-transcribe",
+                  "translation_model": "gpt-4.1-mini", "api_key_env": "OPENAI_API_KEY"}
+
+
+def cloud_config_valid(value):
+    """Schema for the machine-local cloud provider preferences (never holds secrets)."""
+    if not isinstance(value, dict) or set(value) != set(CLOUD_FIELDS):
+        return False
+    if value["provider"] not in CLOUD_PROVIDERS:
+        return False
+    url = value["base_url"]
+    if not isinstance(url, str) or url:
+        if not isinstance(url, str) or not (url.startswith("https://") or
+                                            url.startswith("http://127.0.0.1") or
+                                            url.startswith("http://localhost")):
+            return False
+    for field in ("asr_model", "translation_model"):
+        if not isinstance(value[field], str) or not 1 <= len(value[field]) <= 128:
+            return False
+    env = value["api_key_env"]
+    return isinstance(env, str) and (env == "" or bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", env)))
+
+
+def cloud_base_url(cfg):
+    provider = cfg.get("provider", "openai")
+    if provider not in CLOUD_PROVIDERS:
+        raise ProviderError("Proveedor de nube desconocido: " + str(provider))
+    url = str(cfg.get("base_url") or CLOUD_PROVIDERS[provider]).strip().rstrip("/")
+    if provider == "openai-compatible" and not url:
+        raise ProviderError("El proveedor OpenAI-compatible requiere una URL base")
+    if not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+        raise ProviderError("La URL base de nube debe ser HTTPS o loopback")
+    return url
+
+
+def cloud_api_key(cfg):
+    """Resolve the cloud API key: native keyring first, explicit env var second. Fail closed."""
+    provider = cfg.get("provider", "openai")
+    env_name = str(cfg.get("api_key_env") or CLOUD_KEY_ENV.get(provider, ""))
+    try:
+        from .voice_vault import trusted_keyring
+        secret = trusted_keyring().get_password(CLOUD_KEY_SERVICE, provider)
+        if secret:
+            return secret, "keyring"
+    except ValueError:
+        pass  # no native vault on this host; fall through to the explicit env var
+    if env_name:
+        secret = os.environ.get(env_name)
+        if secret:
+            return secret, "env"
+    raise ProviderError("Falta la clave de API del proveedor de nube: guárdala en Configuración (keyring) o exporta " + env_name)
+
+
 class Cloud:
-    """Explicit OpenAI API processing, no fallback from local. Key read from environment."""
+    """Explicit cloud API processing, no fallback from local. Key from keyring or env."""
     def __init__(self,cfg):
         from openai import OpenAI
-        if not os.environ.get("OPENAI_API_KEY"):raise ProviderError("OPENAI_API_KEY unavailable")
-        self.client=OpenAI(base_url="https://api.openai.com/v1",timeout=30,max_retries=0)
+        base_url=cloud_base_url(cfg)
+        key,_=cloud_api_key(cfg)
+        self.client=OpenAI(base_url=base_url,api_key=key,timeout=30,max_retries=0)
         self.cfg=cfg
     def transcribe(self,pcm,language):
         model=self.cfg.get("asr_model","gpt-transcribe")
