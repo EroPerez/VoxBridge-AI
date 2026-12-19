@@ -159,6 +159,13 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Select required physical audio endpoints", err.getvalue())
 
+    def test_stream_captions_flag_is_accepted_by_the_cli(self):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code = bridge.main(["start", "--stream-captions"])
+        self.assertEqual(code, 1)  # fails on endpoints, proving argparse knew the flag
+        self.assertIn("Select required physical audio endpoints", err.getvalue())
+
 
 class ResamplerTest(unittest.TestCase):
     def test_downsample_matches_ideal_ramp(self):
@@ -189,7 +196,7 @@ def make_args(**overrides):
         confirm_processed_audio=False, confirm_original_audio=False,
         my_language="es", their_language="en", allow_cloud=False,
         vad_threshold=350, vad_silence_ms=400, show_captions=False,
-        json_events=False, library=None)
+        json_events=False, library=None, stream_captions=False)
     for key, value in overrides.items():
         setattr(args, key, value)
     return args

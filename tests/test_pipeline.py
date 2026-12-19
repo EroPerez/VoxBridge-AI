@@ -62,6 +62,7 @@ class PipelineTests(unittest.TestCase):
         proc.routes=(Route("es","en","translate"),Route("en","es","captions"))
         proc.segmenters=[Segmenter(),Segmenter()]
         proc.json_events=False
+        proc.stream_captions=False
         raw=struct.pack("<320h",*([1000]*320))
         self.assertEqual(proc.accept(0,raw),b"")
         self.assertEqual(proc.accept(1,raw),raw)
@@ -70,6 +71,7 @@ class PipelineTests(unittest.TestCase):
         proc.routes=(Route("es","en","translate"),Route("en","es","translate"))
         proc.segmenters=[Segmenter(),Segmenter()]
         proc.json_events=True
+        proc.stream_captions=False
         proc.levels=[0,0]
         proc.last_levels=time.monotonic()-1
         proc.results=queue.Queue()

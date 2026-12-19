@@ -125,6 +125,15 @@ class ModelStudioTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "100–1000"):
                 build_command("start", dict(base, vadSilenceMs=bad))
 
+    def test_stream_captions_passthrough_and_validation(self):
+        from voxbridge.studio import build_command
+        base = dict(config="installed.example", mine="es", theirs="en", mic="m",
+                    headphones="h", outMode="translate", inMode="translate", consent=True)
+        self.assertIn("--stream-captions", build_command("start", dict(base, streamCaptions=True)))
+        self.assertNotIn("--stream-captions", build_command("start", base))
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            build_command("start", dict(base, streamCaptions="yes"))
+
     def test_hex_and_translation_keep_glossary_and_isolation(self):
         from voxbridge.model_studio import compose
         from voxbridge.studio import build_command

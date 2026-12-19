@@ -121,6 +121,11 @@ def build_command(action, data):
             if type(silence) is not int or not 100 <= silence <= 1000:
                 raise ValueError("VAD silence window must be 100–1000 ms")
             args += ["--vad-silence-ms", str(silence)]
+        stream = data.get("streamCaptions", False)
+        if not isinstance(stream, bool):
+            raise ValueError("streamCaptions must be a boolean")
+        if stream:
+            args += ["--stream-captions"]
         if raw:
             args += ["--confirm-original-audio"]
         if data.get("captions") is True:

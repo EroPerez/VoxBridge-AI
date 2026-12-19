@@ -439,7 +439,8 @@ def start(args, server=None, core=None):
                   Route(args.their_language, args.my_language, args.in_mode))
         processor = LiveProcessor(args.config, args.allow_cloud, routes,
                                   args.vad_threshold, args.show_captions,
-                                  args.json_events, silence_ms=args.vad_silence_ms)
+                                  args.json_events, silence_ms=args.vad_silence_ms,
+                                  stream_captions=args.stream_captions)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: session.stopped.set())
     print("ACTIVE — " + ("phrase interpretation" if processor else "original audio")
@@ -526,6 +527,8 @@ def main(argv=None) -> int:
     parser.add_argument("--vad-threshold", type=int, default=350)
     parser.add_argument("--vad-silence-ms", type=int, default=400,
                         help="Trailing silence that closes a phrase (100-1000 ms)")
+    parser.add_argument("--stream-captions", action="store_true",
+                        help="Emit live partial transcripts while a phrase is still being spoken")
     parser.add_argument("--show-captions", action="store_true")
     parser.add_argument("--json-events", action="store_true")
     parser.add_argument("--library", type=Path)

@@ -1,6 +1,7 @@
 import io
 import json
 import queue
+import struct
 import threading
 import time
 import unittest
@@ -56,6 +57,13 @@ def make_processor(json_events=False, show_captions=True):
     proc.results = queue.Queue()
     proc.process = Mock()
     proc.process.is_alive.return_value = True
+    proc.stream_captions = False
+    proc.streams = [True, True]
+    proc.acc = [bytearray(), bytearray()]
+    proc.next_partial = [0.0, 0.0]
+    proc.partial_text = ["", ""]
+    proc.partial_interval = 1.0
+    proc.requests = Mock()
     return proc
 
 
@@ -130,7 +138,7 @@ class WorkerProtocolTest(unittest.TestCase):
         routes = [Route("es", "en", "translate"), Route("en", "es", "captions")]
         fake = fake_providers(tts=StreamTTS(list(tts_chunks)))
         with patch("voxbridge.live.load_providers", return_value=fake):
-            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(("segment", 0, time.monotonic(), bytes(640)))
             requests.put(None)
             worker("unused-config", False, routes, requests, results)
         messages = []
@@ -149,7 +157,7 @@ class WorkerProtocolTest(unittest.TestCase):
         requests, results = queue.Queue(), queue.Queue()
         fake = fake_providers(tts=StreamTTS([]))
         with patch("voxbridge.live.load_providers", return_value=fake):
-            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(("segment", 0, time.monotonic(), bytes(640)))
             requests.put(None)
             worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
         messages = [results.get_nowait() for _ in range(results.qsize())]
@@ -165,13 +173,13 @@ class WorkerProtocolTest(unittest.TestCase):
             thread = threading.Thread(target=worker, args=("unused-config", False, routes, requests, results),
                                       kwargs={"max_age": 0.05}, daemon=True)
             thread.start()
-            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(("segment", 0, time.monotonic(), bytes(640)))
             while len(messages) < 3:
                 messages.append(results.get(timeout=5))
             self.assertEqual([message[0] for message in messages], ["ready", "text", "canceled"])
             self.assertGreaterEqual(messages[2][3], 100)
             # Fresh speech arriving after the cancellation is served normally.
-            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(("segment", 0, time.monotonic(), bytes(640)))
             requests.put(None)
             thread.join(timeout=10)
             while not results.empty():
@@ -183,7 +191,7 @@ class WorkerProtocolTest(unittest.TestCase):
         fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
         fake.asr.transcribe.side_effect = lambda pcm, language: time.sleep(0.2) or "Hola"
         with patch("voxbridge.live.load_providers", return_value=fake):
-            requests.put((0, time.monotonic(), bytes(640)))
+            requests.put(("segment", 0, time.monotonic(), bytes(640)))
             requests.put(None)
             worker("unused-config", False, [Route("es", "en", "translate")] * 2,
                    requests, results, max_age=0.05)
@@ -194,12 +202,48 @@ class WorkerProtocolTest(unittest.TestCase):
         requests, results = queue.Queue(), queue.Queue()
         fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
         with patch("voxbridge.live.load_providers", return_value=fake):
-            requests.put((0, time.monotonic() - MAX_AGE - 1, bytes(640)))
+            requests.put(("segment", 0, time.monotonic() - MAX_AGE - 1, bytes(640)))
             requests.put(None)
             worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
         messages = [results.get_nowait() for _ in range(results.qsize())]
         self.assertEqual(messages[-1][0], "error")
         self.assertEqual(messages[-1][1], "ProviderError")
+
+    def test_worker_emits_partial_transcripts(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers()
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put(("partial", 0, time.monotonic(), bytes(640)))
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        messages = [results.get_nowait() for _ in range(results.qsize())]
+        self.assertEqual([m[0] for m in messages], ["ready", "partial"])
+        self.assertEqual(messages[1][3], "Hola")
+        fake.asr.transcribe.assert_called_once()
+
+    def test_worker_skips_stale_partials_without_inference(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers()
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put(("partial", 0, time.monotonic() - MAX_AGE - 1, bytes(640)))
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        messages = [results.get_nowait() for _ in range(results.qsize())]
+        self.assertEqual([m[0] for m in messages], ["ready"])
+        fake.asr.transcribe.assert_not_called()
+
+    def test_worker_survives_failing_partial(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
+        # First call (partial) fails; the segment call right after succeeds.
+        fake.asr.transcribe.side_effect = [ProviderError("boom"), "Hola"]
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put(("partial", 0, time.monotonic(), bytes(640)))
+            requests.put(("segment", 0, time.monotonic(), bytes(640)))
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        messages = [results.get_nowait() for _ in range(results.qsize())]
+        self.assertEqual([m[0] for m in messages], ["ready", "text", "chunk", "done"])
 
 
 class DrainTest(unittest.TestCase):
@@ -312,6 +356,85 @@ class DrainTest(unittest.TestCase):
         message = str(ctx_err.exception)
         self.assertIn("(ProviderError): Hex live engine unavailable", message)
         self.assertNotIn("model paths", message)
+
+
+class PartialStreamTest(unittest.TestCase):
+    """Live partial transcripts: worker events through drain, and accept plumbing."""
+
+    def test_partials_emit_dedupe_and_reset_on_final(self):
+        proc = make_processor(json_events=True)
+        now = time.monotonic()
+        proc.results.put(("partial", 0, now, "Hola"))
+        proc.results.put(("partial", 0, now, "Hola"))        # duplicate → dropped
+        proc.results.put(("partial", 0, now, "Hola mundo"))
+        proc.results.put(("text", 0, now, "Hola mundo", "Hello world", {}))
+        proc.results.put(("partial", 0, now, "Hola mundo"))  # reset → emitted again
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(list(proc.drain()), [])
+        events = [json.loads(line.removeprefix("VB_EVENT ")) for line in output.getvalue().splitlines()]
+        self.assertEqual([e["type"] for e in events],
+                         ["caption_partial", "caption_partial", "caption", "caption_partial"])
+        self.assertEqual(events[0]["text"], "Hola")
+
+    def test_stale_partial_drops_silently(self):
+        proc = make_processor(json_events=True)
+        proc.results.put(("partial", 0, time.monotonic() - MAX_AGE - 1, "x"))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(list(proc.drain()), [])
+        self.assertEqual(output.getvalue(), "")
+
+    def test_plain_partials_print_provisional_lines(self):
+        proc = make_processor(json_events=False, show_captions=True)
+        proc.results.put(("partial", 1, time.monotonic(), "Hello there"))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            list(proc.drain())
+        self.assertIn("[THEM~] Hello there", output.getvalue())
+
+    def processor(self, interval_ms=100):
+        proc = make_processor(json_events=False)
+        proc.stream_captions = True
+        proc.partial_interval = interval_ms / 1000
+        proc.next_partial = [0.0, 0.0]
+        return proc
+
+    def test_partials_fire_on_interval_while_accumulating(self):
+        proc = self.processor()
+        voiced = struct.pack("<320h", *([1000] * 320))
+        clock = iter([0.0, 0.05, 0.15, 0.25])
+        with patch("voxbridge.live.time.monotonic", side_effect=lambda: next(clock)):
+            for _ in range(4):
+                proc.accept(0, voiced)
+        jobs = [c.args[0] for c in proc.requests.put_nowait.call_args_list]
+        self.assertEqual([j[0] for j in jobs], ["partial", "partial"])
+        self.assertEqual([len(j[3]) for j in jobs], [3 * 640, 4 * 640])
+
+    def test_segment_flush_clears_accumulator_and_sends_one_segment(self):
+        proc = self.processor(interval_ms=100000)  # no partials inside the test
+        voiced = struct.pack("<320h", *([1000] * 320))
+        silence = bytes(640)
+        proc.acc[0].extend(b"\x00" * 640)  # leftover from a previous phrase
+        with patch("voxbridge.live.time.monotonic", return_value=1.0):
+            for _ in range(10):
+                proc.accept(0, voiced)
+            for _ in range(20):
+                proc.accept(0, silence)
+        jobs = [c.args[0] for c in proc.requests.put_nowait.call_args_list]
+        self.assertEqual([j[0] for j in jobs], ["segment"])
+        self.assertEqual(len(jobs[0][3]), 30 * 640)  # 10 voiced + 20 trailing silence
+        self.assertEqual(len(proc.acc[0]), 0)
+
+    def test_original_and_mute_routes_never_stream_partials(self):
+        proc = self.processor()
+        proc.routes = (Route("es", "es", "original"), Route("en", "en", "mute"))
+        proc.streams = [r.mode not in ("original", "mute") for r in proc.routes]
+        voiced = struct.pack("<320h", *([1000] * 320))
+        with patch("voxbridge.live.time.monotonic", return_value=99.0):
+            proc.accept(0, voiced)
+            proc.accept(1, voiced)
+        proc.requests.put_nowait.assert_not_called()
 
 
 if __name__ == "__main__":

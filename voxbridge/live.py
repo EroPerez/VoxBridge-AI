@@ -17,6 +17,11 @@ def safe_detail(exc,limit=160):
     text=re.sub(r"(?:[A-Za-z]:)?[\\/][^\s:;,)\"']+","<ruta>",str(exc))
     return " ".join(text.split())[:limit]
 
+
+def safe_text(text):
+    """Strip terminal control characters from untrusted ASR and translation."""
+    return "".join(c for c in text if c.isprintable() or c==" ")
+
 def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
     try:
         needs=set()
@@ -30,7 +35,18 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         while True:
             job=requests.get()
             if job is None:break
-            ch,created,pcm=job
+            kind,ch,created,pcm=job
+            if kind=="partial":
+                # Best effort: stale, full-queue or failed partials never stop
+                # the session — the phrase segment carries the real contract.
+                if time.monotonic()-created>max_age:continue
+                try:
+                    text=p.asr.transcribe(pcm,routes[ch].source).strip()
+                    if text:
+                        try:results.put(("partial",ch,created,text),timeout=1)
+                        except queue.Full:pass
+                except Exception:pass
+                continue
             if time.monotonic()-created>max_age:raise ProviderError("Speech backlog exceeded deadline")
             metrics={"queue_ms":round((time.monotonic()-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
             total=0
@@ -59,10 +75,18 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         except queue.Full:pass
 
 class LiveProcessor:
-    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20):
+    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20,stream_captions=False,stream_interval_ms=1000):
         if len(routes)!=2:raise ValueError("Two routes required")
+        if not 200<=stream_interval_ms<=5000:raise ValueError("Stream interval must be 200–5000 ms")
         self.routes=routes
         self.segmenters=[Segmenter(threshold,silence_ms),Segmenter(threshold,silence_ms)]
+        self.stream_captions=stream_captions
+        # Partials only make sense where a route transcribes (not original/mute).
+        self.streams=[r.mode not in ("original","mute") for r in routes]
+        self.acc=[bytearray(),bytearray()]
+        self.next_partial=[time.monotonic(),time.monotonic()]
+        self.partial_text=["",""]
+        self.partial_interval=stream_interval_ms/1000
         self.show_captions=show_captions
         self.json_events=json_events
         self.levels=[0,0]
@@ -100,8 +124,20 @@ class LiveProcessor:
         if route.mode not in ("mute","original"):
             segment=self.segmenters[ch].feed(frame)
             if segment:
-                try:self.requests.put_nowait((ch,time.monotonic(),segment))
+                now=time.monotonic()
+                self.acc[ch].clear()
+                self.next_partial[ch]=now
+                try:self.requests.put_nowait(("segment",ch,now,segment))
                 except queue.Full:raise ProviderError("Speech queue full; session stopped") from None
+            elif self.stream_captions and self.streams[ch]:
+                # Mirror the accumulating segment so the worker can transcribe
+                # it live; bounded by the segmenter's own frame cap.
+                self.acc[ch].extend(frame)
+                now=time.monotonic()
+                if now-self.next_partial[ch]>=self.partial_interval:
+                    self.next_partial[ch]=now
+                    try:self.requests.put_nowait(("partial",ch,now,bytes(self.acc[ch])))
+                    except queue.Full:pass  # best effort, never fatal
         # A processed route must NEVER emit the unmodified original.
         return frame if route.mode in ("original","captions") else b""
     def drain(self):
@@ -118,14 +154,23 @@ class LiveProcessor:
             if kind=="text":
                 _,ch,created,original,translation,_metrics=msg
                 if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
+                self.partial_text[ch]=""  # the final caption supersedes any partial
                 if original and self.show_captions:
-                    # Strip terminal control characters from untrusted ASR and translation.
-                    safe=lambda s:"".join(c for c in s if c.isprintable() or c==" ")
                     if self.json_events:
-                        print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe(original),"translated":safe(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
+                        print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe_text(original),"translated":safe_text(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
                     else:
-                        print(f"[{'YOU' if ch==0 else 'THEM'}] {safe(original)}",flush=True)
-                        if translation!=original:print(f"  → {safe(translation)}",flush=True)
+                        print(f"[{'YOU' if ch==0 else 'THEM'}] {safe_text(original)}",flush=True)
+                        if translation!=original:print(f"  → {safe_text(translation)}",flush=True)
+            elif kind=="partial":
+                _,ch,created,text=msg
+                # Best effort like the worker side: stale partials drop silently.
+                if time.monotonic()-created>MAX_AGE:continue
+                if text==self.partial_text[ch]:continue
+                self.partial_text[ch]=text
+                if self.json_events:
+                    print("VB_EVENT "+json.dumps({"type":"caption_partial","channel":ch,"text":safe_text(text),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
+                elif self.show_captions:
+                    print(f"[{'YOU' if ch==0 else 'THEM'}~] {safe_text(text)}",flush=True)
             elif kind=="chunk":
                 _,ch,created,data=msg
                 if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
