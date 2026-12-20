@@ -1,3 +1,9 @@
-# Optional local voice cloning (XTTS/Coqui). Heavy: pulls torch.
+# Optional local voice cloning (XTTS/Coqui). Installed inside .venv.
 # Review the Coqui XTTS model license before downloading model weights.
+# Coqui deliberately leaves the PyTorch/audio stack to the application.
+# Torchaudio's package metadata selects its matching PyTorch release.
+torch>=2.9,<3
+torchaudio>=2.9,<3
+# Required by torchaudio >=2.9 to read the reference WAV.
+torchcodec>=0.8
 coqui-tts>=0.27,<1

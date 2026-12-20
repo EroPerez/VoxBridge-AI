@@ -70,6 +70,8 @@ def main():
         run(interpreter,"-m","pip","install",*[item for f in req for item in ("-r",f)])
         run(interpreter,"-m","pip","check")
         run(interpreter,"scripts/check_model_stack.py")
+        if args.clone:
+            run(interpreter,"scripts/install_clone.py","--check")
     if linux:run("make","shared","test","pcm-router-test")
     if sys.platform=="darwin":run("make","test","pcm-router-test")
     if windows:run("powershell.exe","-NoProfile","-File",ROOT/"adapters/windows/build.ps1","-Test")
