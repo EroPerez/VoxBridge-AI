@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from voxbridge import runtime
 from voxbridge.studio import build_command
+from scripts.build_executable import clone_flags, freeze_exclusions
 from scripts.package_desktop import version_ok
 
 
@@ -70,6 +71,16 @@ class ReleaseRuntimeTests(unittest.TestCase):
                     patch.object(runtime, "frozen", return_value=False):
                 runtime.initialize_data()
             self.assertTrue((Path(tmp) / "models").is_dir())
+
+    def test_clone_variant_flags_bundle_torch_and_narrow_the_exclusions(self):
+        self.assertEqual(freeze_exclusions(False), ["TTS", "torch", "tensorflow", "transformers"])
+        self.assertEqual(freeze_exclusions(True), ["tensorflow"])
+        flags = clone_flags(True)
+        self.assertEqual(clone_flags(False), [])
+        for package in ("torch", "torchaudio", "torchcodec", "TTS"):
+            self.assertIn(package, flags)
+        self.assertIn("--collect-all", flags)
+        self.assertIn("coqui-tts", flags)
 
     def test_version_validation(self):
         for version in ("0.3.0", "1.0.0-rc.2"):

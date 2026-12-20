@@ -9,6 +9,10 @@ on:
         description: Build version (manual runs produce artifacts only)
         required: true
         default: '0.3.0'
+      clone_runtime:
+        description: Also build the Linux x64 installer variant with the XTTS clone stack
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -144,6 +148,37 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  # Optional XTTS variant: a separate Linux x64 installer bundling the Coqui
+  # clone stack. First iteration: its failure must never hide the plain assets.
+  desktop-clone-linux:
+    needs: version
+    if: ${{ inputs.clone_runtime }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1 dpkg-dev rpm xvfb libegl1 libgl1 libnss3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1
+      # Both locks share 38 packages at identical versions, so pip resolves the union.
+      - run: python -m pip install --require-hashes -r locks/release.txt -r locks/clone.txt
+      - run: python -m pip check
+      - run: make shared
+      - run: python -m unittest tests.test_release_runtime -q
+      - run: python scripts/build_executable.py --clone-runtime
+      - run: xvfb-run -a python scripts/frozen_smoke.py --window dist/VoxBridge/VoxBridge
+      - run: python scripts/package_desktop.py --version "$VERSION" --asset-suffix -clone
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-x64-clone
           path: release-assets/*
           if-no-files-found: error
           compression-level: 0

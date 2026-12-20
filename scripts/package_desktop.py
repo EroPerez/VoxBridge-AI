@@ -145,9 +145,13 @@ def main():
     parser.add_argument("--portable-exe", type=Path,
                         help="Single-file Windows executable to publish as the portable .exe")
     parser.add_argument("--output", type=Path, default=Path("release-assets"))
+    parser.add_argument("--asset-suffix", default="",
+                        help="Extra stem suffix for variant assets, e.g. -clone for the XTTS variant")
     args = parser.parse_args()
     if not version_ok(args.version):
         parser.error("Use a semantic version such as 0.3.0 or 0.3.0-rc.1")
+    if not re.fullmatch(r"-[A-Za-z0-9-]*", args.asset_suffix):
+        parser.error("Asset suffix must look like -clone")
     src = args.bundle.resolve()
     dest = args.output.resolve()
     dest.mkdir(parents=True, exist_ok=True)
@@ -156,7 +160,7 @@ def main():
     if not arch:
         raise RuntimeError("Unsupported architecture")
     os_name = "macos" if system == "Darwin" else system.lower()
-    name = asset_base(args.version, os_name, arch)
+    name = asset_base(args.version, os_name, arch) + args.asset_suffix
     exe = src / ("VoxBridge.exe" if system == "Windows" else "VoxBridge")
     if not exe.is_file() or not (src / "_internal").is_dir():
         raise RuntimeError("Frozen runtime bundle missing")
