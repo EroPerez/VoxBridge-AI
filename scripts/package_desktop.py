@@ -110,9 +110,11 @@ def build_rpm(src, dest, name, version, arch):
 def build_macos(src, dest, name, version):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
+        built = src.with_suffix(".app")
+        if not built.is_dir():
+            raise RuntimeError("PyInstaller application bundle missing")
+        shutil.copytree(built, root / "VoxBridge.app", symlinks=True)
         app = root / "VoxBridge.app/Contents"
-        app.mkdir(parents=True)
-        shutil.copytree(src, app / "MacOS", symlinks=True)
         short = version.split("-")[0]
         with (app / "Info.plist").open("wb") as file:
             plistlib.dump({"CFBundleExecutable": "VoxBridge", "CFBundleIdentifier": "com.voxbridge.desktop",

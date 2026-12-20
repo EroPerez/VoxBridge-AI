@@ -41,6 +41,8 @@ def main():
                     "piper-tts", "onnxruntime", "huggingface-hub", "keyring", "openai", "aiohttp"):
         cmd += ["--copy-metadata", package]
     if sys.platform == "darwin":
+        # Also emits VoxBridge.app, laid out so codesign accepts the bundled data files.
+        cmd += ["--windowed", "--osx-bundle-identifier", "com.voxbridge.desktop"]
         cmd += ["--collect-all", "sounddevice", "--collect-all", "_sounddevice_data"]
     binaries = (["voxbridge-wasapi.dll", "voxbridge-wasapi.exe"] if sys.platform == "win32"
                 else ["libvox_audio.so"] if sys.platform.startswith("linux") else [])
