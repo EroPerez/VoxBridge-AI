@@ -205,7 +205,6 @@ footer{margin-top:9px}
  display:grid;
  grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));
  gap:16px;
- max-width:1200px;
 }
 #practice .workspace{
  display:flex;flex-direction:column;min-width:0;max-width:none;
