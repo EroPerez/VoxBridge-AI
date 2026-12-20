@@ -167,9 +167,9 @@ jiter==0.21.0 \
     --hash=sha256:ff142352076f9c1b68119b190e903aeb5bc43db6600851352d266e3f21f01080
     # via openai
 
-openai==2.54.0 \
-    --hash=sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b \
-    --hash=sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa
+openai==3.72.0 \
+    --hash=sha256:81a0b6989d73d526a3ea44db9cb2567655c84d137f94019e4eafdc2361790c1b \
+    --hash=sha256:f61827ddd51b8bbbe9f889633630f26a0faad93cd3e1aeac6db43578b53d68dd
     # via -r requirements-cloud.txt
 
 pydantic==2.14.4 \
