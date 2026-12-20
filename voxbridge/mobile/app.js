@@ -133,6 +133,8 @@ class Call {
     if(this.closed||track.kind!=="audio")return;
     if(this.remoteTrack)throw Error("Pista de audio inesperada");
     this.remoteTrack=track;const stream=new MediaStream([track]);
+    // Chromium feeds a remote WebRTC track into Web Audio only while a media element also consumes it.
+    this.remoteSink=new Audio();this.remoteSink.muted=true;this.remoteSink.srcObject=stream;this.remoteSink.play().catch(()=>{});
     if(originalAudio(this.in)){const source=this.ctx.createMediaStreamSource(stream);source.connect(this.ctx.destination);this.sources.push(source);}
     if(requiresInference(this.in))this.capture(stream,this.in,"in");
   }
@@ -189,7 +191,7 @@ class Call {
     this.sendPlayer?.clear();this.listenPlayer?.clear();
     for(const entry of this.captures){entry.node.port.postMessage("stop");entry.source.disconnect();entry.node.disconnect();entry.silence.disconnect();}
     for(const source of this.sources)source.disconnect();
-    this.mic?.getTracks().forEach(t=>t.stop());this.sendDest?.stream.getTracks().forEach(t=>t.stop());this.remoteTrack?.stop();
+    this.mic?.getTracks().forEach(t=>t.stop());this.sendDest?.stream.getTracks().forEach(t=>t.stop());this.remoteTrack?.stop();if(this.remoteSink)this.remoteSink.srcObject=null;
     if(this.ws?.readyState===WebSocket.OPEN){try{this.ws.send(JSON.stringify({type:"end"}));}catch{}}
     this.ws?.close();this.pc?.close();if(this.ctx?.state!=="closed")this.ctx?.close().catch(()=>{});
     this.token="";if(call===this)call=null;status("Sin conexión");showSession(false);$("join").disabled=false;
