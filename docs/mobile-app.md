@@ -206,3 +206,42 @@ This creates a temporary loopback server and a listener pass through the CLI,
 feeds speech synthesized by Piper to Chromium's test microphone, and checks
 the bilingual output with the real local models in both directions. It does
 not use your microphone or exercise physical audio routing.
+
+## Phone as the translated microphone for a Linux meeting
+
+Use the phone for your own speech and the Linux computer for the actual
+meeting. This is a virtual audio input, independent of meeting-provider
+accounts or APIs. It does not tap an Android/iOS call or translate incoming
+meeting audio. Use headphones on the PC and inform all participants.
+
+1. Install the local model bundle and signaling dependencies above. The
+   computer needs the repository checkout, PulseAudio or PipeWire-Pulse with
+   module-null-sink and module-remap-source, pactl, parec and pacat. Run as
+   your desktop user. Start signaling as above with the additional flag
+   `--meeting-mic`. The virtual input is disabled unless you opt in.
+2. On the host, create a private pass for your phone.
+
+```sh
+python scripts/create_mobile_room.py --meeting-mic --server https://your-host:9443 \
+    --admin-token-file signaling-admin.token --output-dir my-microphone
+```
+
+3. Keep my-microphone/mic.txt private. Anyone holding the pass can send
+   translated speech to the computer's virtual microphone for 20 minutes
+   from issue. Only one connection is accepted at a time. Delete the file
+   after transferring it securely. To revoke the pass use the authenticated
+   DELETE /rooms/{id} endpoint with the part before the dot as the ID.
+4. On the phone choose **Asistir a una reunión** → **Hablar en una reunión
+   del PC**. Choose the meeting app for routing instructions, paste the pass,
+   choose the direction, confirm consent and activate the microphone.
+5. On the PC select **VoxBridge_Translated** as input for the meeting. In
+   Google Meet or Zoom check Audio settings, or in Teams check Devices.
+   Keep the output on your headphones. Verify with the input meter before
+   unmuting. Any local app using this source can hear the synthesized speech.
+6. Stop transmission on the phone to disconnect. Mute the meeting before
+   stopping the signaling server or switching devices. Meeting apps may
+   switch back to a physical microphone when the virtual device disappears.
+
+The phone sends bounded speech phrases over the authenticated WebSocket.
+Only local synthesis output is written to the virtual device. Phrases are
+serialized and overload stops transmission. No automatic raw-audio fallback.

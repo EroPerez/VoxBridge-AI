@@ -36,6 +36,60 @@ class MobileEndpointTest(AioHTTPTestCase):
         self.service=Signaling("a"*32,inference=MobileInference(providers=self.providers))
         return self.service.app()
 
+    async def test_meeting_mic_permissions_and_exclusive_output(self):
+        from aiohttp import WSServerHandshakeError
+        from unittest.mock import AsyncMock
+        admin = {"Authorization": "Bearer " + "a"*32}
+        self.assertEqual((await self.client.post("/meeting-mics", headers=admin)).status, 503)
+        self.service.meeting_mic = Mock(play=AsyncMock())
+        self.assertEqual((await self.client.post("/meeting-mics")).status, 403)
+        ticket = await (await self.client.post("/meeting-mics", headers=admin)).json()
+        name = ticket["room"]
+        path = "/meeting-mics/" + name
+        auth = ("voxbridge.v1", "vb." + ticket["credentials"]["mic"])
+        protocols = auth + ("vb.consent",)
+        for invalid in (auth, ("voxbridge.v1","vb.consent","vb.invalid")):
+            with self.assertRaises(WSServerHandshakeError):
+                await self.client.ws_connect(path, protocols=invalid)
+        listener = await (await self.client.post("/listeners", headers=admin)).json()
+        with self.assertRaises(WSServerHandshakeError):
+            await self.client.ws_connect("/meeting-mics/" + listener["room"],
+                protocols=("voxbridge.v1","vb.consent","vb."+listener["credentials"]["listener"]))
+        ws = await self.client.ws_connect(path, protocols=protocols)
+        self.assertTrue((await ws.receive_json())["ready"])
+        with self.assertRaises(WSServerHandshakeError):
+            await self.client.ws_connect(path, protocols=protocols)
+        await ws.send_json(phrase())
+        self.assertEqual(await ws.receive_json(), {"original":"Hola","translated":"Hello"})
+        self.service.meeting_mic.play.assert_awaited_once_with(self.providers.tts.speak.return_value)
+        await ws.send_json(phrase("original"))
+        await ws.receive(timeout=3)
+        self.assertTrue(ws.closed)
+        self.assertEqual(self.service.meeting_mic.play.await_count, 1)
+        self.service.rooms[name].expires = 0
+        with self.assertRaises(WSServerHandshakeError):
+            await self.client.ws_connect(path, protocols=protocols)
+
+    async def test_meeting_disconnect_cancels_audio(self):
+        import asyncio
+        started, stopped = asyncio.Event(), asyncio.Event()
+        async def play(pcm):
+            started.set()
+            try:
+                await asyncio.sleep(10)
+            finally:
+                stopped.set()
+        self.service.meeting_mic = Mock(play=play)
+        ticket = await (await self.client.post("/meeting-mics",
+            headers={"Authorization":"Bearer "+"a"*32})).json()
+        ws = await self.client.ws_connect("/meeting-mics/"+ticket["room"],
+            protocols=("voxbridge.v1","vb.consent","vb."+ticket["credentials"]["mic"]))
+        await ws.receive_json()
+        await ws.send_json(phrase())
+        await asyncio.wait_for(started.wait(), 2)
+        await ws.close()
+        await asyncio.wait_for(stopped.wait(), 2)
+
     async def test_listener_is_separate_and_expires(self):
         admin = {"Authorization": "Bearer " + "a"*32}
         self.assertEqual((await self.client.post("/listeners")).status, 403)

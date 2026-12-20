@@ -19,3 +19,7 @@ summary {color:#66d5ff;cursor:pointer}
 #state[data-state=active] {color:#b2ffda}
 #start {background:linear-gradient(115deg,#036de2,#0752c6)}
 @media(max-width:360px){.brand{font-size:20px}.app-header{gap:4px}.pill{font-size:11px;padding:4px 6px}}
+
+#meeting-routing {margin-bottom:14px}
+#steps {margin-top:12px;padding:12px;border-left:3px solid #31c4fa;background:#08182e;border-radius:6px;color:#c9dbef;font-size:14px;overflow-wrap:anywhere}
+#source-settings {margin-top:14px}

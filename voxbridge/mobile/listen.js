@@ -6,7 +6,36 @@ if (meeting) el("title").textContent = "Asistir a una reunión";
 if (navigator.mediaDevices?.getDisplayMedia) {
   el("source").add(new Option("Pestaña con audio", "tab"));
 }
+const sending = () => meeting && el("output").value === "meeting";
+el("meeting-routing").hidden = !meeting;
+const permission = el("permission").textContent;
+function guide() {
+  const menu = ["Configuración → Audio", "Configuración → Dispositivos", "Configuración → Audio"][el("platform").selectedIndex];
+  el("steps").textContent = "En " + el("platform").value + ", abre " + menu +
+    " y elige VoxBridge_Translated como micrófono. Usa auriculares. Comprueba la entrada antes de quitar el silencio.";
+}
+el("platform").onchange = guide;
+el("output").onchange = () => {
+  const send = sending();
+  el("meeting-guide").hidden = !send;
+  el("source-settings").hidden = el("pass-help").hidden = send;
+  el("key").value = "";
+  el("consent").checked = false;
+  el("notice").textContent = "";
+  el("direction").value = send ? "es" : "en";
+  el("key-label").textContent = send ? "Pase de micrófono · mic.txt" : "Pase de escucha";
+  el("permission").textContent = send
+    ? "He informado a los participantes y autorizo enviar mi voz al servidor y la traducción al micrófono virtual del PC." : permission;
+  el("start").textContent = send ? "Activar micrófono traducido" : "Iniciar escucha";
+  el("stop").textContent = send ? "Detener envío" : "Detener escucha";
+  guide();
+  describe();
+};
 function describe() {
+  if (sending()) {
+    el("intro").textContent = "Habla al móvil. La voz traducida se enviará al micrófono virtual del PC, disponible para las apps que lo usen.";
+    return;
+  }
   el("intro").textContent = el("source").value === "tab"
     ? "Selecciona la pestaña y comparte su audio. VoxBridge descarta el vídeo."
     : meeting ? "Para reuniones presenciales o en otro dispositivo. El micrófono no recibe llamadas de otras apps del móvil."
@@ -30,6 +59,8 @@ function stop(message = "") {
   current = null;
   if (session) {
     session.abort.abort();
+    session.socket?.close();
+    session.reject?.(Error("Envío detenido"));
     clearTimeout(session.timer);
     session.stream?.getTracks().forEach(track => track.stop());
     session.context?.close().catch(() => {});
@@ -78,6 +109,32 @@ function render(result, session) {
   session.next = when + node.buffer.duration;
 }
 
+function openMic(session) {
+  return new Promise((resolve, reject) => {
+    const url = new URL("/meeting-mics/" + session.room, location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = session.socket = new WebSocket(url, ["voxbridge.v1", "vb.consent", "vb." + session.token]);
+    session.reject = reject;
+    socket.onclose = () => {
+      if (current === session) stop("Micrófono desconectado. Comprueba el pase, el servidor y si ya está en uso.");
+    };
+    socket.onmessage = event => {
+      if (current !== session) return;
+      const data = JSON.parse(event.data);
+      if (data.ready) resolve();
+      else session.receive?.(data);
+    };
+  });
+}
+function sendMic(session, bytes) {
+  return new Promise((resolve, reject) => {
+    session.reject = reject;
+    session.receive = resolve;
+    session.socket.send(JSON.stringify({source:session.source, target:session.target,
+      mode:"translate", pcm:toBase64(bytes)}));
+  });
+}
+
 function submit(session, bytes) {
   if (session !== current) return;
   if (session.pending >= 3) return stop("El servidor no sigue el ritmo. Prueba con subtítulos.");
@@ -90,6 +147,14 @@ function submit(session, bytes) {
       if (current === session) stop("El servidor tardó demasiado. Vuelve a iniciar la escucha.");
     }, 45000);
     try {
+      if (session.send) {
+        const result = await sendMic(session, bytes);
+        if (current === session) {
+          render(result, session);
+          state("Emitiendo", true);
+        }
+        return;
+      }
       const response = await fetch("/rooms/" + room + "/listener/infer", {
         method:"POST", signal:session.abort.signal, redirect:"error", credentials:"omit",
         headers:{"Authorization":"Bearer " + token, "Content-Type":"application/json","X-Voice-Consent":"yes"},
@@ -114,16 +179,17 @@ function submit(session, bytes) {
 el("start").onclick = async () => {
   if (current) return;
   const key = el("key").value.trim();
-  if (!/^[\w-]{32}\.[\w-]{43}$/.test(key)) return stop("Introduce un pase de escucha válido.");
+  if (!/^[\w-]{32}\.[\w-]{43}$/.test(key)) return stop("Introduce un pase válido.");
   if (!el("consent").checked) return stop("Confirma el permiso de procesamiento antes de iniciar.");
   if (!window.AudioContext || !navigator.mediaDevices) return stop("Este dispositivo necesita audio web y HTTPS.");
   const [room,token] = key.split(".");
   const source = el("direction").value;
-  const tab = el("source").value === "tab";
+  const send = sending();
+  const tab = !send && el("source").value === "tab";
   clear();
   el("notice").textContent = "";
   const session = current = {room,token,source,target:source === "en" ? "es" : "en",
-    voice:el("voice").checked, pending:0, queue:Promise.resolve(), next:0, abort:new AbortController()};
+    send, voice:!send && el("voice").checked, pending:0, queue:Promise.resolve(), next:0, abort:new AbortController()};
   el("setup").hidden = el("start").hidden = true;
   el("stop").hidden = false;
   state("Preparando", false);
@@ -140,14 +206,20 @@ el("start").onclick = async () => {
     session.timer = setTimeout(() => {
       if (current === session) stop("El servidor no responde. Comprueba la conexión.");
     }, 12000);
-    const check = await fetch("/rooms/" + room + "/listener/infer", {
-      method:"HEAD", signal:session.abort.signal, redirect:"error", credentials:"omit",
-      headers:{Authorization:"Bearer " + token, "X-Voice-Consent":"yes"}
-    });
-    if (current !== session) return;
-    clearTimeout(session.timer);
-    if (check.status !== 204) return stop(check.status === 403 ?
-      "Pase inválido o caducado. Solicita uno nuevo." : "El servidor no tiene la escucha disponible.");
+    if (send) {
+      await openMic(session);
+      if (session !== current) return;
+      clearTimeout(session.timer);
+    } else {
+      const check = await fetch("/rooms/" + room + "/listener/infer", {
+        method:"HEAD", signal:session.abort.signal, redirect:"error", credentials:"omit",
+        headers:{Authorization:"Bearer " + token, "X-Voice-Consent":"yes"}
+      });
+      if (current !== session) return;
+      clearTimeout(session.timer);
+      if (check.status !== 204) return stop(check.status === 403 ?
+        "Pase inválido o caducado. Solicita uno nuevo." : "El servidor no tiene la escucha disponible.");
+    }
     const stream = session.stream || await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true},video:false});
     if (session !== current) return stream.getTracks().forEach(track => track.stop());
     session.stream = stream;
@@ -164,7 +236,8 @@ el("start").onclick = async () => {
     session.timer = setTimeout(() => { if (session === current) stop("Terminó la sesión de escucha."); },1200000);
     el("intro").textContent = [el("direction").selectedOptions[0].textContent,
       el("source").selectedOptions[0].textContent, session.voice ? "Texto y voz" : "Subtítulos"].join(" · ");
-    state("Escuchando",true);
+    if (send) el("intro").textContent = el("direction").selectedOptions[0].textContent + " · Micrófono del móvil → VoxBridge_Translated";
+    state(send ? "Emitiendo" : "Escuchando",true);
   } catch (error) {
     if (session === current) stop(error.name === "NotAllowedError" ? "No se autorizó el audio." : "No se pudo iniciar el audio. Comprueba los permisos y la fuente.");
   }

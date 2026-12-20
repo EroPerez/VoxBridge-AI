@@ -18,16 +18,29 @@
 <h1 id="title">Escuchar y traducir</h1>
 <p id="intro">Reproduce el contenido en otro dispositivo y acerca el móvil al altavoz.</p>
 <section class="panel" id="setup">
-  <label for="key">Pase de escucha</label>
+  <div id="meeting-routing" hidden>
+    <label for="output">¿Qué quieres hacer?</label>
+    <div class="field"><select id="output">
+      <option value="local">Escuchar en este dispositivo</option>
+      <option value="meeting">Hablar en una reunión del PC</option>
+    </select></div>
+    <div id="meeting-guide" hidden>
+      <label for="platform">Aplicación en Linux</label>
+      <div class="field"><select id="platform"><option>Google Meet</option><option>Microsoft Teams</option><option>Zoom</option></select></div>
+      <p id="steps"></p>
+    </div>
+  </div>
+  <label id="key-label" for="key">Pase de escucha</label>
   <div class="field"><input id="key" type="password" placeholder="Pega el pase de tu servidor" autocomplete="off" spellcheck="false"></div>
-  <details><summary>¿Dónde encuentro el pase?</summary>Solicita al administrador de tu servidor el contenido de listener.txt. El pase dura 20 minutos desde su creación. No uses la clave de una llamada.</details>
+  <details id="pass-help"><summary>¿Dónde encuentro el pase?</summary>Solicita al administrador de tu servidor el contenido de listener.txt. El pase dura 20 minutos desde su creación. No uses la clave de una llamada.</details>
   <label for="direction">Idiomas</label>
   <div class="field"><select id="direction"><option value="en">Inglés → Español</option><option value="es">Español → Inglés</option></select></div>
-  <label for="source">Entrada de audio</label>
+  <div id="source-settings"><label for="source">Entrada de audio</label>
   <div class="field"><select id="source"><option value="mic">Micrófono</option></select></div>
   <label class="tick"><input id="voice" type="checkbox">Leer la traducción en voz alta</label>
   <p id="phones" hidden>Usa auriculares para evitar que se vuelva a traducir la voz.</p>
-  <label class="tick consent"><input id="consent" type="checkbox">Tengo permiso para enviar este audio a mi servidor de VoxBridge para traducirlo.</label>
+  </div>
+  <label class="tick consent"><input id="consent" type="checkbox"><span id="permission">Tengo permiso para enviar este audio a mi servidor de VoxBridge para traducirlo.</span></label>
 </section>
 <p id="notice" role="status"></p>
 <button id="start" class="primary">Iniciar escucha</button>

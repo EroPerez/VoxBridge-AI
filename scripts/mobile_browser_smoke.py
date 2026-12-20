@@ -7,12 +7,15 @@ import tempfile
 import wave
 from pathlib import Path
 import sys
-from unittest.mock import Mock
+from unittest.mock import Mock, AsyncMock
+import os
+from contextlib import suppress
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from aiohttp import web
 from playwright.async_api import async_playwright
 from voxbridge.signaling import Signaling
+from voxbridge.meeting_mic import MeetingMic
 from voxbridge.mobile_inference import MobileInference
 from voxbridge.providers import Providers,Flite
 
@@ -23,12 +26,62 @@ def speech_like_wav(path):
         audio.setnchannels(1);audio.setsampwidth(2);audio.setframerate(48000)
         audio.writeframes(burst.tobytes()+bytes(72000*2))
 
+async def check_microphone(context, host, mic, screenshots):
+    response = await context.request.post(host+"/meeting-mics", headers={"Authorization":"Bearer "+"a"*32})
+    assert response.status == 201
+    ticket = await response.json()
+    page = await context.new_page()
+    await page.goto(host + "/mobile/listen.html#meeting")
+    await page.select_option("#output", "meeting")
+    for platform in ("Microsoft Teams", "Zoom", "Google Meet"):
+        await page.select_option("#platform", label=platform)
+        assert platform in await page.inner_text("#steps")
+    for width in (320,430,390):
+        await page.set_viewport_size({"width":width,"height":844})
+        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if screenshots:
+        await page.screenshot(path=str(screenshots/"meeting-mic.png"), full_page=True)
+    await page.fill("#key",ticket["room"]+"."+ticket["credentials"]["mic"])
+    await page.click("#start")
+    assert "permiso" in await page.inner_text("#notice")
+    await page.check("#consent")
+    recorder = None
+    if isinstance(mic, MeetingMic):
+        recorder = await asyncio.create_subprocess_exec(
+            "parec", "--server="+mic.pulse.server, "--device="+mic.name, "--raw",
+            "--format=s16le","--rate=16000","--channels=1","--latency-msec=40",
+            stdout=asyncio.subprocess.PIPE)
+    try:
+        await page.click("#start")
+        await page.wait_for_selector("#lines strong",timeout=18000)
+        assert "blockers" in await page.locator("#lines strong").first.inner_text()
+        if recorder:
+            async def audible():
+                while True:
+                    data = await recorder.stdout.read(8192)
+                    assert data, "Meeting input vanished"
+                    if any(data):
+                        return
+            await asyncio.wait_for(audible(), 6)
+        else:
+            assert mic.play.await_count >= 1 and any(mic.play.await_args.args[0])
+        await page.click("#stop")
+        assert not await page.is_checked("#consent")
+    finally:
+        if recorder:
+            with suppress(ProcessLookupError):
+                recorder.terminate()
+            await recorder.communicate()
+        await page.close()
+
+
 async def main(screenshots=None):
     if screenshots: screenshots.mkdir(parents=True,exist_ok=True)
     asr=Mock();asr.transcribe.return_value="Hello"
     translator=Mock();translator.translate.return_value="Hello"
     inference=MobileInference(providers=Providers(asr,translator,Flite()))
-    service=Signaling("a"*32,inference=inference)
+    mic = MeetingMic() if os.environ.get("VOX_TEST_ISOLATED_PULSE") == "1" else Mock(play=AsyncMock())
+    service=Signaling("a"*32,inference=inference,meeting_mic=mic)
     runner=web.AppRunner(service.app());await runner.setup()
     site=web.TCPSite(runner,"127.0.0.1",0);await site.start()
     host="http://127.0.0.1:"+str(site._server.sockets[0].getsockname()[1])
@@ -40,6 +93,7 @@ async def main(screenshots=None):
             context=await browser.new_context(permissions=["microphone"], viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
             asr.transcribe.return_value="Hola, ¿hay algún bloqueo?"
             translator.translate.return_value="Hi, are there any blockers?"
+            await check_microphone(context, host, mic, screenshots)
             listener = await context.new_page()
             await listener.goto(host + "/mobile/listen.html#meeting")
             for width in (320,430,390):
