@@ -192,3 +192,17 @@ App Store submission is included.
 Reference API documentation:
 https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection
 https://developer.apple.com/documentation/webkit/wkuidelegate
+
+### Optional end-to-end check with installed models
+
+With the local English/Spanish bundle, Playwright Chromium, model dependencies
+and aiohttp installed, run the following from the repository root.
+
+```sh
+python scripts/mobile_models_smoke.py --screenshots /tmp/voxbridge-model-check
+```
+
+This creates a temporary loopback server and a listener pass through the CLI,
+feeds speech synthesized by Piper to Chromium's test microphone, and checks
+the bilingual output with the real local models in both directions. It does
+not use your microphone or exercise physical audio routing.

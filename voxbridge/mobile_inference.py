@@ -42,7 +42,10 @@ def model_worker(config, requests, results):
         providers = load_providers(config, False)
         results.put(("ready",), timeout=2)
         while True:
-            route, pcm = requests.get()
+            job = requests.get()
+            if job is None:
+                return
+            route, pcm = job
             results.put(("result", infer_result(providers, route, pcm)), timeout=2)
     except BaseException:
         try: results.put(("error",), timeout=1)
@@ -108,6 +111,13 @@ class MobileInference:
             self.active -= 1
 
     def close(self):
+        if not self.failed and self.worker is not None and self.worker.is_alive() and not self.active:
+            # Give an idle model process time to release native inference resources.
+            try:
+                self.requests.put_nowait(None)
+                self.worker.join(3)
+            except queue.Full:
+                pass
         self.failed = True
         self._stop_worker()
         self.executor.shutdown(wait=False, cancel_futures=True)
