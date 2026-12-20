@@ -18,6 +18,7 @@ VoxBridge.cmd
 dist/
 
 signaling-admin.token
+certs/
 mobile/android/.gradle/
 mobile/android/local.properties
 mobile/android/app/build/

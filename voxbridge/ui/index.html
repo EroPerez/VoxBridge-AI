@@ -14,7 +14,7 @@
 <div class="route"><div class="route-top"><span class="route-icon mint">↙</span><div><strong id="theirs-title">Interlocutor</strong><small id="theirs-subtitle">Entrada de la llamada</small></div></div><label for="theirs" id="theirs-label">Su idioma</label><select id="theirs"><option value="en">Inglés</option><option value="es">Español</option></select><label for="inMode">Modo de entrada</label><select id="inMode"><option value="translate">Traducir y sintetizar</option><option value="captions">Original + subtítulos</option><option value="normalize">Pronunciación estándar</option><option value="original">Audio original</option><option value="mute">Silencio</option></select></div></div><details class="help"><summary>¿Qué son las rutas y sus modos?</summary><p>VoxBridge crea dos dispositivos de audio virtuales que elegirás en la app de reuniones; nunca cambies los predeterminados del sistema. Cada ruta decide qué recibe ese extremo: traducir y sintetizar, pronunciación estándar, original con subtítulos (pide permiso explícito), audio original o silencio.</p></details></article>
 <article class="card audio"><div class="card-head"><div><h3>Dispositivos de audio</h3><p>Usa auriculares para evitar eco.</p></div><button id="refresh" class="secondary">↻ Detectar</button></div><p id="device-status" role="status">Detectando dispositivos de audio…</p><div id="mic-controls" class="device-fields"><label id="mic-label" for="mic-trigger">Micrófono</label><select id="mic" hidden><option value="">Selecciona un micrófono</option></select><div class="device-picker" id="mic-picker"><button type="button" id="mic-trigger" class="device-trigger" aria-labelledby="mic-label mic-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="mic-options"><span class="picker-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></span><span class="device-copy"><strong id="mic-current">Selecciona un micrófono</strong><small class="device-detail" id="mic-detail">Selecciona un dispositivo disponible</small></span><svg class="picker-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div id="mic-options" class="device-options" role="listbox" tabindex="0" aria-labelledby="mic-label" hidden></div></div><label class="check"><input id="echo-enabled" type="checkbox"> Cancelación de eco (requiere SpeexDSP y calibración)</label><div id="echo-controls" hidden><label for="echo-delay">Retardo de referencia (ms)</label><input id="echo-delay" type="number" min="0" max="400" value="60"></div><details class="help"><summary>¿Para qué sirve la cancelación de eco?</summary><p>Compara lo que entra por el micrófono con lo que sale por los auriculares y resta el eco de la llamada. Usa la librería SpeexDSP del sistema y un retardo de referencia: ajústalo si aún escuchas eco. Úsala solo con auriculares; los altavoces físicos realimentan.</p></details></div><div class="device-fields"><label id="headphones-label" for="headphones-trigger">Auriculares / salida física</label><select id="headphones" hidden><option value="">Selecciona una salida</option></select><div class="device-picker" id="headphones-picker"><button type="button" id="headphones-trigger" class="device-trigger" aria-labelledby="headphones-label headphones-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="headphones-options"><span class="picker-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 1-2zm18 0h-2a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-1-2z"/></svg></span><span class="device-copy"><strong id="headphones-current">Selecciona una salida</strong><small class="device-detail" id="headphones-detail">Selecciona un dispositivo disponible</small></span><svg class="picker-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div id="headphones-options" class="device-options" role="listbox" tabindex="0" aria-labelledby="headphones-label" hidden></div></div></div><div id="windows" hidden><label for="call-speaker">Salida virtual de llamada (Windows)</label><select id="call-speaker"><option value="">Selecciona una ruta virtual</option></select><label for="send">Salida virtual al interlocutor (Windows)</label><select id="send"><option value="">Selecciona una ruta virtual</option></select></div></article>
 </div><div class="right-column"><article class="card transcript"><div class="card-head"><div><h3>Transcripción</h3><p>Original y traducción por frases.</p></div><span id="live-badge" class="tag" hidden>EN VIVO</span></div><div id="live-levels" class="capture-levels" hidden><div id="mic-meter-group"><label for="mic-level">Señal de tu micrófono</label><meter id="mic-level" min="0" max="32768" value="0"></meter><small id="mic-level-text">Sin señal</small></div><div><label for="remote-level" id="remote-level-label">Señal del interlocutor</label><meter id="remote-level" min="0" max="32768" value="0"></meter><small id="remote-level-text">Sin señal</small></div></div><p id="input-hint" hidden></p><div id="transcript" class="transcript-list"><div class="empty"><div class="empty-icon">≋</div><strong>La conversación aparecerá aquí</strong><p>Inicia una sesión para ver los subtítulos bilingües.</p></div></div><div id="transcript-live" class="sr-only" role="status" aria-live="polite"></div><div class="transcript-actions"><button id="clear" class="secondary">Limpiar</button><button id="export" class="secondary">↓ Exportar texto</button></div></article>
-<article class="card session"><div class="card-head"><div><h3>Control de sesión</h3><p>Autoriza el procesamiento al iniciar.</p></div></div><label class="check"><input id="captions" type="checkbox" checked> Mostrar subtítulos en memoria</label><label class="check"><input id="original" type="checkbox"> Permitir audio original en rutas de subtítulos</label><label class="check"><input id="record" type="checkbox"> Grabar la transcripción de esta reunión (cifrada localmente)</label><div id="record-fields" hidden><label for="history-profile">Perfil de clave del historial</label><input id="history-profile" placeholder="nombre-del-perfil" autocomplete="off"><small class="device-detail">Créalo antes con: python -m voxbridge.history enroll --keyring-profile nombre-del-perfil</small><label for="record-retention">Retención (días)</label><input id="record-retention" type="number" min="1" max="365" value="30"></div><p id="route-consent" class="notice" hidden>Para oír el audio original, activa el permiso de audio original o selecciona «Traducir y sintetizar».</p><div id="call-routes" class="call-routes" hidden><div class="call-head"><span class="route-icon blue" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg></span><div><strong id="call-route-title">Conecta tu aplicación de llamadas</strong><p id="call-route-help">En Teams, Meet, Zoom u otra aplicación, elige estos dispositivos. No cambies los dispositivos predeterminados del sistema.</p></div><span id="output-pill" role="status" class="out-pill" hidden><i aria-hidden="true"></i>Salida activa</span></div>
+<article class="card session"><div class="card-head"><div><h3>Control de sesión</h3><p>Autoriza el procesamiento al iniciar.</p></div></div><label class="check"><input id="captions" type="checkbox" checked> Mostrar subtítulos en memoria</label><label class="check"><input id="original" type="checkbox"> Permitir audio original en rutas de subtítulos</label><label class="check"><input id="record" type="checkbox"> Grabar la transcripción de esta reunión (cifrada localmente)</label><div id="record-fields" hidden><label for="history-profile">Perfil de clave del historial</label><input id="history-profile" placeholder="nombre-del-perfil" autocomplete="off"><span class="server-actions"><button id="history-enroll" class="secondary" type="button">Crear perfil de historial</button><span id="history-enroll-status" role="status"></span></span><label for="record-retention">Retención (días)</label><input id="record-retention" type="number" min="1" max="365" value="30"></div><p id="route-consent" class="notice" hidden>Para oír el audio original, activa el permiso de audio original o selecciona «Traducir y sintetizar».</p><div id="call-routes" class="call-routes" hidden><div class="call-head"><span class="route-icon blue" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg></span><div><strong id="call-route-title">Conecta tu aplicación de llamadas</strong><p id="call-route-help">En Teams, Meet, Zoom u otra aplicación, elige estos dispositivos. No cambies los dispositivos predeterminados del sistema.</p></div><span id="output-pill" role="status" class="out-pill" hidden><i aria-hidden="true"></i>Salida activa</span></div>
 <div id="system-output" hidden>
  <div class="switch-row"><label for="output-switch" id="output-switch-label">Salida predeterminada del sistema</label><input id="output-switch" type="checkbox" role="switch" aria-describedby="output-note"><small id="output-note"></small></div>
  <span id="output-result" role="status"></span>
@@ -298,6 +298,70 @@
   </fieldset>
   <p id="cloud-status" role="status"></p>
  </details>
+ <article class="card settings-server">
+  <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Servidor local</h3>
+  <p id="server-summary" role="status">Comprobando el servidor…</p>
+  <dl id="server-info">
+   <div><dt>Dirección</dt><dd id="server-url">—</dd></div>
+   <div><dt>Alcance</dt><dd id="server-scope">Solo este equipo</dd></div>
+   <div><dt>Iniciado</dt><dd id="server-started">—</dd></div>
+  </dl>
+  <div class="server-actions"><button id="server-copy" class="secondary" type="button">Copiar enlace de acceso</button><span id="server-copy-status" role="status"></span></div>
+  <p class="server-note">Studio escucha únicamente en este equipo y no expone nada a la red. Si cierras la ventana, vuelve a abrir VoxBridge como siempre, con el mismo lanzador o icono de antes. El enlace de acceso incluye una clave local: no lo compartas.</p>
+  <details class="server-signaling" id="signaling-details">
+   <summary>Servidor de llamadas móviles <span class="tag" id="signaling-tag"></span></summary>
+   <p>Opcional: sirve las llamadas WebRTC entre dos teléfonos desde este equipo, con traducción solo si la autorizas.</p>
+   <div id="signaling-install" hidden>
+    <p>Para usarlo falta instalar su paquete opcional de señalización. Pulsa instalar: se descarga desde PyPI con verificación de hashes y Studio lo deja listo.</p>
+    <button id="signaling-install-run" class="secondary" type="button">Instalar servidor de llamadas</button>
+    <p id="signaling-install-status" role="status"></p>
+   </div>
+   <div id="signaling-form" hidden>
+    <div class="server-form-grid">
+     <label for="signaling-port">Puerto
+      <input id="signaling-port" type="number" min="1" max="65535" step="1" value="9443" autocomplete="off">
+     </label>
+     <label for="signaling-inference">Procesamiento privado
+      <select id="signaling-inference"><option value="">Solo audio original (sin traducción)</option></select>
+     </label>
+    </div>
+    <label class="check"><input id="signaling-expose" type="checkbox"><span>Escuchar en la red local (los teléfonos necesitan confiar en el certificado local una sola vez)</span></label>
+    <div id="signaling-tls" hidden>
+     <div class="server-form-grid">
+      <label for="signaling-bind">Dirección IPv4 del equipo
+       <input id="signaling-bind" placeholder="192.168.1.50" autocomplete="off">
+      </label>
+     </div>
+     <p class="server-warning">Studio crea un certificado local (CA privada) para esta dirección; la clave privada nunca sale del equipo. El teléfono debe confiar en él una sola vez: sigue la guía de abajo.</p>
+     <details class="help"><summary>¿Cómo confía el teléfono en el certificado local?</summary>
+      <ol class="trust-steps">
+       <li>Abre en el teléfono la dirección móvil que muestra esta tarjeta (<code>https://IP:puerto/mobile/</code>).</li>
+       <li>Si aparece un aviso de seguridad, continúa: iPhone «Mostrar detalles» → «Visitar el sitio»; Android «Avanzada» → «Continuar» si se ofrece.</li>
+       <li>Descarga el certificado abriendo <code>https://IP:puerto/ca.crt</code> y guárdalo en el teléfono.</li>
+       <li>Instálalo y dale confianza: Android «Ajustes → Seguridad → Instalación de certificados → Certificado de CA»; iPhone «Ajustes → General → VPN y gestión del dispositivo» (instala el perfil) y «Ajustes → General → Información → Ajustes de confianza del certificado».</li>
+       <li>Vuelve a abrir la dirección móvil: sin avisos y con el micrófono disponible.</li>
+      </ol>
+      <p>¿El teléfono no puede abrir el enlace? Copia el certificado y pásatelo tú mismo (correo o chat), y guárdalo como archivo <code>.crt</code>.</p>
+      <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado local</button><span id="signaling-ca-status" role="status"></span></div>
+     </details>
+    </div>
+    <button id="signaling-start" class="primary" type="button">Iniciar servidor de llamadas</button>
+   </div>
+   <div id="signaling-running" hidden>
+    <p>En ejecución: <code id="signaling-url"></code></p>
+    <p class="server-note">Abre esa dirección en cada teléfono y únete con la sala que crees aquí.</p>
+    <button id="room-create" class="secondary" type="button">Crear sala de llamada</button>
+    <div id="room-result" hidden>
+     <p class="server-note">Comparte cada invitación solo con su participante; caduca en 20 minutos.</p>
+     <p class="copy-row"><strong>Sala</strong><code id="room-id"></code><button class="icon-btn" data-copy="room-id" type="button">Copiar</button></p>
+     <p class="copy-row"><strong>Llamante</strong><code id="room-caller"></code><button class="icon-btn" data-copy="room-caller" type="button">Copiar</button></p>
+     <p class="copy-row"><strong>Invitado</strong><code id="room-callee"></code><button class="icon-btn" data-copy="room-callee" type="button">Copiar</button></p>
+    </div>
+    <button id="signaling-stop" class="secondary" type="button">Detener servidor de llamadas</button>
+   </div>
+   <p id="signaling-error" class="error" role="alert" hidden></p>
+  </details>
+ </article>
 </section>
 <details class="diagnostics"><summary><span class="diag-heading"><strong>Actividad y diagnóstico</strong><small id="diag-summary">Sin actividad</small></span><span class="diag-summary-right"><span id="diag-state" class="diag-state" data-status="idle">Sin sesión</span><span id="platform" class="diag-platform">Local</span></span></summary>
 <div class="diag-content">

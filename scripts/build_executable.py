@@ -1,5 +1,6 @@
 """Freeze VoxBridge and bundle local inference libraries, UI and native audio bridge."""
 import argparse
+import importlib.util
 from pathlib import Path
 import subprocess
 import ssl
@@ -10,12 +11,35 @@ sys.path.insert(0, str(ROOT))
 from voxbridge.python_compat import require_model_python
 from voxbridge.runtime import MODULES
 
+# The clone stack (torch/Coqui) stays out of normal builds; the optional
+# installer variant bundles it, so only the analysis exclusions change.
+CLONE_COLLECTIONS = ("torch", "torchaudio", "torchcodec", "TTS")
+CLONE_METADATA = ("torch", "torchaudio", "torchcodec", "coqui-tts", "transformers")
+
+
+def freeze_exclusions(clone):
+    """PyInstaller --exclude-module list for a build with or without XTTS."""
+    return ["tensorflow"] if clone else ["TTS", "torch", "tensorflow", "transformers"]
+
+
+def clone_flags(clone):
+    """Extra PyInstaller flags bundling the optional XTTS clone runtime."""
+    flags = []
+    if clone:
+        for package in CLONE_COLLECTIONS:
+            flags += ["--collect-all", package]
+        for package in CLONE_METADATA:
+            flags += ["--copy-metadata", package]
+    return flags
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     parser.add_argument("--onefile", action="store_true",
                         help="Build one self-extracting executable (used for the portable Windows .exe)")
+    parser.add_argument("--clone-runtime", action="store_true",
+                        help="Bundle the optional XTTS/Coqui clone stack (clone installer variant)")
     args = parser.parse_args()
     require_model_python()
     target = args.dist.resolve()
@@ -23,8 +47,20 @@ def main():
            "--onefile" if args.onefile else "--onedir", "--console", "--name", "VoxBridge", "--distpath", str(target),
            "--workpath", str(ROOT / ("build/freeze-onefile" if args.onefile else "build/freeze")),
            "--specpath", str(ROOT / "build"),
-           "--paths", str(ROOT), "--exclude-module", "TTS", "--exclude-module", "torch",
-           "--exclude-module", "tensorflow", "--exclude-module", "transformers"]
+           "--paths", str(ROOT)]
+    for module in freeze_exclusions(args.clone_runtime):
+        cmd += ["--exclude-module", module]
+    cmd += clone_flags(args.clone_runtime)
+    # Linux takes its icon from the .desktop entry; ELF files cannot embed one.
+    if sys.platform in ("win32", "darwin"):
+        cmd += ["--icon", str(ROOT / "packaging/icons" /
+                              ("voxbridge.icns" if sys.platform == "darwin" else "voxbridge.ico"))]
+    if sys.platform == "win32":
+        cmd += ["--hide-console", "hide-early"]
+    # Native window. Linux bundles Qt, which has no wheels for every architecture.
+    cmd += ["--collect-all", "webview", "--copy-metadata", "pywebview"]
+    if sys.platform.startswith("linux") and importlib.util.find_spec("PyQt6"):
+        cmd += ["--hidden-import", "webview.platforms.qt", "--hidden-import", "qtpy.QtWebEngineWidgets"]
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
         cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
     cmd += ["--add-data", f"{ROOT / 'LICENSE'}:."]
@@ -60,6 +96,8 @@ def main():
     if not any((contents / package / "espeak-ng-data" / "phontab").is_file()
                for package in ("piper_tts", "piper")):
         raise RuntimeError("Frozen Piper is missing espeak-ng-data/phontab")
+    if args.clone_runtime and not ((contents / "torch").is_dir() and (contents / "TTS").is_dir()):
+        raise RuntimeError("Frozen clone runtime is missing torch or TTS")
 
 
 if __name__ == "__main__":

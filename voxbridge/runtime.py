@@ -6,7 +6,7 @@ import sys
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 MODULES = frozenset({
-    "voxbridge", "voxbridge.studio", "voxbridge.path_picker", "voxbridge.windows_devices",
+    "voxbridge", "voxbridge.studio", "voxbridge.desktop_window", "voxbridge.path_picker", "voxbridge.windows_devices",
     "voxbridge.pronunciation", "voxbridge.speech_preview", "voxbridge.offline",
     "voxbridge.signaling", "voxbridge.voice_vault", "voxbridge.history", "voxbridge.mcp",
     "adapters.linux.bridge", "adapters.macos.bridge", "adapters.windows.bridge",
@@ -42,6 +42,8 @@ def data_root():
 def initialize_data():
     """Copy only missing example profiles; never overwrite user models/configs."""
     root = data_root()
+    # The model tree must exist from the first launch, not only after a download.
+    (root / "models").mkdir(mode=0o700, parents=True, exist_ok=True)
     if not frozen():
         return root
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

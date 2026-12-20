@@ -23,6 +23,15 @@ def fake_bundle(root):
 
 
 class PackageDesktopTests(unittest.TestCase):
+    def test_asset_suffix_validation_allows_empty_and_rejects_bare_words(self):
+        cases = ([], False), (["--asset-suffix", "clone"], True), (["--asset-suffix=-clone"], False)
+        for extra, bad in cases:
+            with self.subTest(extra=extra):
+                proc = subprocess.run([sys.executable, str(ROOT / "scripts/package_desktop.py"),
+                                       "--version", "0.3.0", *extra],
+                                      capture_output=True, text=True)
+                self.assertEqual("Asset suffix must look like -clone" in proc.stderr, bad)
+
     def test_asset_names_follow_hex_scheme(self):
         self.assertEqual(package_desktop.asset_base("0.3.0", "linux", "arm64"), "voxbridge-0.3.0-linux-arm64")
         self.assertEqual(package_desktop.asset_base("0.3.0-rc.1", "macos", "x64"), "voxbridge-0.3.0-rc.1-macos-x64")

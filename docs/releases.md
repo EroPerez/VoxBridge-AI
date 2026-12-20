@@ -51,6 +51,11 @@ The desktop bundles are built `--onedir` (a folder with the runtime) and every
 package except the portable `.exe` is generated from it. The portable `.exe` is a
 separate PyInstaller `--onefile` build: it is one file, but it unpacks itself to a
 temporary folder on each launch, so it starts more slowly than the installed app.
+Manual runs also accept `clone_runtime`: an opt-in job builds a Linux x64 variant
+installer (`voxbridge-<version>-linux-x64-clone.rpm/.deb/.tar.gz`, artifact
+`release-linux-x64-clone`) bundling the optional Coqui XTTS clone stack; model
+weights are still downloaded on demand. Tag-triggered releases never include the
+variant.
 `.rpm` requires `pulseaudio-utils` and recommends `ffmpeg` (on Fedora-family
 systems FFmpeg comes from RPM Fusion). The macOS `.zip` keeps the ad-hoc signature
 and is the file a Homebrew cask or updater would consume.

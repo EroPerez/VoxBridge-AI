@@ -19,8 +19,9 @@ import zipfile
 ARCHES = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64", "ARM64": "arm64"}
 DEB_ARCH = {"x64": "amd64", "arm64": "arm64"}
 RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
+ICON_SVG = Path(__file__).resolve().parents[1] / "voxbridge/ui/favicon.svg"
 DESKTOP_ENTRY = ("[Desktop Entry]\nType=Application\nName=VoxBridge\nExec=/opt/voxbridge/VoxBridge\n"
-                 "Terminal=true\nCategories=AudioVideo;Utility;\n")
+                 "Terminal=false\nIcon=voxbridge\nStartupWMClass=VoxBridge\nCategories=AudioVideo;Utility;\n")
 
 
 def version_ok(version):
@@ -63,6 +64,7 @@ cp -a {stage}/. %{{buildroot}}/
 /opt/voxbridge
 /usr/bin/voxbridge
 /usr/share/applications/voxbridge.desktop
+/usr/share/icons/hicolor/scalable/apps/voxbridge.svg
 """
 
 
@@ -74,6 +76,8 @@ def stage_linux_tree(src, root):
     (bin_dir / "voxbridge").symlink_to("/opt/voxbridge/VoxBridge")
     applications = root / "usr/share/applications"; applications.mkdir(parents=True)
     (applications / "voxbridge.desktop").write_text(DESKTOP_ENTRY)
+    icons = root / "usr/share/icons/hicolor/scalable/apps"; icons.mkdir(parents=True)
+    shutil.copy2(ICON_SVG, icons / "voxbridge.svg")
 
 
 def build_deb(src, dest, name, version, arch):
@@ -116,9 +120,12 @@ def build_macos(src, dest, name, version):
         shutil.copytree(built, root / "VoxBridge.app", symlinks=True)
         app = root / "VoxBridge.app/Contents"
         short = version.split("-")[0]
+        icons = sorted((app / "Resources").glob("*.icns"))
+        if len(icons) != 1:
+            raise RuntimeError("Expected one application icon in the bundle")
         with (app / "Info.plist").open("wb") as file:
             plistlib.dump({"CFBundleExecutable": "VoxBridge", "CFBundleIdentifier": "com.voxbridge.desktop",
-                "CFBundleName": "VoxBridge", "CFBundlePackageType": "APPL",
+                "CFBundleName": "VoxBridge", "CFBundlePackageType": "APPL", "CFBundleIconFile": icons[0].name,
                 "CFBundleShortVersionString": short, "CFBundleVersion": short,
                 "NSMicrophoneUsageDescription": "VoxBridge processes authorized call audio.",
                 "LSMinimumSystemVersion": "13.0"}, file)
@@ -138,9 +145,13 @@ def main():
     parser.add_argument("--portable-exe", type=Path,
                         help="Single-file Windows executable to publish as the portable .exe")
     parser.add_argument("--output", type=Path, default=Path("release-assets"))
+    parser.add_argument("--asset-suffix", default="",
+                        help="Extra stem suffix for variant assets, e.g. -clone for the XTTS variant")
     args = parser.parse_args()
     if not version_ok(args.version):
         parser.error("Use a semantic version such as 0.3.0 or 0.3.0-rc.1")
+    if args.asset_suffix and not re.fullmatch(r"-[A-Za-z0-9-]*", args.asset_suffix):
+        parser.error("Asset suffix must look like -clone")
     src = args.bundle.resolve()
     dest = args.output.resolve()
     dest.mkdir(parents=True, exist_ok=True)
@@ -149,7 +160,7 @@ def main():
     if not arch:
         raise RuntimeError("Unsupported architecture")
     os_name = "macos" if system == "Darwin" else system.lower()
-    name = asset_base(args.version, os_name, arch)
+    name = asset_base(args.version, os_name, arch) + args.asset_suffix
     exe = src / ("VoxBridge.exe" if system == "Windows" else "VoxBridge")
     if not exe.is_file() or not (src / "_internal").is_dir():
         raise RuntimeError("Frozen runtime bundle missing")

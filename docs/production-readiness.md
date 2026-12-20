@@ -10,9 +10,11 @@
   reference timing is software-estimated, not hardware timestamps. Keep
   headphones as the primary feedback prevention and re-test after device
   changes; no guarantee of acoustical echo removal in real rooms is claimed.
-- Per-channel bounded playback FIFO, four-second queued phrase start deadline
-  (300 ms for raw paths), no playback of indefinitely queued speech. The
-  deadline is for software submission, not calibrated loudspeaker output.
+- Per-channel bounded playback FIFO with a four-second queued phrase start
+  deadline (300 ms for raw paths). Stale or overflowing speech is dropped
+  without stopping the session, started phrases finish, and streaming TTS
+  chunks share their phrase's deadline. The deadline is for software
+  submission, not calibrated loudspeaker output.
 - Metrics per speech phrase: input and output duration, queue, ASR,
   translation, synthesis and post-segmentation inference latency. These
   numbers contain no speech content and are only held in memory in Studio.
