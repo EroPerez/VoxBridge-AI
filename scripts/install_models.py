@@ -138,7 +138,7 @@ def fetch_whisper(stage, records, component="whisper-base"):
 def fetch_pair(stage, records, pair, cache=None):
     url, expected = OPUS_MODELS[pair]
     converter=Path(sysconfig.get_path("scripts"))/("ct2-opus-mt-converter.exe" if sys.platform=="win32" else "ct2-opus-mt-converter")
-    if not frozen() and not converter.is_file():raise RuntimeError("CTranslate2 converter missing in the active Python environment; install requirements-local.txt")
+    if not frozen() and not converter.is_file():raise RuntimeError("CTranslate2 converter missing in the active Python environment; install locks/local.txt")
     convert=command("ctranslate2.converters.opus_mt") if frozen() else [str(converter)]
     target=stage/pair; target.mkdir()
     source=target/"source";source.mkdir()

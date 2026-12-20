@@ -16,6 +16,14 @@ sanitize:
 clean:
 	rm -rf build
 
+# Hashed, fully pinned dependency locks (see locks/README.md). Regenerate
+# after editing any requirements-*.txt; requires `uv` on PATH.
+.PHONY: locks lock-check
+locks:
+	python3 scripts/update_locks.py
+lock-check:
+	python3 scripts/update_locks.py --check
+
 .PHONY: library
 library: build/libvox_audio.a
 build/vox_audio.o: $(SRC) $(INC)/vox_audio.h

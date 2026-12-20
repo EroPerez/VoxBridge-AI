@@ -61,6 +61,9 @@ def main():
             with urlopen(Request(addr + "api/status", headers={"X-VoxBridge-Token": token}), timeout=10) as response:
                 assert json.load(response)["status"] == "idle"
         finally:
+            if os.name == "nt":
+                # A one-file build runs Studio in a child of the bootloader; it would keep stdout open.
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(server.pid)], check=False, capture_output=True)
             server.terminate()
             try:
                 server.wait(timeout=10)

@@ -38,7 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libspeexdsp1
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libspeexdsp1 pulseaudio pulseaudio-utils
+      - name: Start a user PulseAudio server for the adapter contract tests
+        run: |
+          sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)" pulseaudio --start --exit-idle-time=-1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

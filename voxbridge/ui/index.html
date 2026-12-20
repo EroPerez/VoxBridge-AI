@@ -264,7 +264,8 @@
    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6zM8 12l3 3 5-6"/></svg>Privacidad y seguridad</h3>
    <p id="privacy-state" role="status"></p>
    <label class="privacy-option"><span>Autorizar procesamiento externo<small>Solo para etapas en la nube. Se pedirá confirmación antes de enviar audio o texto.</small></span><input id="cloud" type="checkbox" role="switch"></label>
-   <label class="privacy-option"><span>Aislamiento de red estricto<small>Solo Linux. Bloquea la nube, Hex y las descargas de modelos.</small></span><input id="strict" type="checkbox" role="switch"></label>
+   <label class="privacy-option"><span>Aislamiento de red estricto<small>Solo Linux. Bloquea la nube, Hex y las descargas de modelos; los archivos y dispositivos siguen accesibles.</small></span><input id="strict" type="checkbox" role="switch"></label>
+   <details class="help"><summary>Alcance del aislamiento</summary><p>El aislamiento es solo de red: el motor se ejecuta en un espacio de nombres sin salida a Internet, pero no es un sandbox de archivos ni de dispositivos. Conserva tus permisos sobre archivos y las tomas de audio locales, por lo que no protege frente a código malicioso que ya se ejecute en tu sesión.</p></details>
   </article>
   <article class="card settings-look">
    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 22h8m-4-4v4"/></svg>Apariencia</h3>

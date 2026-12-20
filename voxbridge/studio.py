@@ -58,7 +58,7 @@ def build_command(action, data):
     path = ROOT / CONFIGS[config]
     cfg = compose(ROOT, CONFIGS, data)
     if data.get("strict") and cfg.get("asr", {}).get("provider") == "hex":
-        raise ValueError("Hex requiere acceso local. Desactiva el aislamiento estricto o elige Whisper.")
+        raise ValueError("Hex requiere acceso local. Desactiva el aislamiento de red estricto o elige Whisper.")
     hex_preflight(cfg, ROOT / "configs")
     cloud = cfg.get("profile") == "hybrid"
     if cloud and data.get("cloud") is not True:
@@ -155,7 +155,7 @@ def cloud_state():
 def test_cloud_connection(data):
     """Check only the saved catalog. Never forward credentials through redirects."""
     if data.get("cloud") is not True or data.get("strict") is not False:
-        raise ValueError("Se requiere permiso externo sin aislamiento estricto.")
+        raise ValueError("Se requiere permiso externo sin aislamiento de red estricto.")
     cfg = cloud_state()
     url = urlsplit(cloud_base_url(cfg))
     if (not url.hostname or url.username is not None or url.query or url.fragment or
@@ -198,7 +198,7 @@ def list_devices():
     if sys.platform == "darwin":
         result = discover(child_command("adapters.macos.bridge", "devices"))
         if result.returncode:
-            raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
+            raise ValueError("Install the macOS audio dependencies (locks/macos.txt) and check CoreAudio access.")
         return json.loads(result.stdout)
     cmd = (child_command("voxbridge.windows_devices") if sys.platform == "win32"
            else child_command("adapters.jack.bridge", "devices", "--json-devices") if jack_opt_in()
@@ -240,7 +240,7 @@ def preview_failure(stderr, strict):
         reason = re.sub(r"(?:[A-Za-z]:)?[\\/][^\s:;,)\"']+", "<ruta>", last.split(":", 1)[1]).strip()[:160]
         base += " (" + reason + ")" if reason else ""
     if strict:
-        base += ". El aislamiento estricto está activo: desactívalo en Configuración si tu sistema no admite el sandbox"
+        base += ". El aislamiento de red estricto está activo: desactívalo en Configuración si tu sistema no admite el sandbox"
     return base
 
 
@@ -702,7 +702,7 @@ class Server(ThreadingHTTPServer):
         if preset not in PRESETS:
             raise ValueError("Perfil de rendimiento desconocido")
         if data.get("strict") and action in ("add", "clone-engine", "clone-model", "phoneme-engine", "phoneme-model"):
-            raise ValueError("Las descargas requieren salir del aislamiento estricto")
+            raise ValueError("Las descargas requieren salir del aislamiento de red estricto")
         if action in ("add", "remove", "import") and component not in COMPONENTS:
             raise ValueError("Modelo desconocido")
         context = dict(operation=action, component=component)
@@ -714,7 +714,7 @@ class Server(ThreadingHTTPServer):
                     or not {"es-en", "en-es"}.issubset(cfg.get("translation", {}))):
                 raise ValueError("La prueba requiere Whisper, OPUS-MT y Piper locales en ambos idiomas.")
             if data.get("strict"):
-                raise ValueError("La prueba no admite aislamiento estricto.")
+                raise ValueError("La prueba no admite aislamiento de red estricto.")
             context.update(selection, preset=preset)
             cmd = child_command("scripts.model_smoke")
         elif action == "verify":
@@ -722,9 +722,9 @@ class Server(ThreadingHTTPServer):
         elif action == "clone-engine":
             if data.get("consent") is not True:
                 raise ValueError("Confirma la instalación del motor de clonación (Coqui XTTS)")
-            req = ROOT / "requirements-clone.txt"
+            req = ROOT / "locks/clone.txt"
             if not req.is_file():
-                raise ValueError("Falta requirements-clone.txt")
+                raise ValueError("Falta locks/clone.txt")
             cmd = child_command("scripts.install_clone")
         elif action == "clone-model":
             if data.get("consent") is not True:
@@ -751,10 +751,10 @@ class Server(ThreadingHTTPServer):
             if data.get("consent") is not True:
                 raise ValueError("Confirma la instalación de las herramientas o la descarga del modelo fonético")
             if action == "phoneme-engine":
-                req = ROOT / "requirements-phoneme.txt"
+                req = ROOT / "locks/phoneme.txt"
                 if not req.is_file():
-                    raise ValueError("Falta requirements-phoneme.txt")
-                cmd = [sys.executable, "-m", "pip", "install", "-r", str(req)]
+                    raise ValueError("Falta locks/phoneme.txt")
+                cmd = [sys.executable, "-m", "pip", "install", "--require-hashes", "-r", str(req)]
             else:
                 import importlib.util
                 if any(importlib.util.find_spec(m) is None for m in ("torch", "transformers", "onnx")):

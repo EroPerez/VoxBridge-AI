@@ -173,7 +173,7 @@ class WindowsOutput(DefaultOutput):
         except ImportError as exc:  # pragma: no cover - hardware-bound path
             raise OutputUnavailable(
                 "Windows: instala las dependencias de audio "
-                "(requirements-windows.txt) y valida la salida predeterminada "
+                "(locks/windows.txt) y valida la salida predeterminada "
                 "en hardware real antes de usar esta función."
             ) from exc
         try:
@@ -243,7 +243,7 @@ class MacOutput(DefaultOutput):
         except ImportError as exc:
             raise OutputUnavailable(
                 "macOS: instala las dependencias de audio "
-                "(requirements-macos.txt) y valida la salida predeterminada "
+                "(locks/macos.txt) y valida la salida predeterminada "
                 "en hardware real con un endpoint virtual aprobado (F1-03)."
             ) from exc
         self.get = AudioObjectGetPropertyData

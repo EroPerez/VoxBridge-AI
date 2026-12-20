@@ -1,4 +1,6 @@
 """Linux network namespace launcher for local-only CLI or live audio.
+Blocks network egress only: the caller's filesystem, devices and local Unix
+sockets remain accessible. This is not a filesystem or device sandbox.
 Fails closed if Bubblewrap/namespace support is unavailable.
 """
 import argparse

@@ -30,12 +30,14 @@ class DoctorTest(unittest.TestCase):
                                  "native core", "device discovery",
                                  "default output", "local models"})
 
+    @unittest.skipUnless((ROOT / ".venv").exists(), "not an installed host")
     def test_this_host_reports_ready(self):
         proc = subprocess.run([sys.executable, str(DOCTOR)],
                               capture_output=True, text=True, cwd=str(ROOT))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("Ready", proc.stdout)
 
+    @unittest.skipUnless((ROOT / ".venv").exists(), "not an installed host")
     def test_missing_item_prints_its_fix(self):
         proc = subprocess.run([sys.executable, str(DOCTOR)],
                               capture_output=True, text=True, cwd=str(ROOT))

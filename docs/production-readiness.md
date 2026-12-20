@@ -27,10 +27,56 @@
   possible). No claim of secure erasure of backups or original recordings.
 - Source release installer, reproducible Git ZIP and SHA-256, CI smoke jobs.
   No signed standalone installer or bundled proprietary drivers.
+- Python dependency supply chain: the `requirements-*.txt` ranges resolve into
+  pinned, hash-verified `locks/` files (every release-matrix target, SHA-256 of
+  every PyPI file) that installers and CI install with `--require-hashes`;
+  CI gates lock freshness, audits every locked version with pip-audit, and a
+  weekly job refreshes the locks. Dependabot updates the range files only.
+  Model weights remain pinned separately (revision + SHA-256 manifests).
+
+## Python dependency supply chain
+
+The `requirements-*.txt` files declare version ranges for humans. The machine-
+checked resolution of those ranges lives in [`locks/`](../locks/README.md):
+fully pinned entries with the SHA-256 of every PyPI file for each version, so
+`python -m pip install --require-hashes -r locks/<name>.txt` verifies every
+download. The desktop installer, the release build and the model-integration
+CI all install from the locks, never from the ranges.
+
+- **Generation.** `python scripts/update_locks.py` (or `make locks`) resolves
+  every requirements file with uv for all six release-matrix targets (CPython
+  3.11 on Linux/macOS/Windows, x64 and arm64; macOS is resolved with a 14.0
+  deployment target, the floor for current torch wheels). Where a package resolves to
+  different versions per target, each entry carries the environment marker of
+  the targets it covers. A range file that is unsatisfiable on a target (for
+  example torch ≥2.9 has no Intel macOS or Windows ARM64 wheels, so XTTS
+  cloning cannot be installed there) is recorded in the lock header and
+  installs there fail loudly, as with the range files. Every locked version is
+  checked against PyPI `requires_python` for the newer supported minor (3.12);
+  the CI install matrices validate the rest.
+- **Freshness gate.** The `Dependency supply chain` workflow fails pull
+  requests whose locks do not match their range files
+  (`python scripts/update_locks.py --check` / `make lock-check`): a range
+  change must ship with regenerated locks.
+- **Vulnerability audit.** The same workflow flattens all locks (every
+  platform marker) and fails on any OSV-known vulnerability in a locked
+  version (`pip-audit`); packages locked at different versions in different
+  feature locks (torch, onnxruntime, transformers, ...) are audited pin by
+  pin.
+- **Updates.** Dependabot (`.github/dependabot.yml`) opens weekly PRs for the
+  range files and for GitHub Actions; it deliberately never touches the
+  locks, whose names it cannot match, so a pinned hash can never be
+  half-updated by a bot. A weekly scheduled job re-resolves the locks from the
+  current ranges and opens a refresh PR for review.
+
+Limitations: hash verification proves integrity against PyPI, not authorship —
+there is no independent signing (PEP 458/sigstore) yet, and pip-audit only
+knows published advisories. The locks pin the 3.11 floor; 3.12 installs are
+covered by metadata checks and CI, not by a separate 3.12 resolution.
 
 ## Local pronunciation assessment
 
-Install `requirements-pronunciation.txt`. Obtain a trusted, explicitly
+Install `locks/pronunciation.txt` (`pip install --require-hashes -r locks/pronunciation.txt`). Obtain a trusted, explicitly
 reviewed ONNX CTC phoneme model with inputs named `input_values`, float32
 16 kHz audio, output logits [1, frames, vocab], and vocabulary JSON mapping
 phone string to contiguous integer ID including `<pad>` as blank. The
@@ -54,7 +100,7 @@ phoneme-recognizer model inference is pending target-host validation.
 ## Authorized encrypted voice profile
 
 ```sh
-pip install -r requirements-voice-vault.txt
+pip install --require-hashes -r locks/voice-vault.txt
 python -m voxbridge.voice_vault enroll --input my-authorized-reference.wav --output models/my-voice.vbv --keyring-profile my-voice --confirm-authorized-voice
 ```
 

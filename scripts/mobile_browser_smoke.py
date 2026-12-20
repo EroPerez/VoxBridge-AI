@@ -1,6 +1,10 @@
 """Actual two-browser WebRTC smoke. Synthetic microphone; local fake ASR/translation and real Flite."""
+import array
 import asyncio
 import argparse
+import math
+import tempfile
+import wave
 from pathlib import Path
 import sys
 from unittest.mock import Mock
@@ -12,6 +16,13 @@ from voxbridge.signaling import Signaling
 from voxbridge.mobile_inference import MobileInference
 from voxbridge.providers import Providers,Flite
 
+def speech_like_wav(path):
+    """Looping fake microphone: Chromium's built-in beep is too short to count as a phrase."""
+    burst=array.array("h",(int(9000*math.sin(2*math.pi*440*i/48000)*(.6+.4*math.sin(2*math.pi*5*i/48000))) for i in range(36000)))
+    with wave.open(str(path),"wb") as audio:
+        audio.setnchannels(1);audio.setsampwidth(2);audio.setframerate(48000)
+        audio.writeframes(burst.tobytes()+bytes(72000*2))
+
 async def main(screenshots=None):
     if screenshots: screenshots.mkdir(parents=True,exist_ok=True)
     asr=Mock();asr.transcribe.return_value="Hello"
@@ -22,8 +33,10 @@ async def main(screenshots=None):
     site=web.TCPSite(runner,"127.0.0.1",0);await site.start()
     host="http://127.0.0.1:"+str(site._server.sockets[0].getsockname()[1])
     try:
-        async with async_playwright() as p:
-            browser=await p.chromium.launch(args=["--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--autoplay-policy=no-user-gesture-required"])
+        with tempfile.TemporaryDirectory() as temp:
+         microphone=Path(temp)/"microphone.wav";speech_like_wav(microphone)
+         async with async_playwright() as p:
+            browser=await p.chromium.launch(args=["--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream",f"--use-file-for-fake-audio-capture={microphone}","--autoplay-policy=no-user-gesture-required"])
             context=await browser.new_context(permissions=["microphone"], viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
             response=await context.request.post(host+"/rooms",headers={"Authorization":"Bearer "+"a"*32})
             room=await response.json()

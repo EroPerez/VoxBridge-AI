@@ -27,6 +27,7 @@ def main():
            "--exclude-module", "tensorflow", "--exclude-module", "transformers"]
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
         cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
+    cmd += ["--add-data", f"{ROOT / 'LICENSE'}:."]
     # Preserve a host Python's rejected-CA policy if it includes one.
     trust_policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
     if trust_policy.is_file():
@@ -40,6 +41,8 @@ def main():
                     "piper-tts", "onnxruntime", "huggingface-hub", "keyring", "openai", "aiohttp"):
         cmd += ["--copy-metadata", package]
     if sys.platform == "darwin":
+        # Also emits VoxBridge.app, laid out so codesign accepts the bundled data files.
+        cmd += ["--windowed", "--osx-bundle-identifier", "com.voxbridge.desktop"]
         cmd += ["--collect-all", "sounddevice", "--collect-all", "_sounddevice_data"]
     binaries = (["voxbridge-wasapi.dll", "voxbridge-wasapi.exe"] if sys.platform == "win32"
                 else ["libvox_audio.so"] if sys.platform.startswith("linux") else [])

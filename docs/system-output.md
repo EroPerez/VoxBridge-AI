@@ -45,8 +45,8 @@ that restriction.
 ## Dependencies
 
 - Linux: `pactl` from the PipeWire-Pulse or PulseAudio user session.
-- Windows: `requirements-windows.txt` (`pycaw`).
-- macOS: `requirements-macos.txt` (`pyobjc-framework-CoreAudio`).
+- Windows: `locks/windows.txt` (`pycaw`).
+- macOS: `locks/macos.txt` (`pyobjc-framework-CoreAudio`).
 
 Missing dependencies raise `OutputUnavailable` with actionable guidance; they
 never degrade silently.

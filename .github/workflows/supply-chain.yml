@@ -1,0 +1,92 @@
+name: Dependency supply chain
+
+# Closes the pip supply-chain gap for the requirements-*.txt ranges:
+# locks/ holds fully pinned, hash-verified resolutions (see locks/README.md);
+# this workflow keeps them in sync, audits them and refreshes them weekly.
+
+on:
+  pull_request:
+    paths:
+      - 'requirements-*.txt'
+      - 'locks/**'
+      - 'scripts/update_locks.py'
+      - '.github/workflows/supply-chain.yml'
+  schedule:
+    - cron: '34 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: pip-audit of every locked package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Flatten every lock (all platforms) into audit batches
+        run: |
+          python scripts/update_locks.py --audit-bulk > /tmp/audit-bulk.txt
+          python scripts/update_locks.py --audit-multi > /tmp/audit-multi.txt
+      - run: python -m pip install 'pip-audit==2.10.1'
+      - name: Fail on any known vulnerability in a locked version
+        run: |
+          rc=0
+          # --disable-pip audits the exact pins as written: no environment
+          # resolution, so platform-specific locks (pyobjc on Linux, torch
+          # stacks) never need to build here.
+          pip-audit -r /tmp/audit-bulk.txt --no-deps --disable-pip --desc || rc=1
+          # Packages locked at different versions in different feature locks
+          # (torch, onnxruntime, transformers, ...) cannot share one pip
+          # resolution; audit each of their pins on its own.
+          while read -r pin; do
+            echo "auditing $pin"
+            printf '%s\n' "$pin" > /tmp/audit-one.txt
+            pip-audit -r /tmp/audit-one.txt --no-deps --disable-pip --desc || rc=1
+          done < /tmp/audit-multi.txt
+          exit $rc
+
+  lock-freshness:
+    name: locks match the requirements ranges
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'uv==0.14.0'
+      - name: Range changes must ship with regenerated locks
+        run: python scripts/update_locks.py --check
+
+  refresh-locks:
+    name: weekly lock refresh PR
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'uv==0.14.0'
+      - run: python scripts/update_locks.py
+      - name: Open a pull request with the refreshed locks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- locks; then echo "Locks already current"; exit 0; fi
+          branch="deps/locks-refresh-$(date -u +%Y-%m-%d)"
+          git config user.name github-actions[bot]
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add locks
+          git commit -m "Refresh hashed dependency locks"
+          git push -u origin "$branch"
+          gh pr create --title "Refresh hashed dependency locks" \
+            --body "Weekly refresh: locks/ re-resolved from the current requirements-*.txt ranges (uv 0.14.0, CPython 3.11 floor, all six release-matrix targets, SHA-256 for every PyPI file). Review the diff, then merge; the audit job re-checks every locked version against OSV."

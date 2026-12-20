@@ -706,7 +706,7 @@ function benchmarkState(){
  const asr=find(data.config),mt=find(data.translation),tts=find(data.voice);
  if(!asr||!mt||!tts||asr.hex||usesCloud(data)||tts.voice!=="piper")
   return "Solo para Whisper, OPUS-MT y Piper locales. No se probará otro perfil.";
- if($("strict").checked)return "Prueba no disponible en aislamiento estricto.";
+ if($("strict").checked)return "Prueba no disponible con aislamiento de red estricto.";
  if(missingFor(asr,"engine").length||missingFor(mt,"translation").length||missingFor(tts,"voice").length)
   return "Completa las descargas indicadas antes de probar.";
  return "";
@@ -903,7 +903,7 @@ async function runPhonemeJob(operation,title,description,privacyText){
     refreshPhoneButtons();
     return;
   }
-  if($("strict").checked){showError("La creación del modelo requiere salir del aislamiento estricto.");return;}
+  if($("strict").checked){showError("La creación del modelo requiere salir del aislamiento de red estricto.");return;}
   phonePending=true; refreshPhoneButtons();
   try{
     const ok=await askConfirmation({title,description,
@@ -1276,7 +1276,7 @@ function providerForm(){
 function cloudControls(){
  const strict=$("strict").checked,allowed=$("cloud").checked&&!strict;
  const remote=info&&usesCloud(stagesFor(value("session-mode")));
- $("privacy-state").textContent=strict?"Aislamiento estricto · Red bloqueada para el motor":
+ $("privacy-state").textContent=strict?"Aislamiento de red estricto · Red bloqueada; archivos y dispositivos accesibles":
   remote?(allowed?"Perfil híbrido · Requiere confirmación":"Perfil híbrido · Falta autorización externa"):
   allowed?"Perfil local · Permiso externo habilitado":"Perfil local · Procesamiento externo desactivado";
  if(!savedCloud)return;

@@ -3,7 +3,28 @@
 Use **CPython 3.12** (3.11 also supported). Python 3.13 and newer are
 not qualified for the complete model stack. Keep the system Python unchanged.
 The scripts choose a supported interpreter, create a project-local .venv,
-install the model libraries, check native imports and compile the audio adapter.
+install the pinned model libraries from `locks/` with hash verification
+(see [locks/README.md](../locks/README.md)), check native imports and compile
+the audio adapter.
+
+## One-line install
+
+Linux and macOS (the script detects which):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/EroPerez/VoxBridge-AI/main/scripts/install.sh | sh -s -- --system-deps --models
+```
+
+Windows PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/EroPerez/VoxBridge-AI/main/scripts/install.ps1))) -SystemDeps -Models
+```
+
+The source goes to `~/VoxBridge-AI` (change with `--dir` / `-Dir`); rerun the
+command to update. The options are those of the platform installers below.
+
+## Manual install
 
 From the checked-out repository or extracted source ZIP:
 
@@ -37,6 +58,11 @@ bash scripts/install-macos.sh --system-deps --virtual-audio --models --pronuncia
 
 BlackHole installation is optional and explicit; grant microphone permission
 and configure distinct devices as described in [macOS audio](macos-audio.md).
+
+The locked dependencies are resolved for a macOS 14 (Sonoma) deployment target,
+which is the floor for current torch wheels. On older macOS the clone and
+phoneme locks fail with a clear "no matching distribution" error instead of
+silently installing outdated, vulnerable versions; upgrade macOS to use them.
 
 ## Windows (x64)
 

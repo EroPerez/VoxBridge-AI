@@ -20,7 +20,7 @@ Use the [platform installation scripts](install-desktop.md). For manual setup, C
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements-local.txt
+python -m pip install --require-hashes -r locks/local.txt
 python scripts/check_model_stack.py
 ```
 Install FFmpeg on PATH. Obtain and verify trusted model weights separately (no automatic download in runtime):
@@ -77,7 +77,7 @@ Para usar Hex en directo, pulsa **Consultar modelos** y comprueba su API.
 La lista muestra disponibilidad, no confirma que haya un modelo activo ni
 que su idioma sea correcto. Elige llamadas o contenido y abre Model Studio.
 Solo al seleccionar la tarjeta Hex se cambia la transcripción del destino.
-Con aislamiento estricto se bloquean las consultas y la transcripción de Hex.
+Con aislamiento de red estricto se bloquean las consultas y la transcripción de Hex. Ese aislamiento cubre solo la red: no restringe el sistema de archivos ni los dispositivos, que el motor sigue pudiendo usar.
 
 For local API phrase processing configure configs/hex.example.json; Hex must run, its authenticated local API must be enabled and a compatible model loaded. Verified against the real Hex local API (version 2): only one live stream is allowed upstream — a second concurrent stream is rejected (409 stream-busy) — so the single worker serializes phrases from the two independent channels, matching upstream behavior. The adapter pins the discovery apiVersion and fails closed on unsupported versions. Upstream reports partialTranscripts=false; this adapter therefore returns final transcripts only. The loaded Hex model language must match the configured VoxBridge language, otherwise Hex rejects the stream (409 model-mismatch) with an actionable error; a language-auto model avoids mismatches. It sends 16 kHz PCM and finalizes each phrase. No global output rewriting or saved Hex History is requested. The token is read from the owner-only discovery file and never printed.
 For explicit saved file import using installed Hex CLI:
@@ -120,7 +120,7 @@ MCP client configuration example:
 Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
 
 ## Optional cloud
-Install requirements-cloud.txt, configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
+Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
 
 ## Privacy and limitations
 Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. Audio is never recorded; persistent transcript history is disabled unless explicitly enabled, then encrypted locally with retention. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. Windows native audio requires real SDK/driver validation, and a Windows WASAPI DLL-based live AI path is implemented but not compiled or hardware-validated here. macOS/mobile live adapters remain open.
@@ -135,7 +135,7 @@ References:
 ### Explicit model bundle installer
 For easier initial setup, use the separate download command (requires Internet and sufficient disk/RAM):
 ```sh
-pip install -r requirements-local.txt -r requirements-model-install.txt
+pip install --require-hashes -r locks/local.txt -r locks/model-install.txt
 python scripts/install_models.py --download
 python scripts/install_models.py --verify
 python scripts/model_smoke.py
@@ -148,6 +148,8 @@ For local in-process models, an optional Bubblewrap launcher creates an isolated
 python3 -m voxbridge.offline --config configs/installed.example.json live -- --mic MIC_ID --headphones SINK_ID --my-language es --their-language en --out-mode translate --in-mode captions --confirm-processed-audio --confirm-original-audio --show-captions
 ```
 For a simple test, replace the action with `speak` and use configs/flite-en.json plus `-- --text "Hello" --target en --output spoken.wav`. Hex's host loopback server and hybrid/cloud profiles are deliberately rejected by this launcher. Existing filesystem rights and Unix audio sockets are retained. The namespace blocks direct network access, but not intentional forwarding to a call service or indirect connections through preexisting local Unix socket services. This is not a full filesystem sandbox. Namespace setup was blocked by the current environment; test the launcher on the target Linux host before using it.
+
+En resumen: el aislamiento es **solo de red**. No oculta archivos, dispositivos ni otros procesos, así que no debe presentarse como un sandbox completo. La interfaz lo indica junto al ajuste y en el estado de privacidad.
 
 ## VoxBridge Studio (modern local interface)
 
@@ -300,7 +302,7 @@ local models. It is always explicit and never silent:
   validar la descarga. Si se corta, vuelve a pulsar Descargar. Se pide
   reanudar al servidor de OPUS y se utiliza la caché de Hugging Face.
   La instalación desde código requiere las dependencias de
-  requirements-local.txt y requirements-model-install.txt en Python 3.11/3.12.
+  locks/local.txt y locks/model-install.txt en Python 3.11/3.12.
 * Para importar desde otro equipo indica la carpeta de un paquete VoxBridge
   de confianza con manifest.json y elige Importar para cada componente.
   Los hashes detectan cambios pero no autentican al autor del paquete.
@@ -316,7 +318,7 @@ local models. It is always explicit and never silent:
   utiliza la combinación seleccionada de Whisper, OPUS-MT y Piper, una frase
   sintética y el ajuste de rendimiento elegido. Muestra los tiempos de carga
   y de cada dirección. Solo coincide con los mismos motores y rendimiento.
-  La prueba se desactiva con Hex, XTTS, nube y aislamiento estricto.
+  La prueba se desactiva con Hex, XTTS, nube y aislamiento de red estricto.
   No mide la calidad de la traducción ni utiliza el micrófono. Durante una
   operación no se puede iniciar una sesión. El procesamiento de Hex depende
   del modelo activo en la aplicación Hex y de su API local de streaming.

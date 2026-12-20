@@ -499,6 +499,8 @@ footer{margin-top:9px}
 /* Keep the session controls visible on short laptop screens in compact mode. */
 @media(min-width:1100px) and (max-height:800px){
  :root[data-density=compact] #live .transcript{max-height:clamp(280px,calc(100vh - 340px),460px)}
+ /* The missing-model warning takes its height from the transcript, not from Start. */
+ :root[data-density=compact] #live .right-column:has(#live-check:not([hidden])) .transcript{max-height:clamp(240px,calc(100vh - 400px),400px)}
 }
 #call-routes{container-type:inline-size}
 .call-head{display:flex;align-items:center;gap:10px}
