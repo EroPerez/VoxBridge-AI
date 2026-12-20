@@ -179,6 +179,25 @@ environment. The HTTP API, authorization, command construction and routing
 contracts are regression tested. The visual preview is a design rendition,
 not a captured screenshot.
 
+### Crear el modelo fonético ONNX
+
+**Comparar grabaciones** necesita una carpeta con `phonemes.onnx`, `vocab.json`
+y un `manifest.json` con hashes y licencias. No sirve una carpeta cualquiera
+(error «Missing or oversized model manifest»). Para crearla:
+
+1. En **Practicar pronunciación**, abre «¿No tienes un modelo fonético?».
+2. Pulsa **1. Instalar herramientas de conversión** (torch, transformers, onnx;
+   paquete pesado, solo hace falta para crear el modelo).
+3. Pulsa **2. Crear modelo fonético**, acepta la licencia y espera. Descarga
+   `facebook/wav2vec2-lv-60-espeak-cv-ft`, lo exporta a ONNX, escribe el
+   manifiesto y lo prueba con el cargador real. Al terminar rellena la carpeta
+   `models/phoneme` por ti.
+
+Por terminal: `python scripts/create_phoneme_model.py --consent`. Con
+`--source <carpeta>` conviertes un checkpoint wav2vec2 CTC tuyo (necesita
+`vocab.json` con `<pad>` y un LICENSE o README.md). El commit descargado queda
+registrado en el manifiesto. Nunca sobrescribe un destino existente.
+
 ### Elegir archivos y carpetas en Studio
 
 En **Práctica**, pulsa **Explorar** junto al modelo fonético para elegir una

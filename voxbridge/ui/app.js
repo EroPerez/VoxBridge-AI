@@ -830,7 +830,27 @@ async function refreshClone(){
     $("clone-status").textContent = "No se pudo consultar el estado de clonación.";
   }
 }
+function renderPhonemeJob(result){
+  const label=result.operation==="phoneme-engine"?"Herramientas de conversión":"Modelo fonético";
+  const box=$("phone-job");
+  box.hidden=result.state==="idle";
+  box.textContent=result.state==="error"?label+": "+(result.message||"falló la operación."):result.state==="running"?label+": "+(result.message||"Preparando…"):label+": listo.";
+  box.classList.toggle("path-error",result.state==="error");
+  if(result.state==="done"&&result.operation==="phoneme-model"&&result.target){$("phone-model").value=result.target;}
+}
+async function runPhonemeJob(operation,title,description,privacyText){
+  if(jobActive||sessionBusy)return;
+  if($("strict").checked){showError("La creación del modelo requiere salir del aislamiento estricto.");return;}
+  const ok=await askConfirmation({title,description,
+    summary:[["Acción","Descarga/instalación local explícita"],["Destino","Solo este equipo"]],
+    privacyTitle:"Antes de continuar",privacyText,accept:"Continuar"});
+  if(!ok)return;
+  showError("");
+  try{await api("manage-models",{operation,consent:true,strict:false});trackJob();}
+  catch(e){showError(e.message);}
+}
 function renderCloneJob(result){
+  if(["phoneme-engine","phoneme-model"].includes(result.operation)){renderPhonemeJob(result);return;}
   const isClone=["clone-engine","clone-model"].includes(result.operation);
   const box=$("clone-job");
   box.hidden=!isClone||result.state==="idle";
@@ -1007,6 +1027,8 @@ async function checkHexCommand(){
 $("hex-recheck").onclick=checkHexCommand;
 $("hex-input").addEventListener("input",refreshHex);
 $("hex-use").onchange=refreshHex;
+$("phone-install-engine").onclick=()=>runPhonemeJob("phoneme-engine","Instalar herramientas de conversión","Se instalarán torch, transformers y onnx en el entorno de VoxBridge para convertir el modelo.","Se descargarán paquetes de Python (pesados). No se envía ninguna grabación.");
+$("phone-create-model").onclick=()=>runPhonemeJob("phoneme-model","Crear modelo fonético","Se descargará el modelo de fonemas wav2vec2 (espeak) desde Hugging Face y se convertirá a ONNX en este equipo.","Revisa la licencia del modelo antes de usarlo. El modelo pesa más de 1 GB y la conversión puede tardar varios minutos. No se envía ninguna grabación.");
 $("clone-install-engine").onclick=()=>runCloneJob("clone-engine","Instalar motor de clonación","Se instalará Coqui TTS en el entorno de VoxBridge para poder clonar voces en local.");
 $("clone-install-model").onclick=()=>runCloneJob("clone-model","Descargar modelo XTTS","Se descargará el modelo XTTS v2 en este equipo. Revisa la licencia antes de usarlo.");
 $("clone-create").onclick=async()=>{
