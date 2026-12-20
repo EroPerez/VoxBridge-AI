@@ -26,16 +26,130 @@ Capturas reales de la aplicación (interfaz en español; en la llamada móvil el
 
 ```mermaid
 flowchart TD
-  MIC[🎤 Micrófono / Microphone] --> AD[Adaptador de audio de plataforma<br/>PipeWire · WASAPI · CoreAudio]
-  CALL[📞 Audio de la llamada / Call audio] --> AD
-  AD --> VAD[VAD + ASR local<br/>Whisper · Hex]
-  VAD --> SUB[Subtítulos bilingües<br/>ES ⇄ EN]
-  VAD --> TR[Traducción<br/>OPUS-MT]
-  TR --> TTS[Síntesis de voz<br/>Piper · XTTS clonada]
-  SUB --> UI[VoxBridge Studio · Móvil / Mobile]
-  TTS --> OUT[🎧 Salida / Output<br/>auriculares · micrófono virtual · VoIP]
-  CL[🔐 Clonación de voz con consentimiento / Consented voice cloning<br/>XTTS local] --> TTS
-  HI[📜 Historial cifrado opcional / Optional encrypted history] --- UI
+
+subgraph group_desktop["Desktop sessions"]
+  node_studio["Studio control<br/>[studio.py]"]
+  node_desktop_ui["Studio interface<br/>[app.js]"]
+  node_live["Live session<br/>[live.py]"]
+  node_offline["File processing<br/>[offline.py]"]
+end
+
+subgraph group_speech["Speech processing"]
+  node_pipeline["Phrase pipeline<br/>[pipeline.py]"]
+  node_providers["Inference providers<br/>[providers.py]"]
+  node_playback["Audio playback<br/>[playback.py]"]
+  node_echo["Echo cancellation<br/>[echo.py]"]
+end
+
+subgraph group_models["Models and data"]
+  node_model_studio["Model settings<br/>[model_studio.py]"]
+  node_install_models["Model installation<br/>[install_models.py]"]
+  node_hex["Hex transcription<br/>[hex_api.py]"]
+  node_history[("Meeting history<br/>[history.py]")]
+  node_voice_vault[("Voice vault<br/>[voice_vault.py]")]
+  node_mcp["Read-only MCP<br/>[mcp.py]"]
+  node_glossary["Glossary<br/>[glossary.py]"]
+  node_pronunciation["Pronunciation<br/>[pronunciation.py]"]
+end
+
+subgraph group_mobile["Mobile calls"]
+  node_mobile_app["Mobile call client<br/>[app.js]"]
+  node_mobile_audio["Mobile audio<br/>[audio.js]"]
+  node_signaling["WebRTC signaling<br/>[signaling.py]"]
+  node_mobile_inference["Private inference"]
+  node_android_host["Android host<br/>[MainActivity.java]"]
+  node_ios_host["iOS host<br/>[VoxBridgeApp.swift]"]
+end
+
+subgraph group_audio["Audio backends"]
+  node_linux_bridge["Linux audio bridge<br/>[bridge.py]"]
+  node_jack_bridge["JACK bridge<br/>[bridge.py]"]
+  node_mac_bridge["macOS bridge<br/>[bridge.py]"]
+  node_windows_bridge["Windows bridge<br/>[bridge.py]"]
+  node_native_core["PCM audio core<br/>[vox_audio.cpp]"]
+end
+
+node_user(("User"))
+node_mobile_user(("Call participant"))
+
+node_user -->|"controls"| node_studio
+node_desktop_ui -->|"controls"| node_studio
+node_studio -->|"starts sessions"| node_live
+node_studio -->|"dispatches files"| node_offline
+node_live -->|"processes phrases"| node_pipeline
+node_pipeline -->|"calls inference"| node_providers
+node_studio -->|"configures models"| node_model_studio
+node_studio -->|"manages history"| node_history
+node_history -->|"uses vault"| node_voice_vault
+node_history -->|"uses providers"| node_providers
+node_studio -.->|"offers server"| node_mcp
+node_studio -.->|"offers Hex"| node_hex
+node_model_studio -->|"preflights"| node_hex
+node_providers -->|"uses transcription"| node_hex
+node_providers -->|"uses glossary"| node_glossary
+node_providers -->|"uses voice data"| node_voice_vault
+node_studio -->|"installs models"| node_install_models
+node_model_studio -->|"reads configuration"| node_providers
+node_studio -.->|"offers comparison"| node_pronunciation
+node_live -.->|"plays audio"| node_playback
+node_live -->|"spawns bridge"| node_linux_bridge
+node_live -->|"spawns bridge"| node_jack_bridge
+node_live -->|"spawns bridge"| node_mac_bridge
+node_live -->|"spawns bridge"| node_windows_bridge
+node_jack_bridge -->|"uses filter"| node_echo
+node_linux_bridge -->|"uses filter"| node_echo
+node_mac_bridge -->|"uses filter"| node_echo
+node_windows_bridge -->|"uses filter"| node_echo
+node_windows_bridge -->|"routes PCM"| node_native_core
+node_mobile_user -->|"uses"| node_mobile_app
+node_mobile_app -->|"processes audio"| node_mobile_audio
+node_mobile_app -->|"connects calls"| node_signaling
+node_signaling -->|"dispatches inference"| node_mobile_inference
+node_mobile_inference -->|"processes phrases"| node_pipeline
+node_mobile_inference -->|"loads providers"| node_providers
+node_android_host -.->|"hosts client"| node_mobile_app
+node_ios_host -.->|"hosts client"| node_mobile_app
+
+click node_studio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/studio.py"
+click node_desktop_ui "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/ui/app.js"
+click node_live "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/live.py"
+click node_offline "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/offline.py"
+click node_pipeline "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/pipeline.py"
+click node_providers "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/providers.py"
+click node_playback "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/playback.py"
+click node_echo "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/echo.py"
+click node_model_studio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/model_studio.py"
+click node_install_models "https://github.com/eroperez/voxbridge-ai/blob/main/scripts/install_models.py"
+click node_hex "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/hex_api.py"
+click node_history "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/history.py"
+click node_voice_vault "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/voice_vault.py"
+click node_mcp "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mcp.py"
+click node_glossary "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/glossary.py"
+click node_pronunciation "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/pronunciation.py"
+click node_linux_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/linux/bridge.py"
+click node_jack_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/jack/bridge.py"
+click node_mac_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/macos/bridge.py"
+click node_windows_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/windows/bridge.py"
+click node_native_core "https://github.com/eroperez/voxbridge-ai/blob/main/native/audio-core/src/vox_audio.cpp"
+click node_mobile_app "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mobile/app.js"
+click node_mobile_audio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mobile/audio.js"
+click node_signaling "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/signaling.py"
+click node_mobile_inference "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mobile_inference.py"
+click node_android_host "https://github.com/eroperez/voxbridge-ai/blob/main/mobile/android/app/src/main/java/com/voxbridge/mobile/MainActivity.java"
+click node_ios_host "https://github.com/eroperez/voxbridge-ai/blob/main/mobile/ios/VoxBridge/VoxBridgeApp.swift"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_studio,node_desktop_ui,node_live,node_offline,node_user toneBlue
+class node_pipeline,node_providers,node_playback,node_echo toneAmber
+class node_model_studio,node_install_models,node_hex,node_history,node_voice_vault,node_mcp,node_glossary,node_pronunciation toneMint
+class node_mobile_app,node_mobile_audio,node_signaling,node_mobile_inference,node_android_host,node_ios_host toneRose
+class node_linux_bridge,node_jack_bridge,node_mac_bridge,node_windows_bridge,node_native_core,node_mobile_user toneIndigo
 ```
 
 ---
