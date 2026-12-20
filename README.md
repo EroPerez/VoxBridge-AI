@@ -1,93 +1,301 @@
 # VoxBridge AI
 
-Local-first bidirectional speech assistant for desktop and mobile, independently integrated with [Hex](https://github.com/anomalyco/hex).
+**Habla con naturalidad, sin barreras de idioma.**
+Intérprete de voz bidireccional y local-primero para escritorio y móvil, integrado de forma independiente con [Hex](https://github.com/anomalyco/hex).
 
-## Status: functional CLI and Linux integration (0.2.0)
+**Speak naturally, without language barriers.**
+Local-first, bidirectional speech interpretation for desktop and mobile, independently integrated with [Hex](https://github.com/anomalyco/hex).
 
-The native audio core is implemented and tested with generated PCM, not yet connected to a physical device or a call. An experimental Linux PipeWire-Pulse adapter now routes audio using explicitly selected endpoints; hardware verification is pending. An experimental Windows WASAPI adapter is also present; it requires existing trusted virtual endpoints and has not been compiled on Windows yet. The CLI now supports real offline speech synthesis, configurable local ASR/translation/TTS, local Hex phrase transcription, explicit optional cloud inference and an authorized local XTTS adapter. Only built-in English synthesis and portable contracts have been executed here; install models and validate live audio on your machine. Audio capture requires explicit activation. See the [user guide](docs/user-guide.md).
+---
 
-### Compiled releases
+## Capturas / Screenshots
 
-See [binary releases](docs/releases.md) to generate Linux, Windows, macOS,
-Android and iOS artifacts with GitHub Actions. A version tag builds and creates
-a draft GitHub Release with checksums after every build succeeds.
+| Escritorio (VoxBridge Studio) | Móvil (llamada WebRTC) |
+|---|---|
+| ![Studio en vivo](docs/screenshots/studio-live.png) | ![Configuración móvil](docs/screenshots/mobile-setup.png) |
+| ![Model Studio: clonación de voz](docs/screenshots/studio-clone.png) | ![Llamada móvil con subtítulos](docs/screenshots/mobile-call.png) |
 
-### Install on Linux, macOS or Windows
+Capturas reales de la aplicación (interfaz en español; en la llamada móvil el audio de prueba es sintético).
 
-Use **CPython 3.12** (3.11 also supported). Python 3.13+ is not qualified for the full model stack.
+---
 
-Linux:
+## Arquitectura / Architecture
 
-```sh
-bash scripts/install-linux.sh --system-deps --models
-./VoxBridge.sh
+<!-- Espacio para el diagrama: edita el bloque mermaid de abajo; GitHub lo renderiza. -->
+<!-- Architecture space: edit the mermaid block below; GitHub renders it. -->
+
+```mermaid
+flowchart TD
+
+subgraph group_desktop["Desktop sessions"]
+  node_studio["Studio control<br/>[studio.py]"]
+  node_desktop_ui["Studio interface<br/>[app.js]"]
+  node_live["Live session<br/>[live.py]"]
+  node_offline["File processing<br/>[offline.py]"]
+end
+
+subgraph group_speech["Speech processing"]
+  node_pipeline["Phrase pipeline<br/>[pipeline.py]"]
+  node_providers["Inference providers<br/>[providers.py]"]
+  node_playback["Audio playback<br/>[playback.py]"]
+  node_echo["Echo cancellation<br/>[echo.py]"]
+end
+
+subgraph group_models["Models and data"]
+  node_model_studio["Model settings<br/>[model_studio.py]"]
+  node_install_models["Model installation<br/>[install_models.py]"]
+  node_hex["Hex transcription<br/>[hex_api.py]"]
+  node_history[("Meeting history<br/>[history.py]")]
+  node_voice_vault[("Voice vault<br/>[voice_vault.py]")]
+  node_mcp["Read-only MCP<br/>[mcp.py]"]
+  node_glossary["Glossary<br/>[glossary.py]"]
+  node_pronunciation["Pronunciation<br/>[pronunciation.py]"]
+end
+
+subgraph group_mobile["Mobile calls"]
+  node_mobile_app["Mobile call client<br/>[app.js]"]
+  node_mobile_audio["Mobile audio<br/>[audio.js]"]
+  node_signaling["WebRTC signaling<br/>[signaling.py]"]
+  node_mobile_inference["Private inference"]
+  node_android_host["Android host<br/>[MainActivity.java]"]
+  node_ios_host["iOS host<br/>[VoxBridgeApp.swift]"]
+end
+
+subgraph group_audio["Audio backends"]
+  node_linux_bridge["Linux audio bridge<br/>[bridge.py]"]
+  node_jack_bridge["JACK bridge<br/>[bridge.py]"]
+  node_mac_bridge["macOS bridge<br/>[bridge.py]"]
+  node_windows_bridge["Windows bridge<br/>[bridge.py]"]
+  node_native_core["PCM audio core<br/>[vox_audio.cpp]"]
+end
+
+node_user(("User"))
+node_mobile_user(("Call participant"))
+
+node_user -->|"controls"| node_studio
+node_desktop_ui -->|"controls"| node_studio
+node_studio -->|"starts sessions"| node_live
+node_studio -->|"dispatches files"| node_offline
+node_live -->|"processes phrases"| node_pipeline
+node_pipeline -->|"calls inference"| node_providers
+node_studio -->|"configures models"| node_model_studio
+node_studio -->|"manages history"| node_history
+node_history -->|"uses vault"| node_voice_vault
+node_history -->|"uses providers"| node_providers
+node_studio -.->|"offers server"| node_mcp
+node_studio -.->|"offers Hex"| node_hex
+node_model_studio -->|"preflights"| node_hex
+node_providers -->|"uses transcription"| node_hex
+node_providers -->|"uses glossary"| node_glossary
+node_providers -->|"uses voice data"| node_voice_vault
+node_studio -->|"installs models"| node_install_models
+node_model_studio -->|"reads configuration"| node_providers
+node_studio -.->|"offers comparison"| node_pronunciation
+node_live -.->|"plays audio"| node_playback
+node_live -->|"spawns bridge"| node_linux_bridge
+node_live -->|"spawns bridge"| node_jack_bridge
+node_live -->|"spawns bridge"| node_mac_bridge
+node_live -->|"spawns bridge"| node_windows_bridge
+node_jack_bridge -->|"uses filter"| node_echo
+node_linux_bridge -->|"uses filter"| node_echo
+node_mac_bridge -->|"uses filter"| node_echo
+node_windows_bridge -->|"uses filter"| node_echo
+node_windows_bridge -->|"routes PCM"| node_native_core
+node_mobile_user -->|"uses"| node_mobile_app
+node_mobile_app -->|"processes audio"| node_mobile_audio
+node_mobile_app -->|"connects calls"| node_signaling
+node_signaling -->|"dispatches inference"| node_mobile_inference
+node_mobile_inference -->|"processes phrases"| node_pipeline
+node_mobile_inference -->|"loads providers"| node_providers
+node_android_host -.->|"hosts client"| node_mobile_app
+node_ios_host -.->|"hosts client"| node_mobile_app
+
+click node_studio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/studio.py"
+click node_desktop_ui "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/ui/app.js"
+click node_live "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/live.py"
+click node_offline "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/offline.py"
+click node_pipeline "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/pipeline.py"
+click node_providers "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/providers.py"
+click node_playback "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/playback.py"
+click node_echo "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/echo.py"
+click node_model_studio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/model_studio.py"
+click node_install_models "https://github.com/eroperez/voxbridge-ai/blob/main/scripts/install_models.py"
+click node_hex "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/hex_api.py"
+click node_history "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/history.py"
+click node_voice_vault "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/voice_vault.py"
+click node_mcp "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mcp.py"
+click node_glossary "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/glossary.py"
+click node_pronunciation "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/pronunciation.py"
+click node_linux_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/linux/bridge.py"
+click node_jack_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/jack/bridge.py"
+click node_mac_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/macos/bridge.py"
+click node_windows_bridge "https://github.com/eroperez/voxbridge-ai/blob/main/adapters/windows/bridge.py"
+click node_native_core "https://github.com/eroperez/voxbridge-ai/blob/main/native/audio-core/src/vox_audio.cpp"
+click node_mobile_app "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mobile/app.js"
+click node_mobile_audio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mobile/audio.js"
+click node_signaling "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/signaling.py"
+click node_mobile_inference "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/mobile_inference.py"
+click node_android_host "https://github.com/eroperez/voxbridge-ai/blob/main/mobile/android/app/src/main/java/com/voxbridge/mobile/MainActivity.java"
+click node_ios_host "https://github.com/eroperez/voxbridge-ai/blob/main/mobile/ios/VoxBridge/VoxBridgeApp.swift"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_studio,node_desktop_ui,node_live,node_offline,node_user toneBlue
+class node_pipeline,node_providers,node_playback,node_echo toneAmber
+class node_model_studio,node_install_models,node_hex,node_history,node_voice_vault,node_mcp,node_glossary,node_pronunciation toneMint
+class node_mobile_app,node_mobile_audio,node_signaling,node_mobile_inference,node_android_host,node_ios_host toneRose
+class node_linux_bridge,node_jack_bridge,node_mac_bridge,node_windows_bridge,node_native_core,node_mobile_user toneIndigo
 ```
 
-macOS (Homebrew and Xcode command line tools required):
+---
+
+## Español
+
+### ¿Qué es VoxBridge?
+
+VoxBridge escucha tu micrófono y el audio de la otra persona, transcribe
+frases y las traduce entre **español e inglés** en tiempo casi real, y lee la
+traducción en voz alta con una voz sintética. Con tu consentimiento explícito
+puede usar **tu propia voz clonada** (XTTS local) como voz de salida.
+
+- **Escritorio:** *VoxBridge Studio* es una interfaz local (solo loopback) que
+  controla el pipeline real: dispositivos de audio, rutas, subtítulos
+  bilingües en streaming, práctica de pronunciación, procesamiento de archivos
+  de audio, Model Studio (modelos locales y clonación de voz), integración con
+  Hex e historial de reuniones cifrado y opcional.
+- **Móvil:** una app web responsiva con hosts Android/iOS hace **llamadas
+  WebRTC entre dos teléfonos** con subtítulos y traducción. Puede procesar el
+  audio en **tu propio escritorio** (modo privado) o solo enviar audio original.
+- **Privacidad primero:** el audio **nunca se graba** de forma automática; toda
+  captura requiere activación explícita; no hay nube obligatoria (la
+  inferencia en la nube es opcional y visible); el historial es opt-in y
+  cifrado localmente.
+
+### ¿Qué incluye?
+
+- **CLI y núcleo de audio C++17** probado y sin dependencias externas.
+- **Studio** (interfaz web local) con más de 300 pruebas automatizadas.
+- **Modelos locales:** Whisper (reconocimiento), OPUS-MT (traducción),
+  Piper (voz), Flite (inglés integrado) y XTTS (clonación, opcional).
+- **Hex:** integración independiente como motor local de transcripción.
+- **Instaladores** para Linux, macOS y Windows, y pipeline de releases
+  binarias multiplataforma.
+
+### Instalación
+
+Requiere **CPython 3.12** (3.11 también; 3.13+ no cualificado).
 
 ```sh
+# Linux
+bash scripts/install-linux.sh --system-deps --models
+./VoxBridge.sh
+
+# macOS (Homebrew y Xcode CLT)
 bash scripts/install-macos.sh --system-deps --virtual-audio --models
 ./VoxBridge.sh
 ```
 
-Windows (PowerShell):
-
 ```powershell
+# Windows
 .\scripts\install-windows.ps1 -SystemDeps -Models
 .\VoxBridge.cmd
 ```
 
-See the [desktop installation guide](docs/install-desktop.md) for optional
-features, Python environment repair and virtual audio setup.
+Opciones adicionales del instalador: `--clone` (motor de clonación XTTS),
+`--voice-vault`, `--cloud`, `--signaling` (servidor de llamadas móviles).
+La guía completa está en [docs/install-desktop.md](docs/install-desktop.md).
 
-### Build and test
+### Estado actual (honesto, 0.2.0)
 
-Requires a C++17 compiler and GNU Make.
+- ✅ **Linux:** verificado con hardware real, incluida recuperación Bluetooth
+  y rutas de audio PipeWire/Pulse.
+- ⚠️ **Windows/macOS:** adaptadores implementados; compilación y verificación
+  en hardware físico pendientes.
+- ⚠️ **Móvil:** cliente y hosts Android/iOS implementados; validación en
+  dispositivos físicos y tiendas pendientes.
+- ⚠️ **Clonación XTTS:** funciona en local; la latencia en CPU para llamadas
+  en vivo no está medida.
+- El núcleo de audio nativo está probado con PCM generado; las rutas de
+  captura siempre exigen activación explícita.
 
-```sh
-make test
-make sanitize      # ASan + UBSan on compatible hosts
-make library
-```
+### Documentación
 
-See [Linux audio setup](docs/linux-audio.md), [Windows audio setup](docs/windows-audio.md), [technical design](docs/architecture.md), [roadmap](docs/roadmap.md), [issue backlog](docs/backlog.json), and [test evidence](docs/test-evidence.md).
+[Guía de usuario](docs/user-guide.md) ·
+[Diseño técnico](docs/architecture.md) ·
+[Audio Linux](docs/linux-audio.md) ·
+[Audio Windows](docs/windows-audio.md) ·
+[Audio macOS](docs/macos-audio.md) ·
+[App móvil](docs/mobile-app.md) ·
+[Releases](docs/releases.md) ·
+[Roadmap](docs/roadmap.md)
 
-### Publish the backlog
+---
 
-Once the private GitHub repository exists and `gh auth login` is configured, run:
+## English
 
-```sh
-python3 scripts/publish_issues.py --repo EroPerez/voxbridge-ai --dry-run
-python3 scripts/publish_issues.py --repo EroPerez/voxbridge-ai
-```
+### What is VoxBridge?
 
-This checks that the target is private and skips issues with matching stable IDs. Use `--update` to refresh existing issue bodies from the backlog notes. Do not run multiple publishers concurrently.
+VoxBridge listens to your microphone and the other party's audio, transcribes
+phrases and translates them between **Spanish and English** in near real
+time, and speaks the translation aloud with a synthetic voice. With explicit
+consent it can use **your own cloned voice** (local XTTS) as the output voice.
+
+- **Desktop:** *VoxBridge Studio* is a local-only (loopback) interface that
+  drives the real pipeline: audio devices, routes, streaming bilingual
+  captions, pronunciation practice, audio-file processing, Model Studio
+  (local models and voice cloning), Hex integration, and an opt-in, locally
+  encrypted meeting history.
+- **Mobile:** a responsive web app with Android/iOS hosts makes **WebRTC calls
+  between two phones** with captions and translation. Audio can be processed
+  on **your own desktop** (private mode) or sent as original audio only.
+- **Privacy first:** audio is **never recorded** automatically; every capture
+  requires explicit activation; cloud inference is optional and visible;
+  history is opt-in and encrypted on-device.
+
+### What's included?
+
+- **CLI and C++17 audio core**, tested and dependency-free.
+- **Studio** (local web UI) with 300+ automated tests.
+- **Local models:** Whisper (ASR), OPUS-MT (translation), Piper (voice),
+  Flite (built-in English) and XTTS (voice cloning, optional).
+- **Hex:** independent integration as a local transcription engine.
+- **Installers** for Linux, macOS and Windows, plus a multi-platform binary
+  release pipeline.
+
+### Install
+
+Requires **CPython 3.12** (3.11 supported; 3.13+ not qualified). See the
+[Spanish section](#instalación) or the
+[desktop installation guide](docs/install-desktop.md) for all platforms and
+optional features (`--clone`, `--voice-vault`, `--cloud`, `--signaling`).
+
+### Current status (honest, 0.2.0)
+
+- ✅ **Linux:** validated on real hardware, including Bluetooth recovery and
+  PipeWire/Pulse routes.
+- ⚠️ **Windows/macOS:** adapters implemented; native build and hardware
+  validation pending.
+- ⚠️ **Mobile:** client and Android/iOS hosts implemented; physical-device
+  and store acceptance pending.
+- ⚠️ **XTTS cloning:** works locally; CPU latency for live calls is
+  unmeasured.
+
+### Docs
+
+[User guide](docs/user-guide.md) ·
+[Architecture](docs/architecture.md) ·
+[Mobile app](docs/mobile-app.md) ·
+[Releases](docs/releases.md) ·
+[Roadmap](docs/roadmap.md)
+
+---
 
 ### Ownership
 
-Private repository; project license not yet selected. External components retain their own licenses. No third-party model weights are bundled.
-
-### VoxBridge Studio
-
-Launch the local control interface with `python -m voxbridge.studio`.
-It connects to the actual live audio and model pipeline, with device discovery,
-route controls, bilingual captions, file processing, Hex, explicit local
-transcript export and local/optional hybrid settings. Audio is never recorded;
-an opt-in, encrypted meeting history with retention and a read-only MCP server
-is documented in the [user guide](docs/user-guide.md). No web server is exposed
-outside the host. See [the user guide](docs/user-guide.md) and
-[macOS CoreAudio routing](docs/macos-audio.md) for requirements and validation
-limits.
-
-### Production hardening
-
-See [production-readiness](docs/production-readiness.md) for the source
-installer, optional SpeexDSP AEC, stage benchmarks, pronunciation comparison,
-encrypted voice enrollment, and acceptance checks. A source candidate can be
-installed with the platform scripts above on a supported
-desktop host. Signing, real-device and native mobile acceptance are separate
-release gates.
-
-### VoxBridge Mobile
-
-See [mobile application setup](docs/mobile-app.md) for the responsive WebRTC call client, Android/iOS app hosts, private inference and build instructions. Native device validation and fully handset-local inference remain pending.
+Private repository; project license not yet selected. External components
+retain their own licenses. No third-party model weights are bundled.
