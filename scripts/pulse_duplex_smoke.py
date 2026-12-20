@@ -81,8 +81,11 @@ def main():
                 fd=os.open(fifo,os.O_WRONLY|os.O_NONBLOCK)
                 try:
                     data=tone(700);offset=0
-                    end=time.monotonic()+8
+                    begin=time.monotonic();end=begin+8
                     while offset<len(data) and time.monotonic()<end:
+                        # module-pipe-source forwards as fast as it is fed; pace like a real
+                        # microphone, or the burst trips the bridge's stale-audio guard.
+                        if offset>(time.monotonic()-begin)*RATE*2:time.sleep(.005);continue
                         try:offset+=os.write(fd,data[offset:offset+640])
                         except BlockingIOError:time.sleep(.005)
                     if offset!=len(data):raise RuntimeError("Microphone injection incomplete")
