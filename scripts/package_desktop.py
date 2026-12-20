@@ -150,7 +150,7 @@ def main():
     args = parser.parse_args()
     if not version_ok(args.version):
         parser.error("Use a semantic version such as 0.3.0 or 0.3.0-rc.1")
-    if not re.fullmatch(r"-[A-Za-z0-9-]*", args.asset_suffix):
+    if args.asset_suffix and not re.fullmatch(r"-[A-Za-z0-9-]*", args.asset_suffix):
         parser.error("Asset suffix must look like -clone")
     src = args.bundle.resolve()
     dest = args.output.resolve()
