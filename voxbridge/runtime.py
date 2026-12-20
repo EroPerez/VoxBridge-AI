@@ -12,6 +12,7 @@ MODULES = frozenset({
     "adapters.linux.bridge", "adapters.macos.bridge", "adapters.windows.bridge",
     "adapters.jack.bridge",
     "scripts.install_models", "scripts.model_smoke", "scripts.check_model_stack",
+    "scripts.install_clone",
     "ctranslate2.converters.opus_mt",
 })
 

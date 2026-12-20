@@ -253,13 +253,14 @@ def clone_status(root):
     """Read-only readiness report for local voice cloning (no downloads)."""
     model = root / "models" / "xtts"
     config = model / "config.json"
-    # find_spec avoids importing torch/TTS just to report status, and the cache
+    # find_spec avoids importing the heavy stack just to report status, and the cache
     # refresh lets a pip install made while Studio runs show up immediately.
     import importlib
     import importlib.util
     importlib.invalidate_caches()
     try:
-        engine = importlib.util.find_spec("TTS") is not None
+        engine = all(importlib.util.find_spec(module) is not None
+                     for module in ("TTS", "torch", "torchaudio", "torchcodec"))
     except (ImportError, ValueError):
         engine = False
     return {

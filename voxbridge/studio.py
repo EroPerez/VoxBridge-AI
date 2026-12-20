@@ -725,7 +725,7 @@ class Server(ThreadingHTTPServer):
             req = ROOT / "requirements-clone.txt"
             if not req.is_file():
                 raise ValueError("Falta requirements-clone.txt")
-            cmd = [sys.executable, "-m", "pip", "install", "-r", str(req)]
+            cmd = child_command("scripts.install_clone")
         elif action == "clone-model":
             if data.get("consent") is not True:
                 raise ValueError("Confirma la descarga del modelo XTTS y su licencia")

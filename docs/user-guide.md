@@ -89,11 +89,12 @@ python3 -m voxbridge hex-import example.wav
 
 **Desde Studio (recomendado para personas no técnicas):** abre Model Studio → **Clonación de voz**. Ahí puedes (1) instalar el motor de clonación (Coqui TTS) y (2) descargar el modelo XTTS v2 —ambas acciones son explícitas, locales y piden confirmación—, luego elegir tu muestra WAV, marcar la autorización y pulsar **Crear perfil de clonación**. El perfil queda listo y seleccionable como voz.
 
-- Instalador (dependencia): añade `--clone` (`./scripts/install-linux.sh --clone`, `./scripts/install-macos.sh --clone`, o `install-windows.ps1 -Clone`). Instala `coqui-tts` (pesado, trae PyTorch).
+- Instalador (dependencia): añade `--clone` (`./scripts/install-linux.sh --clone`, `./scripts/install-macos.sh --clone`, o `install-windows.ps1 -Clone`). Instala Coqui, PyTorch, Torchaudio y TorchCodec dentro de `.venv` y comprueba sus importaciones, incluida XTTS, antes de dar la instalación por terminada. Es una descarga pesada.
+- El botón **Instalar motor de clonación** usa las mismas dependencias y comprobaciones. Si una instalación anterior quedó incompleta, vuelve a pulsarlo para repararla. También puedes ejecutar `.venv/bin/python scripts/install_clone.py`; con `--check` solo verifica, sin descargar ni cargar modelos.
 - El modelo XTTS se descarga bajo `models/xtts/` (fijado a una revisión concreta) solo cuando lo pides; revisa la licencia del modelo (Coqui CPML) antes de usarlo.
 - La muestra es **tu voz** o una voz con autorización explícita; se referencia en su ruta local (no se sube ni se copia). Confirma el consentimiento en la app; el motor falla cerrado si falta.
 
-**Manual (avanzado):** instala `coqui-tts` y los archivos del modelo XTTS v2 según la doc oficial, copia `configs/voice-clone.example.json` a un config propio, ajusta rutas y pon `"consent": "own_or_authorized_voice"`. CPU puede ser lento para llamadas en vivo.
+**Manual (avanzado):** instala el motor con `.venv/bin/python scripts/install_clone.py` y los archivos del modelo XTTS v2 según la doc oficial, copia `configs/voice-clone.example.json` a un config propio, ajusta rutas y pon `"consent": "own_or_authorized_voice"`. CPU puede ser lento para llamadas en vivo.
 
 ## Opt-in encrypted meeting history
 Audio is never recorded. With explicit consent, VoxBridge can keep a local, encrypted transcript history of meetings (bilingual captions) with a configurable retention period. Enroll first; this generates a random key stored in the native OS credential vault (Keychain, Secret Service/KWallet, Windows Credential Manager) and creates the database under the VoxBridge data directory:

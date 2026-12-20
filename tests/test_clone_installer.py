@@ -1,0 +1,69 @@
+"""Clone installation owns the complete stack and refuses global Python."""
+import importlib.util
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from voxbridge.model_studio import clone_status
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("install_clone", ROOT / "scripts/install_clone.py")
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+
+
+class CloneInstallerTests(unittest.TestCase):
+    def test_requirements_declare_audio_stack(self):
+        requirements = (ROOT / "requirements-clone.txt").read_text()
+        for package in ("torch", "torchaudio", "torchcodec", "coqui-tts"):
+            self.assertTrue(any(line.startswith(package + ">=")
+                                for line in requirements.splitlines()), package)
+
+    def test_global_python_rejected_before_pip(self):
+        with patch.object(installer.sys, "prefix", installer.sys.base_prefix), \
+                patch.object(installer.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, ".venv"):
+                installer.main([])
+            run.assert_not_called()
+
+    def test_install_and_verify_use_same_interpreter(self):
+        with patch.object(installer, "check_environment"), \
+                patch.object(installer.subprocess, "run") as run:
+            self.assertEqual(installer.main([]), 0)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(commands), 3)
+        self.assertTrue(all(cmd[0] == installer.sys.executable for cmd in commands))
+        self.assertEqual(commands[0][1:5], ["-m", "pip", "install", "-r"])
+        self.assertEqual(commands[0][-1], str(ROOT / "requirements-clone.txt"))
+        self.assertEqual(commands[1][1:], ["-m", "pip", "check"])
+        self.assertIn("TTS.tts.models.xtts", commands[2][-1])
+
+    def test_check_does_not_install(self):
+        with patch.object(installer, "check_environment"), \
+                patch.object(installer.subprocess, "run") as run:
+            installer.main(["--check"])
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][1], "-c")
+
+    def test_failed_import_is_not_success(self):
+        with patch.object(installer, "check_environment"), \
+                patch.object(installer.subprocess, "run",
+                             side_effect=subprocess.CalledProcessError(1, ["python"])):
+            with self.assertRaises(subprocess.CalledProcessError):
+                installer.main(["--check"])
+
+    def test_partial_engine_is_not_installed(self):
+        for missing in ("TTS", "torch", "torchaudio", "torchcodec"):
+            with self.subTest(missing=missing), \
+                    patch("importlib.util.find_spec",
+                          side_effect=lambda name: None if name == missing else object()):
+                self.assertFalse(clone_status(ROOT)["engine"])
+
+    def test_complete_engine_is_detected(self):
+        with patch("importlib.util.find_spec", return_value=object()):
+            self.assertTrue(clone_status(ROOT)["engine"])
+
+
+if __name__ == "__main__":
+    unittest.main()
