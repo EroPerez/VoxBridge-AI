@@ -1189,9 +1189,9 @@ lazy-loader==0.6 \
     --hash=sha256:77253be3391b06124a0e16105bd663b6c54470af1a9ca8e1cf026f38d58ed056
     # via librosa
 
-librosa==0.11.0 \
-    --hash=sha256:0b6415c4fd68bff4c29288abe67c6d80b587e0e1e2cfb0aad23e4559504a7fa1 \
-    --hash=sha256:f5ed951ca189b375bbe2e33b2abd7e040ceeee302b9bbaeeffdfddb8d0ace908
+librosa==1.1.0 \
+    --hash=sha256:2a5139cabd5b33bff3dcc992a6a34a73cfdb0ff46c3ea95856c9734d6a191897 \
+    --hash=sha256:b2be5ae78e6e869a38992314d63afc6355d0500dc371d4f90e0e91518fe5f3d8
     # via coqui-tts
 
 llvmlite==0.50.0 \
