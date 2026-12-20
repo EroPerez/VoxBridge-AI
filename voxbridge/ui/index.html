@@ -345,6 +345,7 @@
       <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado local</button><span id="signaling-ca-status" role="status"></span></div>
      </details>
     </div>
+    <label class="check" id="mobile-mic-option" hidden><input type="checkbox" id="mobile-mic"><span>Habilitar micrófono traducido para reuniones en Linux. Requiere red local y perfil de traducción.</span></label>
     <button id="signaling-start" class="primary" type="button">Iniciar servidor de llamadas</button>
    </div>
    <div id="signaling-running" hidden>
@@ -357,6 +358,20 @@
      <p class="copy-row"><strong>Llamante</strong><code id="room-caller"></code><button class="icon-btn" data-copy="room-caller" type="button">Copiar</button></p>
      <p class="copy-row"><strong>Invitado</strong><code id="room-callee"></code><button class="icon-btn" data-copy="room-callee" type="button">Copiar</button></p>
     </div>
+    <section id="mobile-access" hidden aria-labelledby="mobile-heading">
+     <h4 id="mobile-heading">Acceso desde el móvil</h4>
+     <p class="server-note">Introduce la dirección del servidor en Configuración del móvil. Elige un pase temporal para tu dispositivo.</p>
+     <div class="server-actions">
+      <button type="button" class="secondary" id="mobile-listener">Crear pase de escucha</button>
+      <button type="button" class="secondary" id="mobile-send" hidden>Crear pase de micrófono</button>
+     </div>
+     <div id="mobile-ticket" hidden>
+      <p class="server-note">Pega este pase en el móvil. Se ocultará aquí en un minuto.</p>
+      <p class="copy-row"><code id="mobile-secret"></code><button class="secondary" type="button" id="mobile-copy">Copiar</button><button type="button" class="secondary" id="mobile-hide">Ocultar</button></p>
+     </div>
+     <div id="mobile-passes"></div>
+     <p id="mobile-feedback" role="status" class="server-note"></p>
+    </section>
     <button id="signaling-stop" class="secondary" type="button">Detener servidor de llamadas</button>
    </div>
    <p id="signaling-error" class="error" role="alert" hidden></p>

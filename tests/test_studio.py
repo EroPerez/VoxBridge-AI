@@ -507,6 +507,39 @@ class StudioTest(unittest.TestCase):
             self.request("/api/signaling-stop", {})
         self.assertEqual(error.exception.code, 400)
 
+    def test_mobile_pass_scope_and_revocation(self):
+        admin = "z"*64
+        identifier, secret = "a"*32, "b"*43
+        self.server.signaling_admin = admin
+        self.server.signaling_meta = dict(mobileAccess=True, bind="192.168.1.5", port=9443)
+        with patch("voxbridge.studio.http.client.HTTPSConnection") as https:
+            response = https.return_value.getresponse.return_value
+            response.status = 201
+            response.read.return_value = json.dumps(dict(room=identifier, credentials={"listener":secret}, expires_in=1200)).encode()
+            for body in ({"kind":"listener"},{"consent":True,"kind":"mic"},{"consent":True,"kind":"caller"}):
+                with self.assertRaises(HTTPError) as denied:
+                    self.request("/api/mobile-pass",body)
+                self.assertEqual(denied.exception.code,400)
+            https.assert_not_called()
+            with self.request("/api/mobile-pass",{"kind":"listener","consent":True}) as reply:
+                ticket=json.load(reply)
+            self.assertEqual(ticket["pass"], identifier+"."+secret)
+            self.assertNotIn(admin,json.dumps(ticket))
+            self.assertNotIn(secret,str(self.server.mobile_passes))
+            self.assertEqual(https.return_value.request.call_args.args,("POST","/listeners"))
+            response.status=200
+            response.read.return_value=b'{"closed":true}'
+            with self.request("/api/mobile-revoke",{"id":identifier,"consent":True}) as reply:
+                self.assertTrue(json.load(reply)["revoked"])
+            self.assertEqual(https.return_value.request.call_args.args,("DELETE","/rooms/"+identifier))
+            self.assertEqual(self.server.mobile_passes,{})
+
+    def test_mobile_mic_requires_local_inference_and_explicit_lan(self):
+        with patch("voxbridge.studio.signaling_installed",return_value=True):
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/signaling-start",{"meetingMic":True})
+            self.assertEqual(error.exception.code,400)
+
     def test_signaling_room_requires_a_running_server(self):
         with self.assertRaises(HTTPError) as error:
             self.request("/api/signaling-room", {})
