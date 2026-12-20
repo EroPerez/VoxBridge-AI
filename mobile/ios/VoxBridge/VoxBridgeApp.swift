@@ -16,7 +16,79 @@ struct LauncherView: View {
     @State private var message = ""
 
     private let navy = Color(red: 6/255, green: 18/255, blue: 38/255)
-    private let blue = Color(red: 3/255, green: 112/255, blue: 249/255)
+    @FocusState private var editing: Bool
+    private let cyan = Color(red: 49/255, green: 196/255, blue: 250/255)
+    private let warning = Color(red: 1, green: 170/255, blue: 187/255)
+
+    private func connect() {
+        guard let components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme == "https", components.host?.isEmpty == false,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              components.path.isEmpty || components.path == "/",
+              let url = components.url else {
+            message = "Usa una dirección HTTPS sin credenciales, rutas ni parámetros."
+            editing = true
+            UIAccessibility.post(notification: .announcement, argument: message)
+            return
+        }
+        message = ""
+        origin = url
+    }
+
+    private var soundMark: some View {
+        Canvas { context, size in
+            let cx = size.width / 2, cy = size.height / 2
+            for i in 0..<16 {
+                let x = 45 + CGFloat(i) * (cx - 50) / 15
+                let h = 2 + 14 * (1 - Double(i) / 16) * abs(sin(Double(i) * 0.64))
+                for center in [cx - x, cx + x] {
+                    let rect = CGRect(x: center - 1, y: cy - CGFloat(h) - 1, width: 2, height: CGFloat(h) * 2 + 2)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 1),
+                                 with: .color(cyan.opacity(Double(160 - i * 9) / 255)))
+                }
+            }
+            let colors = Gradient(colors: [Color(red: 29/255, green: 204/255, blue: 1),
+                                           Color(red: 0, green: 118/255, blue: 236/255)])
+            for (i, height) in [18, 32, 48, 32, 18].enumerated() {
+                let x = cx + CGFloat((i - 2) * 12)
+                let rect = CGRect(x: x - 3.5, y: cy - CGFloat(height + 7) / 2, width: 7, height: CGFloat(height + 7))
+                context.fill(Path(roundedRect: rect, cornerRadius: 3.5),
+                             with: .linearGradient(colors, startPoint: CGPoint(x: x, y: cy - 26),
+                                                   endPoint: CGPoint(x: x, y: cy + 26)))
+            }
+        }.frame(height: 64).accessibilityHidden(true)
+    }
+
+    private var serverCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Conecta a tu servidor").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("Dirección del servidor").font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(red: 193/255, green: 211/255, blue: 235/255))
+                .padding(.top, 18).accessibilityHidden(true)
+            TextField("Dirección del servidor", text: $address,
+                      prompt: Text("https://servidor:9443").foregroundColor(Color(red: 168/255, green: 189/255, blue: 217/255)))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .keyboardType(.URL).submitLabel(.go).onSubmit(connect).focused($editing)
+                .onChange(of: address) { _ in message = "" }
+                .padding(12).frame(minHeight: 52)
+                .background(Color(red: 8/255, green: 24/255, blue: 46/255), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(message.isEmpty ? (editing ? cyan : Color(red: 69/255, green: 105/255, blue: 143/255)) : warning))
+                .padding(.top, 7)
+            if !message.isEmpty {
+                Text(message).font(.footnote).foregroundStyle(warning).padding(.top, 6)
+            }
+            Button(action: connect) {
+                Text("Conectar").font(.headline).frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Color(red: 6/255, green: 101/255, blue: 220/255), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 64/255, green: 156/255, blue: 1)))
+            }.buttonStyle(.plain).padding(.top, 16)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 20)
+        .background(Color(red: 16/255, green: 36/255, blue: 64/255), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(red: 52/255, green: 84/255, blue: 119/255)))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let origin {
@@ -26,30 +98,25 @@ struct LauncherView: View {
                 }.padding(.horizontal).padding(.vertical, 4)
                 CallWebView(origin: origin)
             } else {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("VoxBridge").font(.largeTitle.bold())
-                    Text("Conecta al servidor personal por HTTPS. Comprueba que pertenece a tu equipo o a tu organización.")
-                        .foregroundStyle(.secondary)
-                    TextField("https://voxbridge.example:9443", text: $address)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.URL).padding(14).background(Color(red: 0.075, green: 0.16, blue: 0.27), in: RoundedRectangle(cornerRadius: 10))
-                    Button {
-                        guard let components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-                              components.scheme == "https", components.host != nil,
-                              components.user == nil, components.password == nil,
-                              components.query == nil, components.fragment == nil,
-                              components.path.isEmpty || components.path == "/",
-                              let url = components.url else {
-                            message = "Introduce únicamente el origen HTTPS del servidor."
-                            return
+                GeometryReader { bounds in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            soundMark
+                            Text("VoxBridge").font(.largeTitle.bold()).padding(.top, 8)
+                            Text("Habla sin barreras").font(.body).foregroundStyle(cyan).padding(.top, 2)
+                            serverCard.padding(.top, 32)
+                            Text("Usa solo la dirección HTTPS de tu equipo o de tu organización.")
+                                .font(.subheadline).multilineTextAlignment(.center)
+                                .foregroundStyle(Color(red: 185/255, green: 201/255, blue: 222/255))
+                                .padding(.top, 18)
                         }
-                        message = ""; origin = url
-                    } label: {
-                        Text("Conectar").font(.headline).frame(maxWidth: .infinity).frame(minHeight: 54)
-                    }.buttonStyle(.borderedProminent).tint(blue).clipShape(RoundedRectangle(cornerRadius: 12))
-                    if !message.isEmpty { Text(message).foregroundStyle(.red) }
-                    Spacer()
-                }.padding(24)
+                        .frame(maxWidth: 440).padding(.horizontal, 18).padding(.vertical, 24)
+                        .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                    }.scrollDismissesKeyboard(.interactively)
+                }
+                .background(LinearGradient(colors: [Color(red: 9/255, green: 33/255, blue: 61/255), navy,
+                                                      Color(red: 4/255, green: 16/255, blue: 34/255)],
+                                           startPoint: .top, endPoint: .bottom).ignoresSafeArea())
             }
         }.background(navy.ignoresSafeArea()).preferredColorScheme(.dark)
             .onChange(of: scenePhase) { phase in
