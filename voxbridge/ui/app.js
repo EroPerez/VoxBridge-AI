@@ -825,14 +825,16 @@ async function refreshClone(){
   $("clone-tools").hidden=false;
   try{
     cloneState = await api("clone-status");
-    const eng = cloneState.engine ? "Motor de clonación instalado" : "Motor de clonación no instalado";
+    const packages=cloneState.missing_packages||[];
+    const eng = cloneState.engine ? "Dependencias detectadas" : packages.length?"Falta instalar "+packages.join(", "):"Motor de clonación no instalado";
     const model = cloneState.model ? "modelo XTTS listo" : "modelo XTTS no descargado";
     $("clone-status").textContent = eng + " · " + model + ".";
     $("clone-license").textContent = "Modelo: " + (cloneState.repo||"XTTS") + " · Licencia: " + (cloneState.license||"revisa la licencia antes de usar") + ". La descarga es explícita y se guarda solo en este equipo.";
-    $("clone-install-engine").disabled = clonePending || jobActive || sessionBusy || cloneState.engine;
+    $("clone-install-engine").textContent=cloneState.engine||cloneState.model||cloneState.partial?"Reparar motor XTTS":"Instalar motor de clonación";
+    $("clone-install-engine").disabled = clonePending || jobActive || sessionBusy;
     $("clone-install-model").disabled = clonePending || jobActive || sessionBusy || cloneState.model || !cloneState.engine;
     $("clone-install-model").title = cloneState.engine ? "" : "Instala primero el motor de clonación";
-    if(!cloneState.engine) $("clone-status").textContent += " Empieza instalando el motor.";
+    if(!cloneState.engine) $("clone-status").textContent += " Instala las dependencias para usar esta voz.";
     else if(!cloneState.model) $("clone-status").textContent += " Ahora descarga el modelo (puede pesar varios GB).";
     $("clone-create").disabled = clonePending || jobActive || sessionBusy;
     $("clone-rec-start").disabled = sessionBusy;
@@ -1101,7 +1103,7 @@ $("hex-input").addEventListener("input",refreshHex);
 $("hex-use").onchange=refreshHex;
 $("phone-install-engine").onclick=()=>runPhonemeJob("phoneme-engine","Instalar herramientas de conversión","Se instalarán torch, transformers y onnx en el entorno de VoxBridge para convertir el modelo.","Se descargarán paquetes de Python (pesados). No se envía ninguna grabación.");
 $("phone-create-model").onclick=()=>runPhonemeJob("phoneme-model","Crear modelo fonético","Se descargará el modelo de fonemas wav2vec2 (espeak) desde Hugging Face y se convertirá a ONNX en este equipo.","Revisa la licencia del modelo antes de usarlo. El modelo pesa más de 1 GB y la conversión puede tardar varios minutos. No se envía ninguna grabación.");
-$("clone-install-engine").onclick=()=>runCloneJob("clone-engine","Instalar motor de clonación","Se instalará Coqui TTS en el entorno de VoxBridge para poder clonar voces en local.");
+$("clone-install-engine").onclick=()=>runCloneJob("clone-engine",$("clone-install-engine").textContent,"Se instalarán las dependencias de XTTS que falten y se comprobará que el motor carga. Se conservan tus modelos y perfiles.");
 $("clone-install-model").onclick=()=>runCloneJob("clone-model","Descargar modelo XTTS","Se descargará el modelo XTTS v2 en este equipo. Revisa la licencia antes de usarlo.");
 $("clone-create").onclick=async()=>{
   if(clonePending||jobActive||sessionBusy) return;
@@ -1378,7 +1380,8 @@ $("hex-models").onclick=()=>openStage(value("hex-use"),"engine");
 function missingFor(model,part){
  if(!model)return ["perfil no disponible"];
  return model.missing.filter(x=>x==="manifiesto"||(part==="engine"?x==="Whisper":
-  part==="translation"?x.includes("-"):["Piper","autorización","XTTS","muestra de voz"].includes(x)));
+  part==="translation"?["en-es","es-en"].includes(x):
+  !["Whisper","en-es","es-en"].includes(x)));
 }
 function stageNeeded(use,part){
  if(use==="file")return true;
@@ -1404,7 +1407,7 @@ function checkProfile(id,use){
   const missing=missingFor(model,part);
   if(!missing.length)continue;
   const clone=part==="voice"&&model?.voice==="xtts";
-  next??=part;
+  next??=clone&&model.missing_packages?.length?"clone":part;
   issues.push((clone?"XTTS":part==="voice"?"Voz":part==="engine"?"Transcripción":"Traducción")+" · "+
    missing.map(item=>item==="XTTS"?"modelo":item).join(", "));
  }
@@ -1416,7 +1419,7 @@ function checkProfile(id,use){
  if(issues[0].startsWith("XTTS"))text.textContent+=". Completa Clonación o elige otra voz.";
  const action=document.createElement("button");
  action.className="secondary";
- action.textContent="Revisar "+({voice:"síntesis",engine:"transcripción",translation:"traducción"})[next];
+ action.textContent=next==="clone"?"Reparar XTTS":"Revisar "+({voice:"síntesis",engine:"transcripción",translation:"traducción"})[next];
  action.onclick=()=>openStage(use,next);
  box.append(text,action);
 }

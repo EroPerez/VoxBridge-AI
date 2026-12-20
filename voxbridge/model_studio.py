@@ -6,7 +6,7 @@ import re
 import tempfile
 import shutil
 
-from .providers import load_config, cloud_config_valid
+from .providers import load_config, cloud_config_valid, missing_xtts_packages, XTTS_PACKAGES
 
 PRESETS = {"fast": (1, 1), "balanced": (1, 2), "quality": (4, 4)}
 
@@ -67,7 +67,7 @@ def practice_voices(root, configs, platform):
             continue
         if languages:
             voices.append(dict(id=name, provider=provider, languages=languages,
-                               missing=voice_requirements(spec, base)))
+                               missing=voice_requirements(spec, base) + (missing_xtts_packages() if provider == "xtts" else [])))
     return voices
 
 
@@ -118,7 +118,9 @@ def inventory(root, configs):
                 if not (base / spec["model"] / "model.bin").is_file():
                     missing.append(pair)
         missing.extend(voice_requirements(voice, base))
-        result.append(dict(id=name, engine=engine, hex=hex_engine, missing=missing,
+        packages = missing_xtts_packages() if kind == "xtts" else []
+        missing.extend(packages)
+        result.append(dict(id=name, engine=engine, hex=hex_engine, missing=missing, missing_packages=packages,
                            hybrid=cfg.get("profile") == "hybrid", voice=kind,
                            remoteAsr=cloud.get("asr") is True,
                            remoteTranslation=cloud.get("translation") is True,
@@ -253,18 +255,10 @@ def clone_status(root):
     """Read-only readiness report for local voice cloning (no downloads)."""
     model = root / "models" / "xtts"
     config = model / "config.json"
-    # find_spec avoids importing the heavy stack just to report status, and the cache
-    # refresh lets a pip install made while Studio runs show up immediately.
-    import importlib
-    import importlib.util
-    importlib.invalidate_caches()
-    try:
-        engine = all(importlib.util.find_spec(module) is not None
-                     for module in ("TTS", "torch", "torchaudio", "torchcodec"))
-    except (ImportError, ValueError):
-        engine = False
+    missing = missing_xtts_packages()
     return {
-        "engine": engine,
+        "engine": not missing, "partial": bool(missing) and len(missing) < len(XTTS_PACKAGES),
+        "missing_packages": missing,
         "model": model.is_dir() and config.is_file(),
         "model_dir": str(model),
         "config_path": str(config),
