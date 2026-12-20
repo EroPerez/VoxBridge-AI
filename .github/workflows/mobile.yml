@@ -30,7 +30,7 @@ jobs:
       - run: node tests/mobile_audio.test.mjs
       - run: python -m unittest discover -s tests -p test_mobile_inference.py -v
       - run: python scripts/mobile_browser_smoke.py --screenshots /tmp/voxbridge-mobile-ui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: voxbridge-mobile-ui
@@ -49,7 +49,7 @@ jobs:
           gradle-version: '8.9'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - run: gradle -p mobile/android assembleDebug
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: voxbridge-android-debug
           path: mobile/android/app/build/outputs/apk/debug/*.apk
