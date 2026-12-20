@@ -4,4 +4,4 @@ transformers>=4.40,<6
 onnx>=1.16,<2
 onnxruntime>=1.20,<2
 numpy>=1.26,<3
-huggingface_hub>=0.28,<2
+huggingface_hub>=2.8.0,<3
