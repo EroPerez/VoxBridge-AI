@@ -1,5 +1,6 @@
 """Freeze VoxBridge and bundle local inference libraries, UI and native audio bridge."""
 import argparse
+import importlib.util
 from pathlib import Path
 import subprocess
 import ssl
@@ -25,6 +26,16 @@ def main():
            "--specpath", str(ROOT / "build"),
            "--paths", str(ROOT), "--exclude-module", "TTS", "--exclude-module", "torch",
            "--exclude-module", "tensorflow", "--exclude-module", "transformers"]
+    # Linux takes its icon from the .desktop entry; ELF files cannot embed one.
+    if sys.platform in ("win32", "darwin"):
+        cmd += ["--icon", str(ROOT / "packaging/icons" /
+                              ("voxbridge.icns" if sys.platform == "darwin" else "voxbridge.ico"))]
+    if sys.platform == "win32":
+        cmd += ["--hide-console", "hide-early"]
+    # Native window. Linux bundles Qt, which has no wheels for every architecture.
+    cmd += ["--collect-all", "webview", "--copy-metadata", "pywebview"]
+    if sys.platform.startswith("linux") and importlib.util.find_spec("PyQt6"):
+        cmd += ["--hidden-import", "webview.platforms.qt", "--hidden-import", "qtpy.QtWebEngineWidgets"]
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
         cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
     cmd += ["--add-data", f"{ROOT / 'LICENSE'}:."]

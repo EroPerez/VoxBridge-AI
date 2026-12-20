@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--window", action="store_true", help="also load Studio in the native window")
     args = parser.parse_args()
     exe = args.binary.resolve()
     with tempfile.TemporaryDirectory(prefix="voxbridge-release-") as directory:
@@ -56,6 +57,9 @@ def main():
                     break
             else:
                 raise RuntimeError("Frozen Studio did not start")
+            if args.window:
+                subprocess.run([str(exe), "--vb-run", "voxbridge.desktop_window", "--check"], env=env,
+                               cwd=directory, input=f"{addr}#{token}\n", text=True, check=True, timeout=180)
             with urlopen(addr, timeout=10) as response:
                 assert b"VoxBridge" in response.read()
             with urlopen(Request(addr + "api/status", headers={"X-VoxBridge-Token": token}), timeout=10) as response:

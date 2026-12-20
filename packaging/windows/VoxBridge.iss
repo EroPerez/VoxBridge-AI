@@ -20,6 +20,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 OutputDir=..\..\release-assets
 OutputBaseFilename=voxbridge-setup-{#AppVersion}-windows-{#AppArch}
+SetupIconFile=..\icons\voxbridge.ico
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\VoxBridge.exe

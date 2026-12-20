@@ -21,5 +21,8 @@ if __name__ == "__main__":
         sys.argv = [module, *sys.argv[3:]]
         runpy.run_module(module, run_name="__main__", alter_sys=True)
     else:
+        from voxbridge.desktop_window import detach_console
+        if detach_console(sys.argv[1:]):
+            sys.exit(0)
         from voxbridge.studio import main
         main()

@@ -4,5 +4,10 @@
 -r requirements-voice-vault.txt
 -r requirements-signaling.txt
 sounddevice>=0.5,<0.6; sys_platform == "darwin"
+# Native desktop window. Linux ships Qt; elsewhere the system web view is used.
+pywebview>=6,<7
+qtpy>=2.4,<3; sys_platform == "linux" and platform_machine == "x86_64"
+PyQt6>=6.8,<7; sys_platform == "linux" and platform_machine == "x86_64"
+PyQt6-WebEngine>=6.8,<7; sys_platform == "linux" and platform_machine == "x86_64"
 pyinstaller>=6.12,<7
 PyYAML>=6,<7

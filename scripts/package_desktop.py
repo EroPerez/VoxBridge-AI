@@ -19,8 +19,9 @@ import zipfile
 ARCHES = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64", "ARM64": "arm64"}
 DEB_ARCH = {"x64": "amd64", "arm64": "arm64"}
 RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
+ICON_SVG = Path(__file__).resolve().parents[1] / "voxbridge/ui/favicon.svg"
 DESKTOP_ENTRY = ("[Desktop Entry]\nType=Application\nName=VoxBridge\nExec=/opt/voxbridge/VoxBridge\n"
-                 "Terminal=true\nCategories=AudioVideo;Utility;\n")
+                 "Terminal=false\nIcon=voxbridge\nStartupWMClass=VoxBridge\nCategories=AudioVideo;Utility;\n")
 
 
 def version_ok(version):
@@ -63,6 +64,7 @@ cp -a {stage}/. %{{buildroot}}/
 /opt/voxbridge
 /usr/bin/voxbridge
 /usr/share/applications/voxbridge.desktop
+/usr/share/icons/hicolor/scalable/apps/voxbridge.svg
 """
 
 
@@ -74,6 +76,8 @@ def stage_linux_tree(src, root):
     (bin_dir / "voxbridge").symlink_to("/opt/voxbridge/VoxBridge")
     applications = root / "usr/share/applications"; applications.mkdir(parents=True)
     (applications / "voxbridge.desktop").write_text(DESKTOP_ENTRY)
+    icons = root / "usr/share/icons/hicolor/scalable/apps"; icons.mkdir(parents=True)
+    shutil.copy2(ICON_SVG, icons / "voxbridge.svg")
 
 
 def build_deb(src, dest, name, version, arch):
@@ -116,9 +120,12 @@ def build_macos(src, dest, name, version):
         shutil.copytree(built, root / "VoxBridge.app", symlinks=True)
         app = root / "VoxBridge.app/Contents"
         short = version.split("-")[0]
+        icons = sorted((app / "Resources").glob("*.icns"))
+        if len(icons) != 1:
+            raise RuntimeError("Expected one application icon in the bundle")
         with (app / "Info.plist").open("wb") as file:
             plistlib.dump({"CFBundleExecutable": "VoxBridge", "CFBundleIdentifier": "com.voxbridge.desktop",
-                "CFBundleName": "VoxBridge", "CFBundlePackageType": "APPL",
+                "CFBundleName": "VoxBridge", "CFBundlePackageType": "APPL", "CFBundleIconFile": icons[0].name,
                 "CFBundleShortVersionString": short, "CFBundleVersion": short,
                 "NSMicrophoneUsageDescription": "VoxBridge processes authorized call audio.",
                 "LSMinimumSystemVersion": "13.0"}, file)
