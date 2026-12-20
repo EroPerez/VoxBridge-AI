@@ -23,6 +23,26 @@ synthetic test content only. Compare these with the concept before calling the
 implementation pixel-perfect.
 No sample transcript is shown inside a real call.
 
+## Mobile home and server settings
+
+The Android and iOS launchers open on the home screen without network or
+microphone access. Choose **Configuración** to save a trusted HTTPS origin
+in application preferences. Saving does not test connectivity. **Olvidar
+servidor** removes the saved address. Room IDs and peer tokens do not belong
+in this field.
+
+- **Llamada VoxBridge** opens the room form on the displayed server. On
+  first use, **Guardar y conectar** sets the address and opens that form.
+- **Asistir a una reunión** points to the meeting provider's caption guides
+  in an external browser. It does not join or capture an external meeting.
+- **Escuchar y traducir** explains how to use desktop playback translation.
+  It does not capture another mobile app.
+
+Device acceptance: launch offline, cancel setup, reject HTTP and credentials,
+save a valid HTTPS origin without connecting, restart and verify the address,
+open the call form, exit, forget the address and verify setup returns. Confirm
+both guides work without microphone permission and no WebView opens on startup.
+
 ## Privacy and processing modes
 
 Raw WebRTC audio is sent peer-to-peer, with no central media relay. By
