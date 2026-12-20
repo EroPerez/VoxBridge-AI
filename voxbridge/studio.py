@@ -17,6 +17,7 @@ import shutil
 import re
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -831,6 +832,7 @@ class Server(ThreadingHTTPServer):
         self.signaling_child = None
         self.signaling_thread = None
         self.signaling_meta = {}
+        self.mobile_passes = {}
         self.signaling_admin = ""
         self.signaling_errors = deque(maxlen=8)
         self.signaling_error = ""
@@ -1023,6 +1025,10 @@ class Server(ThreadingHTTPServer):
                       "error": None if running else (self.signaling_error or None),
                       "lanIp": lan_ip()}
             result.update(self.signaling_meta)
+            self.mobile_passes = {k:v for k,v in self.mobile_passes.items()
+                                  if running and v["until"] > time.monotonic()}
+            result["passes"] = [{"id":k,"kind":v["kind"],"expires":v["expires"]}
+                                for k,v in self.mobile_passes.items()]
         return result
 
     def start_signaling(self, data):
@@ -1057,6 +1063,9 @@ class Server(ThreadingHTTPServer):
                                      "Instálala desde la tarjeta de Servidor local (locks/cert.txt).")
                 cert, key, ca = (str(path) for path in local_certificates(address))
         inference = data.get("inference") or ""
+        microphone = data.get("meetingMic") is True
+        if microphone and (not sys.platform.startswith("linux") or not inference or address.is_loopback):
+            raise ValueError("El micrófono móvil requiere Linux, acceso por red local y un perfil local")
         if inference:
             if inference not in CONFIGS:
                 raise ValueError("Selecciona un perfil conocido")
@@ -1066,6 +1075,7 @@ class Server(ThreadingHTTPServer):
         with self.signaling_lock:
             if self.signaling_child is not None and self.signaling_child.poll() is None:
                 raise ValueError("El servidor de llamadas ya está en ejecución")
+            self.mobile_passes.clear()
             self._remove_signaling_token()
             token_path = ROOT / SIGNALING_TOKEN
             token = secrets.token_urlsafe(48)
@@ -1081,6 +1091,8 @@ class Server(ThreadingHTTPServer):
                 cmd += ["--ca-pem", ca]
             if inference:
                 cmd += ["--inference-config", str(ROOT / CONFIGS[inference])]
+            if microphone:
+                cmd.append("--meeting-mic")
             self.signaling_errors.clear()
             self.signaling_error = ""
             child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.DEVNULL,
@@ -1090,9 +1102,11 @@ class Server(ThreadingHTTPServer):
             self.signaling_thread.start()
             self.signaling_child = child
             self.signaling_admin = token
-            scheme = "http" if address.is_loopback else "https"
+            scheme = "https" if cert else "http"
             origin = f"{scheme}://{address}:{port}"
             self.signaling_meta = {"port": port, "bind": str(address), "origin": origin,
+                                   "meetingMic": microphone, "inference": inference,
+                                   "mobileAccess": bool(inference and not address.is_loopback),
                                    "caUrl": origin + "/ca.crt" if ca else None,
                                    "url": f"{origin}/mobile/"}
         return self.signaling_status()
@@ -1131,6 +1145,60 @@ class Server(ThreadingHTTPServer):
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 child.kill()
+
+    def mobile_pass(self, data, revoke=False):
+        """Exchange a Studio action for a scoped pass. Never return the admin token."""
+        if not isinstance(data, dict) or data.get("consent") is not True:
+            raise ValueError("Confirma la operación del pase")
+        with self.signaling_lock:
+            self._reap_signaling()
+            meta = self.signaling_meta
+            admin = self.signaling_admin
+            if not admin or not meta.get("mobileAccess"):
+                raise ValueError("Inicia el servidor en la red local con un perfil de traducción")
+            if revoke:
+                identifier = data.get("id")
+                if not isinstance(identifier, str) or identifier not in self.mobile_passes:
+                    raise ValueError("Pase desconocido o caducado")
+                path = "/rooms/" + identifier
+            else:
+                kind = data.get("kind")
+                if kind not in ("listener","mic") or (kind == "mic" and not meta.get("meetingMic")):
+                    raise ValueError("El servidor no admite este tipo de pase")
+                path = "/listeners" if kind == "listener" else "/meeting-mics"
+            ca = ROOT / "certs/local-ca.pem" if meta.get("caUrl") else None
+            try:
+                context = ssl.create_default_context(cafile=str(ca) if ca else None)
+                conn = http.client.HTTPSConnection(meta["bind"], meta["port"], timeout=8, context=context)
+                try:
+                    conn.request("DELETE" if revoke else "POST", path,
+                                 headers={"Authorization":"Bearer " + admin})
+                    response = conn.getresponse()
+                    if response.status != (200 if revoke else 201):
+                        raise ValueError("El servidor rechazó la operación del pase")
+                    result = json.loads(response.read(16384))
+                finally:
+                    conn.close()
+            except (OSError, http.client.HTTPException, json.JSONDecodeError):
+                raise ValueError("Comprueba que el servidor esté listo y su certificado sea válido") from None
+            if not isinstance(result, dict):
+                raise ValueError("Respuesta de pase no válida")
+            if revoke:
+                if result.get("closed") is not True:
+                    raise ValueError("No se pudo confirmar la revocación")
+                self.mobile_passes.pop(identifier)
+                return {"revoked": True}
+            identifier = result.get("room")
+            credentials = result.get("credentials")
+            secret = credentials.get(kind) if isinstance(credentials, dict) else None
+            ttl = result.get("expires_in")
+            if (not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{32}", identifier)
+                    or not isinstance(secret, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{43}",secret)
+                    or type(ttl) is not int or not 1 <= ttl <= 1200):
+                raise ValueError("Respuesta de pase no válida")
+            expires = int(time.time()) + ttl
+            self.mobile_passes[identifier] = dict(kind=kind, until=time.monotonic()+ttl, expires=expires)
+            return {"id":identifier,"pass":identifier+"."+secret,"expires":expires}
 
     def create_room(self):
         """Create a call room on the running signaling server (UI-only flow)."""
@@ -1361,6 +1429,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.server.start_signaling(data))
             if action == "signaling-stop":
                 return self.reply(200, self.server.stop_signaling())
+            if action in ("mobile-pass","mobile-revoke"):
+                return self.reply(200, self.server.mobile_pass(data, revoke=action == "mobile-revoke"))
             if action == "signaling-room":
                 return self.reply(200, self.server.create_room())
             if action == "signaling-install":

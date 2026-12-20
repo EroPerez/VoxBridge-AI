@@ -1440,7 +1440,65 @@ function showSignalingError(message){
  box.textContent=message||"";
  box.hidden=!message;
 }
+let passTimer, passBusy=false;
+function clearPass(){
+ clearTimeout(passTimer);
+ $("mobile-secret").textContent="";
+ $("mobile-ticket").hidden=true;
+}
+$("mobile-hide").onclick=clearPass;
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearPass();});
+$("mobile-copy").onclick=async()=>{
+ try{
+  await navigator.clipboard.writeText($("mobile-secret").textContent);
+  clearPass();
+  $("mobile-feedback").textContent="Pase copiado. Compártelo solo con tu dispositivo.";
+ }catch{$("mobile-feedback").textContent="Selecciona el pase y cópialo manualmente.";}
+};
+function renderPasses(sig){
+ $("mobile-mic-option").hidden=!info?.platform?.startsWith("linux");
+ $("mobile-access").hidden=!(sig.running&&sig.mobileAccess);
+ $("mobile-send").hidden=!sig.meetingMic;
+ if($("mobile-access").hidden)clearPass();
+ const list=$("mobile-passes");
+ list.replaceChildren();
+ for(const entry of sig.passes||[]){
+  const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");
+  const kind=entry.kind==="mic"?"Micrófono":"Escucha";
+  row.className="server-actions";
+  name.textContent=kind+" · "+entry.id.slice(0,6)+" · Caduca a las "+new Date(entry.expires*1000).toLocaleTimeString();
+  button.type="button";button.className="secondary";button.textContent="Revocar";
+  button.setAttribute("aria-label","Revocar "+kind+" "+entry.id.slice(0,6));
+  button.onclick=()=>changePass(entry.kind,entry.id);
+  row.append(name,button);list.append(row);
+ }
+}
+async function changePass(kind,id){
+ if(passBusy)return;
+ const mic=kind==="mic";
+ const ok=await askConfirmation({
+  title:id?"¿Revocar el pase "+id.slice(0,6)+"?":mic?"¿Permitir el envío de voz al PC?":"¿Permitir la escucha desde el móvil?",
+  description:id?"El pase dejará de funcionar y se cerrará su conexión.":mic?"Quien tenga este pase podrá enviar voz traducida al micrófono virtual del PC durante 20 minutos.":"El pase permite traducir audio con los modelos de este equipo durante 20 minutos.",
+  accept:id?"Revocar":"Crear pase"
+ });
+ if(!ok||passBusy)return;
+ passBusy=true;clearPass();
+ try{
+  const result=await api(id?"mobile-revoke":"mobile-pass",id?{id,consent:true}:{kind,consent:true});
+  await refreshServer();
+  if(!id&&!document.hidden&&!$("mobile-access").hidden){
+   $("mobile-secret").textContent=result.pass;
+   $("mobile-ticket").hidden=false;
+   passTimer=setTimeout(clearPass,60000);
+  }
+  $("mobile-feedback").textContent=id?"Pase revocado.":"Pase creado.";
+ }catch(e){$("mobile-feedback").textContent=e.message;}
+ finally{passBusy=false;}
+}
+$("mobile-listener").onclick=()=>changePass("listener");
+$("mobile-send").onclick=()=>changePass("mic");
 function signalingUi(sig){
+ renderPasses(sig);
  $("signaling-tag").textContent=sig.installed?(sig.running?"En ejecución":"Detenido"):"No instalado";
  $("signaling-install").hidden=!!sig.installed;
  $("signaling-form").hidden=!sig.installed||!!sig.running;
@@ -1489,14 +1547,14 @@ $("server-copy").onclick=async()=>{
 $("signaling-expose").onchange=()=>{$("signaling-tls").hidden=!$("signaling-expose").checked;};
 $("signaling-start").onclick=()=>{
  const expose=$("signaling-expose").checked;
- const body={port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
+ const body={meetingMic:$("mobile-mic").checked,port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
  if(expose){
   body.expose=true;body.bind=value("signaling-bind").trim();
   if(!body.bind){showSignalingError("Completa la dirección IPv4 del equipo.");return;}
  }
  signalingAction("signaling-start",body);
 };
-$("signaling-stop").onclick=()=>signalingAction("signaling-stop",{});
+$("signaling-stop").onclick=()=>{clearPass();$("mobile-mic").checked=false;signalingAction("signaling-stop",{});};
 $("signaling-install-run").onclick=async()=>{
  const status=$("signaling-install-status");
  status.textContent="Instalando…";
