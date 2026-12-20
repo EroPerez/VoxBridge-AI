@@ -52,7 +52,8 @@ class CloneInstallerTests(unittest.TestCase):
                 installer.main([])
             run.assert_not_called()
 
-    def test_install_and_verify_use_same_interpreter(self):
+    @patch("voxbridge.providers.missing_xtts_packages", return_value=[])
+    def test_install_and_verify_use_same_interpreter(self, _packages):
         with patch.object(installer, "check_environment"), \
                 patch.object(installer.subprocess, "run") as run:
             self.assertEqual(installer.main([]), 0)
@@ -64,18 +65,20 @@ class CloneInstallerTests(unittest.TestCase):
         self.assertEqual(commands[1][1:], ["-m", "pip", "check"])
         self.assertIn("TTS.tts.models.xtts", commands[2][-1])
 
-    def test_check_does_not_install(self):
+    @patch("voxbridge.providers.missing_xtts_packages", return_value=[])
+    def test_check_does_not_install(self, _packages):
         with patch.object(installer, "check_environment"), \
                 patch.object(installer.subprocess, "run") as run:
             installer.main(["--check"])
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][1], "-c")
 
-    def test_failed_import_is_not_success(self):
+    @patch("voxbridge.providers.missing_xtts_packages", return_value=[])
+    def test_failed_import_is_not_success(self, _packages):
         with patch.object(installer, "check_environment"), \
                 patch.object(installer.subprocess, "run",
                              side_effect=subprocess.CalledProcessError(1, ["python"])):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaisesRegex(RuntimeError, "la importación falló"):
                 installer.main(["--check"])
 
     def test_partial_engine_is_not_installed(self):
