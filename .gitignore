@@ -30,3 +30,5 @@ ice-private.json
 /release-assets/
 /.studio-preferences.json
 /configs/*.session
+# Studio voice profiles contain local recording paths and consent.
+/configs/clone-*.json
