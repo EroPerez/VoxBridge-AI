@@ -357,6 +357,10 @@ def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
             if st is None or st.waiting or outputs[ch] is None or not pending[ch]:return
             try:sel.register(outputs[ch].stdin,selectors.EVENT_WRITE,("write",ch))
             except KeyError:pass
+        def detach_write(ch):
+            if outputs[ch] is None:return
+            try:sel.unregister(outputs[ch].stdin)
+            except (KeyError,ValueError):pass
         for st in streams:
             if st.capture:
                 os.set_blocking(st.proc.stdout.fileno(),False)
@@ -404,16 +408,17 @@ def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
                     st.last_try=now
                     try:revive(st,now)
                     except BridgeError:pass # endpoint not rebuilt yet; keep waiting
-            for buffer in pending:buffer.check()
+            for ch,buffer in enumerate(pending):
+                buffer.check()
+                if not buffer:detach_write(ch)
             if now-last_check>=0.5:
                 pulse.validate_routes(expected)
                 last_check=now
             if processor is not None:
-                for ch,audio in processor.drain():
+                for item in processor.drain():
+                    ch,audio=item
                     if outputs[ch] is None:raise BridgeError("Unexpected output on the disabled route")
-                    if len(pending[ch])+len(audio)>16000*2*25:
-                        raise BridgeError("Synthesized playback backlog; stopping")
-                    pending[ch].extend(audio)
+                    pending[ch].extend(audio,phrase=getattr(item,"phrase",None))
                     attach_write(ch)
             for key,_ in sel.select(0.05):
                 kind,ch=key.data
@@ -429,13 +434,12 @@ def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
                         routed=core.route(ch,echo.capture(frame) if echo is not None and ch==0 else frame)
                         if processor is None:pending[ch].extend(routed)
                         else:pending[ch].extend(processor.accept(ch,routed))
-                        limit=MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25
-                        if len(pending[ch])>limit:
-                            raise BridgeError("Playback stalled; stopping instead of replaying old audio")
-                    if pending[ch]: attach_write(ch)
+                    attach_write(ch) if pending[ch] else detach_write(ch)
                 else:
                     payload=pending[ch].peek(FRAME_BYTES*8)
-                    if not payload: continue
+                    if not payload:
+                        detach_write(ch)
+                        continue
                     try: count=os.write(key.fd,payload)
                     except BlockingIOError: continue
                     except BrokenPipeError: continue # reader died; the death check reconnects it
@@ -446,7 +450,7 @@ def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
                         raise BridgeError("Audio playback ended")
                     if echo is not None and ch==1:echo.rendered(payload[:count])
                     pending[ch].consume(count)
-                    if not pending[ch]: sel.unregister(key.fileobj)
+                    if not pending[ch]: detach_write(ch)
 
 def run(args):
     pulse=Pulse(local_server())

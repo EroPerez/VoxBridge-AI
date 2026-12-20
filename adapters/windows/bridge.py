@@ -54,12 +54,12 @@ def loop(audio,processor,stopping=lambda:False,echo=None):
                 frame=audio.take(ch)
                 if frame is None:break
                 pending[ch].extend(processor.accept(ch,echo.capture(frame) if echo is not None and ch==0 else frame))
-        for ch,pcm in processor.drain():
+        for item in processor.drain():
+            ch,pcm=item
             # Pad only the end of one synthesized phrase to the native frame boundary.
-            pending[ch].extend(pcm+bytes((-len(pcm))%FRAME))
+            pending[ch].extend(pcm+bytes((-len(pcm))%FRAME),
+                               phrase=getattr(item,"phrase",None))
         for ch in (0,1):
-            limit=FRAME*8 if processor.routes[ch].mode in ("original","captions") else CAPACITY
-            if len(pending[ch])>limit:raise RuntimeError("Playback backlog; session stopped")
             while len(pending[ch])>=FRAME:
                 frame=pending[ch].peek(FRAME)
                 if not audio.submit(ch,frame):break
