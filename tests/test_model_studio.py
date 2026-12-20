@@ -28,7 +28,9 @@ class ModelStudioTest(unittest.TestCase):
             self.assertEqual(voice_requirements(piper, root), [])
             voice = dict(provider="xtts", model=".", config="config.json", reference_vault="vault")
             self.assertEqual(voice_requirements(voice, root), ["autorización", "XTTS", "muestra de voz"])
-            (root / "config.json").touch()
+            (root / "config.json").write_text("{}")
+            (root / "model.pth").write_bytes(b"weights")
+            (root / "vocab.json").write_text("{}")
             (root / "vault").touch()
             self.assertEqual(voice_requirements(voice, root), ["autorización"])
             voice["consent"] = "own_or_authorized_voice"
@@ -403,10 +405,19 @@ class XttsListingTests(unittest.TestCase):
             self.assertTrue(item["external"])
             (root / "models" / "xtts").mkdir()
             (root / "models" / "xtts" / "config.json").write_text("{}")
-            (root / "models" / "xtts" / "model.pth").write_bytes(b"x" * 10)
+            from voxbridge.model_studio import clone_status
+            folder = root / "models" / "xtts"
+            for name in ("vocab.json", "model.pth"):
+                self.assertFalse(clone_status(root)["model"])
+                self.assertFalse(next(x for x in bundle_info(root)["items"] if x["id"] == "xtts")["complete"])
+                (folder / name).write_bytes(b"x" * 10)
+            self.assertTrue(clone_status(root)["model"])
+            (folder / "model.pth").write_bytes(b"")
+            self.assertFalse(clone_status(root)["model"])
+            (folder / "model.pth").write_bytes(b"x" * 10)
             item = [x for x in bundle_info(root)["items"] if x["id"] == "xtts"][0]
             self.assertTrue(item["installed"] and item["complete"])
-            self.assertEqual(item["bytes"], 12)
+            self.assertEqual(item["bytes"], 22)
 
     def test_clone_model_downloads_into_models_xtts(self):
         from voxbridge.studio import Server, ROOT
@@ -433,7 +444,26 @@ class XttsListingTests(unittest.TestCase):
                 delete_clone_profile(root, "clone-nadie")
             self.assertEqual(delete_clone_profile(root, "clone-mi-voz"), {"removed": "clone-mi-voz"})
             self.assertFalse((root / "configs" / "clone-mi-voz.json").exists())
-            self.assertEqual([p["id"] for p in clone_profiles(root)], ["clone-fake"])
+            self.assertEqual(clone_profiles(root), [])
+            self.assertTrue(ref.is_file())
+            self.assertTrue((root / "configs" / "clone-fake.json").exists())
+
+    def test_profile_alias_cannot_remove_another_voice(self):
+        from voxbridge.model_studio import clone_profiles, delete_clone_profile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "configs"
+            folder.mkdir()
+            original = folder / "voice-clone.example.json"
+            original.write_text('{"tts":{"provider":"xtts"}}')
+            try:
+                (folder / "clone-alias.json").symlink_to(original)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            self.assertEqual(clone_profiles(root), [])
+            with self.assertRaises(ValueError):
+                delete_clone_profile(root, "clone-alias")
+            self.assertTrue(original.is_file())
 
     def test_inventory_lists_verified_phoneme_model(self):
         with tempfile.TemporaryDirectory() as directory:
