@@ -206,6 +206,7 @@ footer{margin-top:9px}
  grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));
  gap:16px;
  max-width:1200px;
+ align-items:start;
 }
 #practice .workspace{
  display:flex;flex-direction:column;min-width:0;max-width:none;
@@ -227,6 +228,14 @@ footer{margin-top:9px}
 #practice audio{width:100%;min-width:0;margin-top:12px}
 #phone-result:not(:empty){max-height:240px;overflow:auto;margin-top:12px}
 #voice-help:empty{margin:0}
+.phone-create{margin-top:14px}
+.phone-create p{margin:7px 0 0}
+.phone-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.phone-actions .secondary{flex:1 1 auto;min-height:40px;padding:9px 12px;white-space:normal;text-align:center}
+#phone-job{margin-top:10px;padding:10px 12px;background:var(--sunken);border:1px solid var(--line-strong);border-radius:var(--r-inner);color:var(--note-ink);font-size:var(--fs-caption);line-height:1.5;overflow-wrap:anywhere}
+#phone-job.path-error{background:#402634;border-color:#804c63;color:#ffc1cd}
+[data-theme=light] #phone-job{background:#f2f6ff;border-color:#c9d6f2;color:#33507c}
+[data-theme=light] #phone-job.path-error{background:#ffe9ec;border-color:#e5b3bd;color:#8c1f2f}
 @media(min-width:761px) and (max-width:1199px){
  .nav{font-size:var(--fs-caption);gap:6px;padding-inline:5px}
  .nav span{width:17px}
