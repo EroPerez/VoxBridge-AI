@@ -23,6 +23,16 @@ class ReleaseRuntimeTests(unittest.TestCase):
             route = build_command("hex", {"input": "test.wav"})
             self.assertEqual(route[:4], [runtime.sys.executable, "--vb-run", "voxbridge", "hex-import"])
 
+    def test_phoneme_creation_child_is_allowed(self):
+        args = ("--destination", "models/phoneme", "--consent")
+        command = runtime.command("scripts.create_phoneme_model", *args)
+        self.assertEqual(command[0], runtime.sys.executable)
+        self.assertTrue(command[1].endswith("scripts/create_phoneme_model.py"))
+        self.assertEqual(command[2:], list(args))
+        with patch.object(runtime.sys, "frozen", True, create=True):
+            self.assertEqual(runtime.command("scripts.create_phoneme_model", *args),
+                             [runtime.sys.executable, "--vb-run", "scripts.create_phoneme_model", *args])
+
     def test_writable_data_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

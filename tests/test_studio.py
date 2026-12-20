@@ -7,7 +7,9 @@ import time
 import wave
 import io
 import threading
+import tempfile
 import unittest
+from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from unittest.mock import patch
@@ -43,6 +45,63 @@ class StudioTest(unittest.TestCase):
             headers["Origin"] = self.server.origin
         return urlopen(Request(self.server.origin + "/api/translate-file", data=payload,
                                headers=headers), timeout=8)
+
+    def test_phoneme_model_job_uses_allowed_child_and_releases_lock(self):
+        # Substitute inference/download only, not the command dispatcher: the
+        # missing allowlist entry originally stopped this request with HTTP 400.
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("importlib.util.find_spec", return_value=object()), \
+                patch("voxbridge.studio.subprocess.Popen") as popen:
+            process = popen.return_value.__enter__.return_value
+            progress = []
+            def lines():
+                yield "checkpoint: 43%|####      |\n"
+                progress.append(self.server.model_job["message"])
+                yield "Loading weights: 72%|#######   |\n"
+                progress.append(self.server.model_job["message"])
+                yield "Converting to ONNX\n"
+                yield "Verifying phoneme model\n"
+            process.stdout = lines()
+            process.wait.return_value = 0
+            with self.request("/api/manage-models",
+                              dict(operation="phoneme-model", consent=True)) as response:
+                self.assertEqual(response.status, 200)
+            self.assertTrue(self.server.speech_lock.acquire(timeout=4))
+            self.server.speech_lock.release()
+            self.assertEqual(self.server.model_job["state"], "done")
+            self.assertEqual(progress, ["Descargando… 43 %", "Cargando pesos… 72 %"])
+            self.assertEqual(self.server.model_job["target"], str(Path(tmp) / "models/phoneme"))
+            command = popen.call_args.args[0]
+            self.assertTrue(command[1].endswith("scripts/create_phoneme_model.py"))
+            self.assertIn("--consent", command)
+
+    def test_phoneme_failure_preserves_actionable_error_and_unlocks(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("importlib.util.find_spec", return_value=object()), \
+                patch("voxbridge.studio.subprocess.Popen") as popen:
+            process = popen.return_value.__enter__.return_value
+            process.stdout = iter(["Install failed: download interrupted; retry\n"])
+            process.wait.return_value = 1
+            with self.request("/api/manage-models",
+                              dict(operation="phoneme-model", consent=True)):
+                pass
+            self.assertTrue(self.server.speech_lock.acquire(timeout=4))
+            self.server.speech_lock.release()
+            self.assertEqual(self.server.model_job["state"], "error")
+            self.assertIn("download interrupted", self.server.model_job["message"])
+
+    def test_phoneme_download_requires_consent_and_installed_tools(self):
+        with patch("voxbridge.studio.subprocess.Popen") as popen:
+            with self.assertRaises(HTTPError):
+                self.request("/api/manage-models", dict(operation="phoneme-model"))
+            with patch("importlib.util.find_spec", return_value=None):
+                with self.assertRaises(HTTPError) as error:
+                    self.request("/api/manage-models", dict(operation="phoneme-model", consent=True))
+                self.assertIn("herramientas", json.loads(error.exception.read())["error"])
+            popen.assert_not_called()
+        self.assertFalse(self.server.speech_lock.locked())
 
     def test_file_transfer_is_authenticated_and_requires_cloud_permission(self):
         for origin, token in [(False, True), (True, False)]:
