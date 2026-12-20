@@ -1,12 +1,18 @@
 version: 2
 updates:
-  # Weekly updates of the requirements-*.txt range files. Dependabot only sees
-  # files whose name contains "requirements"; the hashed locks/ directory is
-  # deliberately invisible to it so a bot can never half-update a pinned,
-  # hashed lock. Locks are refreshed by scripts/update_locks.py (the
-  # "Dependency supply chain" workflow opens a PR when they drift).
+  # Weekly updates of the requirements-*.txt range files. locks/ is excluded so
+  # a bot can never half-update a pinned, hashed lock; locks are refreshed by
+  # scripts/update_locks.py (the "Dependency supply chain" workflow opens a PR
+  # when they drift). Major versions are upgraded by hand: they need code or
+  # supported-Python changes.
   - package-ecosystem: "pip"
     directory: "/"
+    exclude-paths:
+      - "locks/**"
+    versioning-strategy: "increase-if-necessary"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
