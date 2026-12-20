@@ -27,6 +27,7 @@ def main():
            "--exclude-module", "tensorflow", "--exclude-module", "transformers"]
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
         cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
+    cmd += ["--add-data", f"{ROOT / 'LICENSE'}:."]
     # Preserve a host Python's rejected-CA policy if it includes one.
     trust_policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
     if trust_policy.is_file():

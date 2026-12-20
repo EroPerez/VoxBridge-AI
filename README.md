@@ -210,6 +210,44 @@ Opciones adicionales del instalador: `--clone` (motor de clonación XTTS),
 `--voice-vault`, `--cloud`, `--signaling` (servidor de llamadas móviles).
 La guía completa está en [docs/install-desktop.md](docs/install-desktop.md).
 
+#### Instalación manual desde el código
+
+Si prefieres instalar las dependencias a mano, usa los locks con hashes
+(`locks/*.txt`): están completamente fijados y `--require-hashes` verifica el
+SHA-256 de cada paquete contra PyPI. Los `requirements-*.txt` son solo la
+entrada editable de rangos que usa el generador; no los instales directamente.
+
+```sh
+# 1. Entorno virtual con CPython 3.11 o 3.12
+python3.12 -m venv .venv
+. .venv/bin/activate          # Windows: .venv\Scripts\activate
+
+# 2. Stack base (obligatorio)
+python -m pip install --require-hashes -r locks/local.txt
+python -m pip check
+
+# 3. Opcionales: instala solo los locks de las funciones que vayas a usar
+python -m pip install --require-hashes -r locks/pronunciation.txt  # evaluación de pronunciación
+python -m pip install --require-hashes -r locks/voice-vault.txt    # perfil de voz cifrado
+python -m pip install --require-hashes -r locks/clone.txt          # clonación XTTS
+python -m pip install --require-hashes -r locks/cloud.txt          # proveedores en la nube
+python -m pip install --require-hashes -r locks/signaling.txt      # señalización de llamadas móviles
+python -m pip install --require-hashes -r locks/model-install.txt  # descarga/verificación de modelos
+# Salida de audio por plataforma:
+#   macOS:   python -m pip install --require-hashes -r locks/macos.txt
+#   Windows: python -m pip install --require-hashes -r locks/windows.txt
+
+# 4. Comprobar e iniciar
+python scripts/check_install.py
+./VoxBridge.sh                # Windows: .\VoxBridge.cmd
+# o directamente: python -m voxbridge.studio
+```
+
+Los locks cubren Linux, macOS y Windows en x64 y arm64 con CPython 3.11;
+`locks/clone.txt` y `locks/phoneme.txt` requieren macOS 14 o superior en
+Apple Silicon. Detalles y regeneración tras cambiar un rango:
+[locks/README.md](locks/README.md).
+
 ### Estado actual (honesto, 0.2.0)
 
 - ✅ **Linux:** verificado con hardware real, incluida recuperación Bluetooth
@@ -274,6 +312,44 @@ Requires **CPython 3.12** (3.11 supported; 3.13+ not qualified). See the
 [desktop installation guide](docs/install-desktop.md) for all platforms and
 optional features (`--clone`, `--voice-vault`, `--cloud`, `--signaling`).
 
+#### Manual install from source
+
+To install the dependencies by hand, use the hashed locks (`locks/*.txt`):
+they are fully pinned and `--require-hashes` verifies each package's SHA-256
+against PyPI. The `requirements-*.txt` files are only the editable range
+inputs used by the generator; do not install them directly.
+
+```sh
+# 1. Virtual environment with CPython 3.11 or 3.12
+python3.12 -m venv .venv
+. .venv/bin/activate          # Windows: .venv\Scripts\activate
+
+# 2. Base stack (required)
+python -m pip install --require-hashes -r locks/local.txt
+python -m pip check
+
+# 3. Optional: install only the locks for the features you use
+python -m pip install --require-hashes -r locks/pronunciation.txt  # pronunciation assessment
+python -m pip install --require-hashes -r locks/voice-vault.txt    # encrypted voice profile
+python -m pip install --require-hashes -r locks/clone.txt          # XTTS voice cloning
+python -m pip install --require-hashes -r locks/cloud.txt          # cloud providers
+python -m pip install --require-hashes -r locks/signaling.txt      # mobile call signaling
+python -m pip install --require-hashes -r locks/model-install.txt  # model download/verification
+# Platform audio output:
+#   macOS:   python -m pip install --require-hashes -r locks/macos.txt
+#   Windows: python -m pip install --require-hashes -r locks/windows.txt
+
+# 4. Check and launch
+python scripts/check_install.py
+./VoxBridge.sh                # Windows: .\VoxBridge.cmd
+# or directly: python -m voxbridge.studio
+```
+
+The locks cover Linux, macOS and Windows on x64 and arm64 with CPython 3.11;
+`locks/clone.txt` and `locks/phoneme.txt` require macOS 14+ on Apple Silicon.
+Details and how to regenerate after editing a range:
+[locks/README.md](locks/README.md).
+
 ### Current status (honest, 0.2.0)
 
 - ✅ **Linux:** validated on real hardware, including Bluetooth recovery and
@@ -297,5 +373,12 @@ optional features (`--clone`, `--voice-vault`, `--cloud`, `--signaling`).
 
 ### Ownership
 
-Private repository; project license not yet selected. External components
-retain their own licenses. No third-party model weights are bundled.
+Copyright (C) 2026 Erodis Pérez Michel.
+
+VoxBridge is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed WITHOUT ANY WARRANTY. See [LICENSE](LICENSE).
+
+External components retain their own licenses; compiled desktop packages include
+Piper (GPL-3.0-or-later). No third-party model weights are bundled.

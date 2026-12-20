@@ -48,7 +48,7 @@ Name: voxbridge
 Version: {ver}
 Release: {release}
 Summary: VoxBridge local voice assistant
-License: Proprietary
+License: GPL-3.0-or-later
 BuildArch: {RPM_ARCH[arch]}
 AutoReqProv: no
 Requires: pulseaudio-utils
