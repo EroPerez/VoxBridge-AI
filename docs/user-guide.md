@@ -77,7 +77,7 @@ Para usar Hex en directo, pulsa **Consultar modelos** y comprueba su API.
 La lista muestra disponibilidad, no confirma que haya un modelo activo ni
 que su idioma sea correcto. Elige llamadas o contenido y abre Model Studio.
 Solo al seleccionar la tarjeta Hex se cambia la transcripción del destino.
-Con aislamiento estricto se bloquean las consultas y la transcripción de Hex.
+Con aislamiento de red estricto se bloquean las consultas y la transcripción de Hex. Ese aislamiento cubre solo la red: no restringe el sistema de archivos ni los dispositivos, que el motor sigue pudiendo usar.
 
 For local API phrase processing configure configs/hex.example.json; Hex must run, its authenticated local API must be enabled and a compatible model loaded. Verified against the real Hex local API (version 2): only one live stream is allowed upstream — a second concurrent stream is rejected (409 stream-busy) — so the single worker serializes phrases from the two independent channels, matching upstream behavior. The adapter pins the discovery apiVersion and fails closed on unsupported versions. Upstream reports partialTranscripts=false; this adapter therefore returns final transcripts only. The loaded Hex model language must match the configured VoxBridge language, otherwise Hex rejects the stream (409 model-mismatch) with an actionable error; a language-auto model avoids mismatches. It sends 16 kHz PCM and finalizes each phrase. No global output rewriting or saved Hex History is requested. The token is read from the owner-only discovery file and never printed.
 For explicit saved file import using installed Hex CLI:
@@ -148,6 +148,8 @@ For local in-process models, an optional Bubblewrap launcher creates an isolated
 python3 -m voxbridge.offline --config configs/installed.example.json live -- --mic MIC_ID --headphones SINK_ID --my-language es --their-language en --out-mode translate --in-mode captions --confirm-processed-audio --confirm-original-audio --show-captions
 ```
 For a simple test, replace the action with `speak` and use configs/flite-en.json plus `-- --text "Hello" --target en --output spoken.wav`. Hex's host loopback server and hybrid/cloud profiles are deliberately rejected by this launcher. Existing filesystem rights and Unix audio sockets are retained. The namespace blocks direct network access, but not intentional forwarding to a call service or indirect connections through preexisting local Unix socket services. This is not a full filesystem sandbox. Namespace setup was blocked by the current environment; test the launcher on the target Linux host before using it.
+
+En resumen: el aislamiento es **solo de red**. No oculta archivos, dispositivos ni otros procesos, así que no debe presentarse como un sandbox completo. La interfaz lo indica junto al ajuste y en el estado de privacidad.
 
 ## VoxBridge Studio (modern local interface)
 
@@ -316,7 +318,7 @@ local models. It is always explicit and never silent:
   utiliza la combinación seleccionada de Whisper, OPUS-MT y Piper, una frase
   sintética y el ajuste de rendimiento elegido. Muestra los tiempos de carga
   y de cada dirección. Solo coincide con los mismos motores y rendimiento.
-  La prueba se desactiva con Hex, XTTS, nube y aislamiento estricto.
+  La prueba se desactiva con Hex, XTTS, nube y aislamiento de red estricto.
   No mide la calidad de la traducción ni utiliza el micrófono. Durante una
   operación no se puede iniciar una sesión. El procesamiento de Hex depende
   del modelo activo en la aplicación Hex y de su API local de streaming.
