@@ -413,3 +413,41 @@ class XttsListingTests(unittest.TestCase):
         import inspect
         source = inspect.getsource(Server.manage_models)
         self.assertIn('ROOT / "models" / "xtts"', source)
+
+    def test_clone_profile_list_and_delete(self):
+        from voxbridge.model_studio import clone_profiles, delete_clone_profile, create_clone_profile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "configs").mkdir()
+            ref = root / "my.wav"
+            ref.write_bytes(b"RIFFxxxxWAVEfmt ")
+            create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref), "consent": True})
+            self.assertEqual([p["id"] for p in clone_profiles(root)], ["clone-mi-voz"])
+            (root / "configs" / "clone-fake.json").write_text(
+                '{"tts": {"provider": "piper"}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "no válido"):
+                delete_clone_profile(root, "../local")
+            with self.assertRaisesRegex(ValueError, "Solo se pueden eliminar"):
+                delete_clone_profile(root, "clone-fake")
+            with self.assertRaisesRegex(ValueError, "ya no existe"):
+                delete_clone_profile(root, "clone-nadie")
+            self.assertEqual(delete_clone_profile(root, "clone-mi-voz"), {"removed": "clone-mi-voz"})
+            self.assertFalse((root / "configs" / "clone-mi-voz.json").exists())
+            self.assertEqual([p["id"] for p in clone_profiles(root)], ["clone-fake"])
+
+    def test_inventory_lists_verified_phoneme_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "configs").mkdir()
+            self.assertEqual(inventory(root, {}), [])
+            folder = root / "models" / "phoneme"
+            folder.mkdir(parents=True)
+            items = inventory(root, {})
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["id"], "phoneme.local")
+            self.assertEqual(items[0]["missing"], ["phoneme"])
+            for name in ("phonemes.onnx", "vocab.json", "manifest.json"):
+                (folder / name).write_bytes(b"x")
+            items = inventory(root, {})
+            self.assertEqual(items[0]["missing"], [])
+            self.assertEqual(inventory(root, {})[0]["path"], str(folder))

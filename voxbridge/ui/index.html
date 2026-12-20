@@ -141,7 +141,7 @@
   <div class="studio-row"><h3 id="catalog-title">Biblioteca de modelos</h3><small id="model-count"></small></div>
   <div class="stages" role="group" aria-label="Etapa del procesamiento">
    <button data-stage="engine">Transcripción</button><button data-stage="translation">Traducción</button>
-   <button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button>
+   <button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button><button data-stage="phoneme">Fonética</button>
   </div>
   <h4 id="stage-heading"></h4>
   <div id="model-cards"></div>
@@ -203,6 +203,12 @@
      <button type="button" id="clone-create" class="primary">Crear perfil de clonación</button>
     </div>
     <p id="clone-result" role="status" aria-live="polite"></p>
+   </section>
+
+   <section class="clone-step" aria-labelledby="clone-step4">
+    <h5 id="clone-step4"><span class="clone-num" aria-hidden="true">4</span>Perfiles creados</h5>
+    <div id="clone-profiles" role="list"></div>
+    <p id="clone-profiles-status" class="clone-note" role="status" aria-live="polite"></p>
    </section>
   </div>
  </article>
