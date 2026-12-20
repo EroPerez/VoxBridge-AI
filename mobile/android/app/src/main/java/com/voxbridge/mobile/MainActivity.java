@@ -37,7 +37,79 @@ public final class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pending;
     private URI origin;
-    private String previousHost = "";
+    private boolean settingsOpen;
+    private static final String SERVER = "serverOrigin";
+
+    private String savedServer() {
+        return getPreferences(MODE_PRIVATE).getString(SERVER, "");
+    }
+
+    private URI validate(String text) throws java.net.URISyntaxException {
+        URI uri = new URI(text.trim());
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
+                uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
+                uri.getPort() == 0 || uri.getPort() > 65535 ||
+                (!uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath()))) {
+            throw new IllegalArgumentException();
+        }
+        return new URI("https", null, uri.getHost(), uri.getPort(), null, null, null);
+    }
+
+    private void guide(boolean meeting) {
+        android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this)
+                .setPositiveButton("Cerrar", null);
+        if (meeting) {
+            String[] links = {
+                "https://support.microsoft.com/es-es/teams/meetings/use-live-captions-in-microsoft-teams-meetings",
+                "https://support.google.com/meet/answer/10964115?hl=es&co=GENIE.Platform%3DAndroid",
+                "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0059762"
+            };
+            dialog.setTitle("Subtítulos de otras apps")
+                    .setMessage("VoxBridge no escucha otras llamadas. Consulta la guía oficial de tu app para activar sus subtítulos. La traducción depende de tu cuenta.")
+                    .setNeutralButton("Ver guías", (d, which) -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Abrir guía oficial")
+                        .setItems(new String[]{"Microsoft Teams", "Google Meet", "Zoom"}, (list, index) -> {
+                            try {
+                                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(links[index])));
+                            } catch (android.content.ActivityNotFoundException e) {
+                                android.widget.Toast.makeText(this, "No hay navegador disponible.", android.widget.Toast.LENGTH_LONG).show();
+                            }
+                        }).show());
+        } else {
+            dialog.setTitle("Escuchar en el ordenador")
+                    .setMessage("El móvil no captura el audio de otras apps. En VoxBridge de escritorio, elige «Escuchar contenido», selecciona los idiomas y los auriculares e inicia la sesión. Enruta el reproductor a VoxBridge y reproduce el vídeo o podcast.");
+        }
+        dialog.show();
+    }
+
+    private void option(LinearLayout parent, String title, String detail, int icon, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(15), dp(16), dp(15));
+        row.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33ffffff),
+                rounded(0xff102440, 0xff345477, 16), null));
+        android.widget.ImageView mark = new android.widget.ImageView(this);
+        mark.setImageResource(icon);
+        mark.setColorFilter(0xff31c4fa);
+        row.addView(mark, dp(24), dp(24));
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(14), 0, dp(8), 0);
+        TextView heading = label(title, 17, Color.WHITE, true);
+        TextView subtitle = label(detail, 14, 0xffb9c9de, false);
+        heading.setGravity(Gravity.START);
+        subtitle.setGravity(Gravity.START);
+        add(copy, heading, 0);
+        add(copy, subtitle, 4);
+        row.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(label("›", 24, 0xff31c4fa, false));
+        row.setContentDescription(title + ". " + detail);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> action.run());
+        add(parent, row, 12);
+    }
     private boolean runtimePermission;
 
     @Override public void onCreate(Bundle state) {
@@ -97,7 +169,10 @@ public final class MainActivity extends Activity {
         };
     }
 
-    private void showLauncher() {
+    private void showLauncher() { showScreen(false, false); }
+
+    private void showScreen(boolean settings, boolean join) {
+        settingsOpen = settings;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setFitsSystemWindows(true);
@@ -115,14 +190,40 @@ public final class MainActivity extends Activity {
         layout.setFocusableInTouchMode(true);
         layout.addView(soundMark(), ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
         add(layout, label("VoxBridge", 34, Color.WHITE, true), 8);
-        add(layout, label("Habla sin barreras", 17, 0xff31c4fa, false), 2);
+        TextView tagline = label("Habla sin barreras", 17, 0xff31c4fa, false);
+        add(layout, tagline, 2);
+
+        String saved = savedServer();
+        if (!settings) {
+            tagline.setPadding(0, 0, 0, dp(16));
+            option(layout, "Llamada VoxBridge", saved.isEmpty() ? "Configura tu servidor para entrar" : saved,
+                    android.R.drawable.ic_menu_call, () -> {
+                if (saved.isEmpty()) { showScreen(true, true); return; }
+                try { origin = validate(saved); }
+                catch (IllegalArgumentException | java.net.URISyntaxException ex) { showScreen(true, true); return; }
+                openClient();
+            });
+            option(layout, "Asistir a una reunión", "Guía de subtítulos · Teams, Meet y Zoom",
+                    android.R.drawable.ic_menu_help, () -> guide(true));
+            option(layout, "Escuchar y traducir", "Guía para ordenador · Vídeos y podcasts",
+                    android.R.drawable.ic_lock_silent_mode_off, () -> guide(false));
+            Button settingsButton = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            settingsButton.setText("Configuración");
+            settingsButton.setAllCaps(false);
+            settingsButton.setTextColor(0xff31c4fa);
+            settingsButton.setOnClickListener(v -> showScreen(true, false));
+            add(layout, settingsButton, 16);
+            scroll.addView(layout);
+            setContentView(scroll);
+            return;
+        }
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(20), dp(18), dp(20));
         card.setBackground(rounded(0xff102440, 0xff345477, 18));
         add(layout, card, 32);
-        TextView title = label("Conecta a tu servidor", 21, Color.WHITE, true);
+        TextView title = label("Configuración", 21, Color.WHITE, true);
         title.setGravity(Gravity.START);
         add(card, title, 0);
         TextView address = label("Dirección del servidor", 14, 0xffc1d3eb, true);
@@ -135,7 +236,7 @@ public final class MainActivity extends Activity {
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         host.setImeOptions(EditorInfo.IME_ACTION_GO);
         host.setHint("https://servidor:9443");
-        host.setText(previousHost);
+        host.setText(saved);
         host.setTextSize(16);
         host.setTextColor(Color.WHITE);
         host.setHintTextColor(0xffa8bdd9);
@@ -161,7 +262,7 @@ public final class MainActivity extends Activity {
             }
         });
         Button connect = new Button(this);
-        connect.setText("Conectar");
+        connect.setText(join ? "Guardar y conectar" : "Guardar");
         connect.setAllCaps(false);
         connect.setTextSize(17);
         connect.setTextColor(Color.WHITE);
@@ -176,15 +277,10 @@ public final class MainActivity extends Activity {
                 action == EditorInfo.IME_ACTION_GO && connect.performClick());
         connect.setOnClickListener(v -> {
             try {
-                URI candidate = new URI(host.getText().toString().trim());
-                if (!"https".equals(candidate.getScheme()) || candidate.getHost() == null ||
-                    candidate.getUserInfo() != null || candidate.getQuery() != null || candidate.getFragment() != null ||
-                    (candidate.getPath() != null && !candidate.getPath().isEmpty() && !"/".equals(candidate.getPath()))) {
-                    throw new IllegalArgumentException("Introduce únicamente el origen HTTPS del servidor");
-                }
-                origin = new URI("https", null, candidate.getHost(), candidate.getPort(), null, null, null);
-                previousHost = origin.toString(); openClient();
-            } catch (Exception ex) {
+                origin = validate(host.getText().toString());
+                getPreferences(MODE_PRIVATE).edit().putString(SERVER, origin.toString()).apply();
+                if (join) openClient(); else showLauncher();
+            } catch (IllegalArgumentException | java.net.URISyntaxException ex) {
                 error.setVisibility(View.VISIBLE);
                 host.setBackground(rounded(0xff08182e, 0xffffaabb, 12));
                 host.requestFocus();
@@ -192,6 +288,23 @@ public final class MainActivity extends Activity {
                         new android.graphics.Rect(0, 0, error.getWidth(), error.getHeight())));
             }
         });
+        Button back = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        back.setText("Volver al inicio");
+        back.setAllCaps(false);
+        back.setOnClickListener(v -> showLauncher());
+        add(layout, back, 12);
+        if (!saved.isEmpty()) {
+            Button forget = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            forget.setText("Olvidar servidor");
+            forget.setTextColor(0xffffaabb);
+            forget.setAllCaps(false);
+            forget.setOnClickListener(v -> {
+                getPreferences(MODE_PRIVATE).edit().remove(SERVER).apply();
+                origin = null;
+                showLauncher();
+            });
+            add(layout, forget, 0);
+        }
         scroll.addView(layout);
         setContentView(scroll);
     }
@@ -267,7 +380,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web != null) { closeClient(); showLauncher(); } else super.onBackPressed();
+        if (web != null) { closeClient(); showLauncher(); } else if (settingsOpen) showLauncher(); else super.onBackPressed();
     }
     @Override protected void onStop() {
         super.onStop();

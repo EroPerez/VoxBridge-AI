@@ -11,6 +11,12 @@ struct VoxBridgeApp: App {
 
 struct LauncherView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @AppStorage("serverOrigin") private var saved = ""
+    @State private var configuring = false
+    @State private var joining = false
+    @State private var meetings = false
+    @State private var listening = false
     @State private var address = ""
     @State private var origin: URL?
     @State private var message = ""
@@ -20,12 +26,20 @@ struct LauncherView: View {
     private let cyan = Color(red: 49/255, green: 196/255, blue: 250/255)
     private let warning = Color(red: 1, green: 170/255, blue: 187/255)
 
+    private func settings(join: Bool) {
+        address = saved
+        joining = join
+        message = ""
+        configuring = true
+    }
+
     private func connect() {
         guard let components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme == "https", components.host?.isEmpty == false,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
-              components.path.isEmpty || components.path == "/",
+              (1...65535).contains(components.port ?? 443),
+              components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/",
               let url = components.url else {
             message = "Usa una dirección HTTPS sin credenciales, rutas ni parámetros."
             editing = true
@@ -33,7 +47,9 @@ struct LauncherView: View {
             return
         }
         message = ""
-        origin = url
+        saved = url.absoluteString
+        configuring = false
+        if joining { origin = url }
     }
 
     private var soundMark: some View {
@@ -62,7 +78,7 @@ struct LauncherView: View {
 
     private var serverCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Conecta a tu servidor").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("Configuración").font(.title3.bold()).accessibilityAddTraits(.isHeader)
             Text("Dirección del servidor").font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color(red: 193/255, green: 211/255, blue: 235/255))
                 .padding(.top, 18).accessibilityHidden(true)
@@ -79,7 +95,7 @@ struct LauncherView: View {
                 Text(message).font(.footnote).foregroundStyle(warning).padding(.top, 6)
             }
             Button(action: connect) {
-                Text("Conectar").font(.headline).frame(maxWidth: .infinity, minHeight: 54)
+                Text(joining ? "Guardar y conectar" : "Guardar").font(.headline).frame(maxWidth: .infinity, minHeight: 54)
                     .background(Color(red: 6/255, green: 101/255, blue: 220/255), in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 64/255, green: 156/255, blue: 1)))
             }.buttonStyle(.plain).padding(.top, 16)
@@ -87,6 +103,68 @@ struct LauncherView: View {
         .padding(.horizontal, 18).padding(.vertical, 20)
         .background(Color(red: 16/255, green: 36/255, blue: 64/255), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(red: 52/255, green: 84/255, blue: 119/255)))
+    }
+
+    private func option(_ title: String, _ detail: String, _ icon: String,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).foregroundStyle(cyan).frame(width: 24)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(Color(red: 185/255, green: 201/255, blue: 222/255))
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").foregroundStyle(cyan)
+            }
+            .multilineTextAlignment(.leading).padding(16)
+            .background(Color(red: 16/255, green: 36/255, blue: 64/255), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(red: 52/255, green: 84/255, blue: 119/255)))
+        }.buttonStyle(.plain)
+    }
+
+    private var home: some View {
+        VStack(spacing: 12) {
+            option("Llamada VoxBridge", saved.isEmpty ? "Configura tu servidor para entrar" : saved, "phone") {
+                settings(join: true)
+                if !saved.isEmpty { connect() }
+            }
+            option("Asistir a una reunión", "Guía de subtítulos · Teams, Meet y Zoom", "captions.bubble") {
+                meetings = true
+            }
+            option("Escuchar y traducir", "Guía para ordenador · Vídeos y podcasts", "headphones") {
+                listening = true
+            }
+            Button("Configuración") { settings(join: false) }.frame(minHeight: 48).tint(cyan)
+        }
+        .confirmationDialog("Subtítulos de otras apps", isPresented: $meetings, titleVisibility: .visible) {
+            Button("Microsoft Teams") { if let url = URL(string: "https://support.microsoft.com/es-es/teams/meetings/use-live-captions-in-microsoft-teams-meetings") { openURL(url) } }
+            Button("Google Meet") { if let url = URL(string: "https://support.google.com/meet/answer/10964115?hl=es&co=GENIE.Platform%3DiOS") { openURL(url) } }
+            Button("Zoom") { if let url = URL(string: "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0059762") { openURL(url) } }
+        } message: {
+            Text("VoxBridge no escucha otras llamadas. Elige la guía oficial de tu app para activar sus subtítulos. La traducción depende de tu cuenta.")
+        }
+        .alert("Escuchar en el ordenador", isPresented: $listening) {
+            Button("Cerrar", role: .cancel) {}
+        } message: {
+            Text("El móvil no captura el audio de otras apps. En VoxBridge de escritorio, elige «Escuchar contenido», selecciona los idiomas y los auriculares e inicia la sesión. Enruta el reproductor a VoxBridge y reproduce el vídeo o podcast.")
+        }
+    }
+
+    private var preferences: some View {
+        VStack(spacing: 12) {
+            serverCard
+            Text("Usa solo la dirección HTTPS de tu equipo o de tu organización.")
+                .font(.subheadline).multilineTextAlignment(.center)
+                .foregroundStyle(Color(red: 185/255, green: 201/255, blue: 222/255))
+            Button("Volver al inicio") { configuring = false }.frame(minHeight: 44).tint(cyan)
+            if !saved.isEmpty {
+                Button("Olvidar servidor", role: .destructive) {
+                    saved = ""
+                    address = ""
+                    configuring = false
+                }.frame(minHeight: 44)
+            }
+        }
     }
 
     var body: some View {
@@ -104,11 +182,8 @@ struct LauncherView: View {
                             soundMark
                             Text("VoxBridge").font(.largeTitle.bold()).padding(.top, 8)
                             Text("Habla sin barreras").font(.body).foregroundStyle(cyan).padding(.top, 2)
-                            serverCard.padding(.top, 32)
-                            Text("Usa solo la dirección HTTPS de tu equipo o de tu organización.")
-                                .font(.subheadline).multilineTextAlignment(.center)
-                                .foregroundStyle(Color(red: 185/255, green: 201/255, blue: 222/255))
-                                .padding(.top, 18)
+                            if configuring { preferences.padding(.top, 32) }
+                            else { home.padding(.top, 28) }
                         }
                         .frame(maxWidth: 440).padding(.horizontal, 18).padding(.vertical, 24)
                         .frame(maxWidth: .infinity, minHeight: bounds.size.height)
