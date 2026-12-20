@@ -109,10 +109,13 @@ async def connect_mic(service, request):
     task = None
     try:
         await ws.prepare(request)
+        if service.rooms.get(room_id) is not room or service.clock() >= room.expires:
+            await ws.close(code=1008)
+            return ws
         room.sockets["mic"] = ws
         await ws.send_json({"ready":True})
         async for message in ws:
-            if message.type != WSMsgType.TEXT or service.clock() >= room.expires or (task and not task.done()):
+            if service.rooms.get(room_id) is not room or message.type != WSMsgType.TEXT or service.clock() >= room.expires or (task and not task.done()):
                 break
             async def process(data):
                 try:

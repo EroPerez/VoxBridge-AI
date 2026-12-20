@@ -1,6 +1,8 @@
 package com.voxbridge.mobile;
 
 import android.Manifest;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -42,6 +44,65 @@ public final class MainActivity extends Activity {
     private PermissionRequest pending;
     private URI origin;
     private boolean settingsOpen;
+    private NsdManager.DiscoveryListener discovery;
+    private Button searchButton;
+
+    private void stopSearch() {
+        if (discovery == null) return;
+        try {
+            getSystemService(NsdManager.class).stopServiceDiscovery(discovery);
+        } catch (IllegalArgumentException | SecurityException ignored) {}
+        discovery = null;
+        searchButton.setEnabled(true);
+        searchButton.setText("Buscar PC en la red");
+    }
+
+    private void search(EditText host, Button button) {
+        stopSearch();
+        searchButton = button;
+        NsdManager manager = getSystemService(NsdManager.class);
+        if (manager == null) return;
+        button.setText("Buscando…");
+        button.setEnabled(false);
+        NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
+            @Override public void onDiscoveryStarted(String type) {}
+            @Override public void onDiscoveryStopped(String type) {}
+            @Override public void onServiceLost(NsdServiceInfo info) {}
+            @Override public void onStartDiscoveryFailed(String type, int error) {
+                runOnUiThread(() -> { if (discovery == this) stopSearch(); });
+            }
+            @Override public void onStopDiscoveryFailed(String type, int error) {}
+            @Override public void onServiceFound(NsdServiceInfo info) {
+                NsdManager.DiscoveryListener owner = this;
+                runOnUiThread(() -> {
+                    if (discovery != owner) return;
+                    manager.resolveService(info, new NsdManager.ResolveListener() {
+                        @Override public void onResolveFailed(NsdServiceInfo service, int code) {}
+                        @Override public void onServiceResolved(NsdServiceInfo service) {
+                            runOnUiThread(() -> {
+                                java.net.InetAddress ip = service.getHost();
+                                if (discovery != owner || !(ip instanceof java.net.Inet4Address)
+                                        || !ip.isSiteLocalAddress() || service.getPort() < 1) return;
+                                stopSearch();
+                                host.setText("https://" + ip.getHostAddress() + ":" + service.getPort());
+                                button.setText("Comprueba la dirección con tu PC");
+                            });
+                        }
+                    });
+                });
+            }
+        };
+        discovery = listener;
+        try {
+            manager.discoverServices("_voxbridge._tcp.", NsdManager.PROTOCOL_DNS_SD, listener);
+        } catch (SecurityException | IllegalArgumentException error) { stopSearch(); }
+        button.postDelayed(() -> {
+            if (discovery == listener) {
+                stopSearch();
+                button.setText("Sin resultados · Reintentar");
+            }
+        }, 8000);
+    }
     private static final String SERVER = "serverOrigin";
 
     private String savedServer() {
@@ -161,6 +222,7 @@ public final class MainActivity extends Activity {
     private void showLauncher() { showScreen(false, false); }
 
     private void showScreen(boolean settings, boolean join) {
+        stopSearch();
         settingsOpen = settings;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -191,6 +253,8 @@ public final class MainActivity extends Activity {
                     android.R.drawable.ic_btn_speak_now, () -> launch("/mobile/listen.html#meeting"));
             option(layout, "Escuchar y traducir", "Audio externo · Texto y voz",
                     android.R.drawable.ic_lock_silent_mode_off, () -> launch("/mobile/listen.html"));
+            option(layout, "Mi PC", "Vinculación · Subtítulos y control",
+                    android.R.drawable.ic_menu_share, () -> launch("/mobile/listen.html#pair"));
             Button settingsButton = new Button(this, null, android.R.attr.borderlessButtonStyle);
             settingsButton.setText("Configuración");
             settingsButton.setAllCaps(false);
@@ -228,6 +292,12 @@ public final class MainActivity extends Activity {
         host.setPadding(dp(12), dp(12), dp(12), dp(12));
         host.setMinHeight(dp(52));
         add(card, host, 7);
+        Button find = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        find.setText("Buscar PC en la red");
+        find.setAllCaps(false);
+        find.setTextColor(0xff31c4fa);
+        find.setOnClickListener(v -> search(host, find));
+        add(card, find, 6);
         TextView error = label("Usa una dirección HTTPS sin credenciales, rutas ni parámetros.", 14, 0xffffaabb, false);
         error.setGravity(Gravity.START);
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -304,6 +374,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openClient() {
+        stopSearch();
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(6, 18, 38));
         WebSettings settings = web.getSettings();
@@ -415,6 +486,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         super.onStop();
+        stopSearch();
         // No hidden/background audio capture. The system permission sheet is exempt.
         if (web != null && !runtimePermission) { closeClient(); showLauncher(); }
     }

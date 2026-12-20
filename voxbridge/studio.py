@@ -56,7 +56,7 @@ SIGNALING_TOKEN = "signaling-admin.token"
 
 def signaling_installed() -> bool:
     """The optional mobile-call server needs aiohttp (locks/signaling.txt)."""
-    return importlib.util.find_spec("aiohttp") is not None
+    return all(importlib.util.find_spec(name) is not None for name in ("aiohttp","segno","zeroconf"))
 
 
 def lan_ip():
@@ -417,6 +417,7 @@ class Session:
         self.started = None
         self.events = deque(maxlen=500)
         self.sequence = 0
+        self.mobile_id = ""
         self.call_routes = None
         self.previous_output = None
         self.previous_input = None
@@ -495,6 +496,7 @@ class Session:
                 raise ValueError("Stop the current operation first")
             if action == "start" and data.get("record"):
                 self.prepare_recording(data)
+            self.mobile_id = secrets.token_urlsafe(16)
             self.events.clear()
             self.call_routes = None
             self.levels = None
@@ -1076,6 +1078,13 @@ class Server(ThreadingHTTPServer):
             if self.signaling_child is not None and self.signaling_child.poll() is None:
                 raise ValueError("El servidor de llamadas ya está en ejecución")
             self.mobile_passes.clear()
+            self.shared_session = ""
+            self.mobile_profile = inference
+            if inference:
+                tts = cfg.get("tts") or {}
+                voices = [f"{lang.upper()} · {Path(value).stem}" for lang, value in
+                          (tts.get("voices") or {}).items() if isinstance(value, str) and lang in ("en","es")]
+                self.mobile_profile = " · ".join([inference, str(tts.get("provider", "")), *voices])
             self._remove_signaling_token()
             token_path = ROOT / SIGNALING_TOKEN
             token = secrets.token_urlsafe(48)
@@ -1091,6 +1100,8 @@ class Server(ThreadingHTTPServer):
                 cmd += ["--ca-pem", ca]
             if inference:
                 cmd += ["--inference-config", str(ROOT / CONFIGS[inference])]
+            if inference and data.get("discover") is True and not address.is_loopback:
+                cmd.append("--discover")
             if microphone:
                 cmd.append("--meeting-mic")
             self.signaling_errors.clear()
@@ -1145,6 +1156,59 @@ class Server(ThreadingHTTPServer):
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 child.kill()
+
+    def pair(self, data):
+        op = data.get("op")
+        if op not in ("sync", "invite", "approve", "cancel", "revoke"):
+            raise ValueError("Operación de vinculación desconocida")
+        with self.signaling_lock:
+            self._reap_signaling()
+            meta, admin = self.signaling_meta, self.signaling_admin
+            if not admin or not meta.get("mobileAccess"):
+                raise ValueError("Activa un perfil local y el acceso por red")
+            profile = self.mobile_profile
+            share = self.shared_session
+        with self.session.lock:
+            session = self.session.mobile_id if self.session.status == "active" else ""
+            if op == "approve" and data.get("session") != session:
+                raise ValueError("La sesión ha cambiado. Revisa los permisos de nuevo.")
+            payload = dict(id=data.get("id", ""), scopes=data.get("scopes"), profile=profile,
+                           sequence=self.session.sequence, session=session, captions=[])
+            if op == "sync" and session and session == share:
+                payload["captions"] = [{k:e[k] for k in ("id","original","translated","channel")}
+                                       for e in self.session.events if e["kind"] == "caption"][-8:]
+        ca = ROOT / "certs/local-ca.pem" if meta.get("caUrl") else None
+        try:
+            context = ssl.create_default_context(cafile=str(ca) if ca else None)
+            conn = http.client.HTTPSConnection(meta["bind"], meta["port"], timeout=4, context=context)
+            try:
+                conn.request("POST", "/pair/" + op, json.dumps(payload, ensure_ascii=False).encode(),
+                             {"Authorization":"Bearer " + admin, "Content-Type":"application/json"})
+                response = conn.getresponse()
+                if response.status != 200:
+                    raise ValueError("Solicitud caducada o permisos no disponibles")
+                result = json.loads(response.read(16384))
+            finally:
+                conn.close()
+        except (OSError, http.client.HTTPException, json.JSONDecodeError):
+            raise ValueError("No se pudo contactar con el servidor móvil por HTTPS") from None
+        with self.signaling_lock:
+            if admin != self.signaling_admin:
+                raise ValueError("El servidor ha cambiado")
+            if op == "sync":
+                self.shared_session = session if result.get("share") else ""
+        if op == "invite":
+            try:
+                import segno
+            except ImportError:
+                raise ValueError("Actualiza las dependencias de locks/signaling.txt") from None
+            url = meta["origin"] + "/mobile/listen.html#pair=" + result["token"]
+            return dict(url=url, qr=segno.make_qr(url).png_data_uri(scale=5))
+        if op == "sync" and session and result.get("stop"):
+            with self.session.lock:
+                if session == self.session.mobile_id and self.session.status == "active":
+                    self.session.stop()
+        return result
 
     def mobile_pass(self, data, revoke=False):
         """Exchange a Studio action for a scoped pass. Never return the admin token."""
@@ -1280,7 +1344,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(content)
         except (BrokenPipeError, ConnectionResetError):
@@ -1429,6 +1493,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.server.start_signaling(data))
             if action == "signaling-stop":
                 return self.reply(200, self.server.stop_signaling())
+            if action == "pair":
+                return self.reply(200, self.server.pair(data))
             if action in ("mobile-pass","mobile-revoke"):
                 return self.reply(200, self.server.mobile_pass(data, revoke=action == "mobile-revoke"))
             if action == "signaling-room":

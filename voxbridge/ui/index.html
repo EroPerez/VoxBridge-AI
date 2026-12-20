@@ -346,6 +346,7 @@
       <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado local</button><span id="signaling-ca-status" role="status"></span></div>
      </details>
     </div>
+    <label class="check"><input type="checkbox" id="pair-discover"><span>Anunciar este PC en la red local para que el móvil lo encuentre. Requiere un perfil local.</span></label>
     <label class="check" id="mobile-mic-option" hidden><input type="checkbox" id="mobile-mic"><span>Habilitar micrófono traducido para reuniones en Linux. Requiere red local y perfil de traducción.</span></label>
     <button id="signaling-start" class="primary" type="button">Iniciar servidor de llamadas</button>
    </div>
@@ -361,7 +362,22 @@
     </div>
     <section id="mobile-access" hidden aria-labelledby="mobile-heading">
      <h4 id="mobile-heading">Acceso desde el móvil</h4>
-     <p class="server-note">Introduce la dirección del servidor en Configuración del móvil. Elige un pase temporal para tu dispositivo.</p>
+     <div class="server-actions">
+      <button type="button" id="pair-create">Vincular móvil por QR</button>
+      <span class="server-note">Acceso temporal · 20 min</span>
+     </div>
+     <div id="pair-card" hidden>
+      <img id="pair-qr" width="184" height="184" alt="Invitación privada para vincular el móvil">
+      <div><strong>Escanea con la cámara del móvil</strong>
+       <p class="server-note">Comprueba la dirección HTTPS y compara los seis dígitos antes de autorizar. En la app puedes pegar el enlace en Mi PC.</p>
+       <div class="server-actions"><button type="button" class="secondary" id="pair-copy">Copiar enlace</button>
+        <button type="button" class="secondary" id="pair-cancel">Cancelar</button></div>
+       <p class="server-note" id="pair-time"></p>
+      </div>
+     </div>
+     <div id="pair-list"></div>
+     <p class="server-note" role="status" id="pair-feedback"></p>
+     <p class="server-note">También puedes usar un pase limitado a una sola función.</p>
      <div class="server-actions">
       <button type="button" class="secondary" id="mobile-listener">Crear pase de escucha</button>
       <button type="button" class="secondary" id="mobile-send" hidden>Crear pase de micrófono</button>
