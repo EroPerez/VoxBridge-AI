@@ -82,6 +82,14 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         try:results.put(("error",type(exc).__name__,safe_detail(exc)),timeout=1)
         except queue.Full:pass
 
+class AudioChunk(tuple):
+    """``(channel, pcm)`` tuple carrying the phrase token it belongs to."""
+    def __new__(cls, channel, data, phrase):
+        item = super().__new__(cls, (channel, data))
+        item.phrase = phrase
+        return item
+
+
 class LiveProcessor:
     dropped=0
     last_progress=None
@@ -203,7 +211,7 @@ class LiveProcessor:
             elif kind=="chunk":
                 _,ch,created,data=msg
                 if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
-                yield ch,data
+                yield AudioChunk(ch,data,("phrase",ch,created))
             elif kind=="canceled":
                 _,ch,created,latency=msg
                 if self.json_events:

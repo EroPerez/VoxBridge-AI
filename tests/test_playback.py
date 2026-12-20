@@ -9,17 +9,83 @@ class PlaybackTest(unittest.TestCase):
         q.consume(5)
         self.assertEqual(q.peek(8),b"f")
         self.assertEqual(len(q),1)
-        with self.assertRaises(RuntimeError):q.extend(b"x"*10)
-    def test_reject_queued_speech_before_start(self):
+        q.extend(b"x"*10)
+        self.assertLessEqual(len(q),10)
+        self.assertEqual(q.peek(8),b"f")
+        q.consume(1)
+        self.assertEqual(len(q),0)
+        q.extend(b"x"*10)
+        self.assertEqual(q.peek(10),b"x"*10)
+    def test_stale_queued_speech_is_dropped_not_fatal(self):
         clock=[0]
         q=PlaybackQueue(100,4,lambda:clock[0])
         q.extend(b"a"*10);q.consume(1)
         q.extend(b"b"*10)
         clock[0]=4.1
-        with self.assertRaises(RuntimeError):q.peek(20)
+        self.assertEqual(q.peek(20),b"a"*9)
+        q.consume(9)
+        self.assertEqual(len(q),0)
+        self.assertEqual(q.dropped_bytes,10)
+    def test_fresh_speech_survives_while_older_phrase_expires(self):
+        clock=[0]
+        q=PlaybackQueue(100,4,lambda:clock[0])
+        q.extend(b"a"*10,phrase="old")
+        clock[0]=2
+        q.extend(b"b"*10,phrase="new")
+        clock[0]=4.1
+        self.assertEqual(q.peek(20),b"b"*10)
+        self.assertEqual(len(q),10)
     def test_started_long_phrase_allowed(self):
         clock=[0]
         q=PlaybackQueue(100,4,lambda:clock[0])
         q.extend(b"a"*10);q.consume(1)
         clock[0]=10
         self.assertEqual(q.peek(1),b"a")
+    def test_streamed_chunks_share_phrase_start_deadline(self):
+        clock=[0]
+        q=PlaybackQueue(100,4,lambda:clock[0])
+        q.extend(b"aa",phrase="phrase")
+        q.consume(1)
+        clock[0]=3
+        q.extend(b"bb",phrase="phrase")
+        clock[0]=6
+        # The phrase already started, so its later chunks must still play.
+        self.assertEqual(q.peek(20),b"abb")
+        q.consume(3)
+        self.assertEqual(len(q),0)
+    def test_expired_streamed_chunks_are_all_dropped(self):
+        clock=[0]
+        q=PlaybackQueue(100,4,lambda:clock[0])
+        q.extend(b"aa",phrase="phrase")
+        q.extend(b"bb",phrase="phrase")
+        clock[0]=5
+        self.assertEqual(q.peek(20),b"")
+        self.assertEqual(len(q),0)
+        q.extend(b"cc",phrase="phrase")
+        self.assertEqual(len(q),0)
+        self.assertEqual(q.dropped_bytes,6)
+    def test_overflow_drops_oldest_unstarted_speech(self):
+        clock=[0]
+        q=PlaybackQueue(4,4,lambda:clock[0])
+        q.extend(b"aa",phrase="playing")
+        q.consume(1)
+        q.extend(b"bb",phrase="queued")
+        q.extend(b"cc",phrase="new")
+        self.assertEqual(len(q),3)
+        self.assertEqual(q.peek(20),b"acc")
+        self.assertEqual(q.dropped_bytes,2)
+    def test_overflow_preserves_started_phrase(self):
+        clock=[0]
+        q=PlaybackQueue(4,4,lambda:clock[0])
+        q.extend(b"aaaa",phrase="playing")
+        q.consume(1)
+        q.extend(b"bb",phrase="new")
+        self.assertEqual(q.peek(20),b"aaa")
+        self.assertEqual(q.dropped_bytes,2)
+    def test_oversized_chunk_is_dropped_without_stopping(self):
+        q=PlaybackQueue(4)
+        q.extend(b"x"*5)
+        self.assertEqual(len(q),0)
+        self.assertEqual(q.dropped_bytes,5)
+        q.extend(b"ok")
+        self.assertEqual(q.peek(4),b"ok")

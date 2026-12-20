@@ -54,14 +54,13 @@ def loop(inputs, outputs, processor, stopping=lambda: False, echo=None):
                     raise RuntimeError("Capture overflow; session stopped")
                 frame = bytes(data)
                 pending[ch].extend(processor.accept(ch, echo.capture(frame) if echo is not None and ch == 0 else frame))
-        for ch, pcm in processor.drain():
-            pending[ch].extend(pcm+bytes(-len(pcm) % FRAME))
+        for item in processor.drain():
+            ch, pcm = item
+            pending[ch].extend(pcm+bytes(-len(pcm) % FRAME),
+                               phrase=getattr(item, "phrase", None))
         for ch, stream in enumerate(outputs):
             if not stream.active:
                 raise RuntimeError("Playback endpoint disconnected")
-            limit = FRAME * 8 if processor.routes[ch].mode in ("original", "captions") else MAX_RESULT
-            if len(pending[ch]) > limit:
-                raise RuntimeError("Playback backlog; session stopped")
             for _ in range(min(4, stream.write_available // 320)):
                 if len(pending[ch]) >= FRAME:
                     frame = pending[ch].peek(FRAME)
