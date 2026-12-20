@@ -89,7 +89,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed' }
             "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
-      - run: python -m pip install -r requirements-release.txt
+      - run: python -m pip install --require-hashes -r locks/release.txt
       - run: python -m pip check
       - run: python scripts/check_model_stack.py
       - if: runner.os == 'Linux'

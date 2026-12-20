@@ -198,7 +198,7 @@ def list_devices():
     if sys.platform == "darwin":
         result = discover(child_command("adapters.macos.bridge", "devices"))
         if result.returncode:
-            raise ValueError("Install requirements-macos.txt and check CoreAudio access.")
+            raise ValueError("Install the macOS audio dependencies (locks/macos.txt) and check CoreAudio access.")
         return json.loads(result.stdout)
     cmd = (child_command("voxbridge.windows_devices") if sys.platform == "win32"
            else child_command("adapters.jack.bridge", "devices", "--json-devices") if jack_opt_in()
@@ -722,9 +722,9 @@ class Server(ThreadingHTTPServer):
         elif action == "clone-engine":
             if data.get("consent") is not True:
                 raise ValueError("Confirma la instalación del motor de clonación (Coqui XTTS)")
-            req = ROOT / "requirements-clone.txt"
+            req = ROOT / "locks/clone.txt"
             if not req.is_file():
-                raise ValueError("Falta requirements-clone.txt")
+                raise ValueError("Falta locks/clone.txt")
             cmd = child_command("scripts.install_clone")
         elif action == "clone-model":
             if data.get("consent") is not True:
@@ -751,10 +751,10 @@ class Server(ThreadingHTTPServer):
             if data.get("consent") is not True:
                 raise ValueError("Confirma la instalación de las herramientas o la descarga del modelo fonético")
             if action == "phoneme-engine":
-                req = ROOT / "requirements-phoneme.txt"
+                req = ROOT / "locks/phoneme.txt"
                 if not req.is_file():
-                    raise ValueError("Falta requirements-phoneme.txt")
-                cmd = [sys.executable, "-m", "pip", "install", "-r", str(req)]
+                    raise ValueError("Falta locks/phoneme.txt")
+                cmd = [sys.executable, "-m", "pip", "install", "--require-hashes", "-r", str(req)]
             else:
                 import importlib.util
                 if any(importlib.util.find_spec(m) is None for m in ("torch", "transformers", "onnx")):

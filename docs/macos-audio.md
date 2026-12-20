@@ -6,7 +6,7 @@ Use two different virtual loopback devices (for example BlackHole 2ch and
 16ch), not a single cable or a multi-output device that mirrors raw voice.
 
 1. Install Python 3.11/3.12, FFmpeg and the local model bundle. Install the
-   optional `requirements-macos.txt`. Obtain BlackHole from
+   optional macOS audio lock (`pip install --require-hashes -r locks/macos.txt`). Obtain BlackHole from
    https://github.com/ExistentialAudio/BlackHole and follow its installer.
 2. Grant microphone permission to your terminal or Python application in
    macOS Privacy & Security. Configure independent virtual endpoints in Audio

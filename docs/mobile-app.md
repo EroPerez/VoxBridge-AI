@@ -58,7 +58,7 @@ Install the model bundle according to the desktop user guide and the
 optional signaling package:
 
 ```sh
-pip install -r requirements-signaling.txt
+pip install --require-hashes -r locks/signaling.txt
 umask 077
 python -c 'import secrets; print(secrets.token_urlsafe(48))' > signaling-admin.token
 python -m voxbridge.signaling --bind 0.0.0.0 --port 9443 \

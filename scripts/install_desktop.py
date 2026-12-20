@@ -59,15 +59,15 @@ def main():
     environment=ROOT/".venv"
     interpreter=prepare_environment(environment,not args.no_dependencies)
     if not args.no_dependencies:
-        req=["requirements-local.txt"]
-        if sys.platform=="darwin":req.append("requirements-macos.txt")
-        if args.models:req.append("requirements-model-install.txt")
-        if args.pronunciation:req.append("requirements-pronunciation.txt")
-        if args.voice_vault:req.append("requirements-voice-vault.txt")
-        if args.clone:req.append("requirements-clone.txt")
-        if args.cloud:req.append("requirements-cloud.txt")
-        if args.signaling:req.append("requirements-signaling.txt")
-        run(interpreter,"-m","pip","install",*[item for f in req for item in ("-r",f)])
+        req=["locks/local.txt"]
+        if sys.platform=="darwin":req.append("locks/macos.txt")
+        if args.models:req.append("locks/model-install.txt")
+        if args.pronunciation:req.append("locks/pronunciation.txt")
+        if args.voice_vault:req.append("locks/voice-vault.txt")
+        if args.clone:req.append("locks/clone.txt")
+        if args.cloud:req.append("locks/cloud.txt")
+        if args.signaling:req.append("locks/signaling.txt")
+        run(interpreter,"-m","pip","install","--require-hashes",*[item for f in req for item in ("-r",f)])
         run(interpreter,"-m","pip","check")
         run(interpreter,"scripts/check_model_stack.py")
         if args.clone:

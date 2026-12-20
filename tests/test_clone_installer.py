@@ -20,6 +20,13 @@ class CloneInstallerTests(unittest.TestCase):
             self.assertTrue(any(line.startswith(package + ">=")
                                 for line in requirements.splitlines()), package)
 
+    def test_lock_pins_audio_stack_with_hashes(self):
+        lock = (ROOT / "locks/clone.txt").read_text()
+        for package in ("torch", "torchaudio", "torchcodec", "coqui-tts"):
+            self.assertTrue(any(line.startswith(package + "==")
+                                for line in lock.splitlines()), package)
+        self.assertIn("--hash=sha256:", lock)
+
     def test_global_python_rejected_before_pip(self):
         with patch.object(installer.sys, "prefix", installer.sys.base_prefix), \
                 patch.object(installer.subprocess, "run") as run:
@@ -34,8 +41,8 @@ class CloneInstallerTests(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual(len(commands), 3)
         self.assertTrue(all(cmd[0] == installer.sys.executable for cmd in commands))
-        self.assertEqual(commands[0][1:5], ["-m", "pip", "install", "-r"])
-        self.assertEqual(commands[0][-1], str(ROOT / "requirements-clone.txt"))
+        self.assertEqual(commands[0][1:6], ["-m", "pip", "install", "--require-hashes", "-r"])
+        self.assertEqual(commands[0][-1], str(ROOT / "locks/clone.txt"))
         self.assertEqual(commands[1][1:], ["-m", "pip", "check"])
         self.assertIn("TTS.tts.models.xtts", commands[2][-1])
 

@@ -33,8 +33,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     check_environment()
     if not args.check:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-r",
-                        str(ROOT / "requirements-clone.txt")], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, "-m", "pip", "install", "--require-hashes", "-r",
+                        str(ROOT / "locks/clone.txt")], cwd=ROOT, check=True)
         subprocess.run([sys.executable, "-m", "pip", "check"], cwd=ROOT, check=True)
     verify()
     return 0

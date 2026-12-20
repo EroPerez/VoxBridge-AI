@@ -20,7 +20,7 @@ Use the [platform installation scripts](install-desktop.md). For manual setup, C
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements-local.txt
+python -m pip install --require-hashes -r locks/local.txt
 python scripts/check_model_stack.py
 ```
 Install FFmpeg on PATH. Obtain and verify trusted model weights separately (no automatic download in runtime):
@@ -120,7 +120,7 @@ MCP client configuration example:
 Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
 
 ## Optional cloud
-Install requirements-cloud.txt, configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
+Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
 
 ## Privacy and limitations
 Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. Audio is never recorded; persistent transcript history is disabled unless explicitly enabled, then encrypted locally with retention. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. Windows native audio requires real SDK/driver validation, and a Windows WASAPI DLL-based live AI path is implemented but not compiled or hardware-validated here. macOS/mobile live adapters remain open.
@@ -135,7 +135,7 @@ References:
 ### Explicit model bundle installer
 For easier initial setup, use the separate download command (requires Internet and sufficient disk/RAM):
 ```sh
-pip install -r requirements-local.txt -r requirements-model-install.txt
+pip install --require-hashes -r locks/local.txt -r locks/model-install.txt
 python scripts/install_models.py --download
 python scripts/install_models.py --verify
 python scripts/model_smoke.py
@@ -302,7 +302,7 @@ local models. It is always explicit and never silent:
   validar la descarga. Si se corta, vuelve a pulsar Descargar. Se pide
   reanudar al servidor de OPUS y se utiliza la caché de Hugging Face.
   La instalación desde código requiere las dependencias de
-  requirements-local.txt y requirements-model-install.txt en Python 3.11/3.12.
+  locks/local.txt y locks/model-install.txt en Python 3.11/3.12.
 * Para importar desde otro equipo indica la carpeta de un paquete VoxBridge
   de confianza con manifest.json y elige Importar para cada componente.
   Los hashes detectan cambios pero no autentican al autor del paquete.

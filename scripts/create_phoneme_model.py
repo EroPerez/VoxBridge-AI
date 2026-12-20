@@ -7,7 +7,7 @@ model from Hugging Face, or any local checkpoint folder), exports it to
 so VoxBridge can verify it. The download is explicit and the destination is
 never overwritten. The result is smoke-tested through ``PhonemeModel``.
 
-Requires requirements-phoneme.txt (torch, transformers, onnx).
+Requires locks/phoneme.txt (torch, transformers, onnx).
 """
 import argparse
 import json

@@ -58,7 +58,7 @@ def check_pip():
                           capture_output=True, text=True)
     return Item("pip deps", REQUIRED, proc.returncode == 0,
                 proc.stdout.strip() or proc.stderr.strip() or "consistent",
-                "Rerun the installer; it reinstalls requirements-local.txt.")
+                "Rerun the installer; it reinstalls locks/local.txt.")
 
 
 def check_ffmpeg():
@@ -81,7 +81,7 @@ def check_platform_tools():
         except ImportError:
             ok, detail = False, "sounddevice missing"
         return Item("macos audio", REQUIRED, ok, detail,
-                    "brew install portaudio && .venv/bin/pip install -r requirements-macos.txt")
+                    "brew install portaudio && .venv/bin/pip install --require-hashes -r locks/macos.txt")
     dll = ROOT / "adapters" / "windows" / "build"
     has_dll = dll.exists() and any(dll.glob("*.dll"))
     return Item("windows native", REQUIRED, has_dll,

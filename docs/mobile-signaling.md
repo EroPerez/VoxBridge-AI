@@ -6,7 +6,7 @@ media, and does not provide NAT traversal servers. Use DTLS-SRTP peer media
 with the native mobile WebRTC SDK; deploy a separately reviewed TURN server
 if direct connectivity fails. The WebRTC Web Audio client and Android/iOS WebView hosts are implemented; optional private inference is available on the personal host. See [mobile-app.md](mobile-app.md). Handset model inference and device acceptance remain open.
 
-Install `requirements-signaling.txt`. Generate a random admin token in a
+Install `locks/signaling.txt` (`pip install --require-hashes -r locks/signaling.txt`). Generate a random admin token in a
 private file; no tokens should appear in command-line arguments or logs:
 
 ```sh
