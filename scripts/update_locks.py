@@ -160,7 +160,9 @@ def parse_lock(text):
             in_via_block = False
     if name:
         resolved[name] = (version, hashes, via)
-    return resolved
+    # Constraint files live in a temporary directory; naming them would make every run differ.
+    return {name: (version, hashes, [item for item in via if not item.startswith("-c ")])
+            for name, (version, hashes, via) in resolved.items()}
 
 
 def merge_targets(per_target):

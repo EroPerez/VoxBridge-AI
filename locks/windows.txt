@@ -11,14 +11,7 @@
 comtypes==1.5.0 \
     --hash=sha256:831ddb867bc17bc89cac525b4f32132ebd4bef1ffe6432406ec9f5d858c1a122 \
     --hash=sha256:c648ed3b243b1eb3b7cb893a873d1b35104ca1c8922061f4b1efafeb255bacb5
-    # via
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
-    #   pycaw
+    # via pycaw
 
 psutil==7.2.2 \
     --hash=sha256:0746f5f8d406af344fd547f1c8daa5f5c33dbc293bb8d6a16d80b4bb88f59372 \
@@ -42,23 +35,9 @@ psutil==7.2.2 \
     --hash=sha256:ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486 \
     --hash=sha256:eed63d3b4d62449571547b60578c5b2c4bcccc5387148db46e0c2313dad0ee00 \
     --hash=sha256:fd04ef36b4a6d599bbdb225dd1d3f51e00105f6d48a28f006da7f9822f2606d8
-    # via
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
-    #   pycaw
+    # via pycaw
 
 pycaw==20260927 \
     --hash=sha256:3a833ace1a76d0cee134366366d64c56ea9552ebc6f572580e4299ad552743f6 \
     --hash=sha256:d5b162a87536956af8dfa0fc53b1c77870a30706445ffd7f92a2ed184f65ddf4
-    # via
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
-    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
-    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
-    #   -r requirements-windows.txt
+    # via -r requirements-windows.txt

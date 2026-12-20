@@ -285,7 +285,7 @@ def main(screenshots=None):
             assert desktop.locator("#model-use").input_value()=="listen"
             assert desktop.locator("#config").input_value()=="installed.example"
             desktop.locator('[data-tab="practice"]').click()
-            assert desktop.locator(".path-picker").count() == 5
+            assert desktop.locator(".path-picker").count() == 6
             with patch("voxbridge.studio.pick_path", side_effect=["/tmp/Mi modelo", "/tmp/Frase 1.wav", None]):
                 for field, selected in [("phone-model", "/tmp/Mi modelo"), ("phone-reference", "/tmp/Frase 1.wav")]:
                     desktop.locator("#"+field+"-browse").click()
@@ -350,7 +350,7 @@ def main(screenshots=None):
             assert desktop.locator('[data-operation="benchmark"]').is_disabled()
             assert desktop.locator("#library").is_visible()
             assert desktop.locator(".model-catalog").bounding_box()["x"] < desktop.locator(".model-profile").bounding_box()["x"]
-            assert desktop.locator("#bundle-items > div").count()==7
+            assert desktop.locator("#bundle-items > div").count()==8
             desktop.locator('.theme-switch [data-theme="light"]').click()
             wait_for(desktop, "document.querySelector('#model-save').textContent.includes('guardadas') && document.documentElement.dataset.theme==='light'")
             desktop.evaluate("() => saving")
