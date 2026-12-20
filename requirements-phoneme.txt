@@ -1,0 +1,7 @@
+# Only needed to CREATE the phoneme model (export to ONNX). Pulls torch.
+torch>=2.3,<3
+transformers>=4.40,<6
+onnx>=1.16,<2
+onnxruntime>=1.20,<2
+numpy>=1.26,<3
+huggingface_hub>=0.28,<2

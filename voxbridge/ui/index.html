@@ -58,6 +58,13 @@
       <label for="phone-attempt">Tu grabación</label>
       <input id="phone-attempt" data-picker="audio" placeholder="Tu grabación">
     </div>
+    <details class="phone-create">
+      <summary>¿No tienes un modelo fonético? Créalo aquí</summary>
+      <p>Descarga un modelo de fonemas (wav2vec2 · espeak), lo convierte a ONNX y lo verifica con hashes y licencia. Todo se guarda solo en este equipo.</p>
+      <button id="phone-install-engine" type="button">1. Instalar herramientas de conversión</button>
+      <button id="phone-create-model" type="button">2. Crear modelo fonético</button>
+      <p id="phone-job" aria-live="polite" hidden></p>
+    </details>
     <button id="phone-run" class="primary">Comparar pronunciación</button>
     <div id="phone-result" aria-live="polite"></div>
   </article>

@@ -701,7 +701,7 @@ class Server(ThreadingHTTPServer):
         preset = data.get("preset", "balanced")
         if preset not in PRESETS:
             raise ValueError("Perfil de rendimiento desconocido")
-        if data.get("strict") and action in ("add", "clone-engine", "clone-model"):
+        if data.get("strict") and action in ("add", "clone-engine", "clone-model", "phoneme-engine", "phoneme-model"):
             raise ValueError("Las descargas requieren salir del aislamiento estricto")
         if action in ("add", "remove", "import") and component not in COMPONENTS:
             raise ValueError("Modelo desconocido")
@@ -747,6 +747,23 @@ class Server(ThreadingHTTPServer):
             code = (f"import shutil;shutil.rmtree({str(target)!r});"
                     "print('Verifying: modelo XTTS eliminado')")
             cmd = [sys.executable, "-c", code]
+        elif action in ("phoneme-engine", "phoneme-model"):
+            if data.get("consent") is not True:
+                raise ValueError("Confirma la instalación de las herramientas o la descarga del modelo fonético")
+            if action == "phoneme-engine":
+                req = ROOT / "requirements-phoneme.txt"
+                if not req.is_file():
+                    raise ValueError("Falta requirements-phoneme.txt")
+                cmd = [sys.executable, "-m", "pip", "install", "-r", str(req)]
+            else:
+                import importlib.util
+                if any(importlib.util.find_spec(m) is None for m in ("torch", "transformers", "onnx")):
+                    raise ValueError("Instala primero las herramientas de conversión (torch, transformers, onnx)")
+                target = ROOT / "models" / "phoneme"
+                if target.exists():
+                    raise ValueError("Ya existe un modelo fonético en " + str(target))
+                context["target"] = str(target)
+                cmd = child_command("scripts.create_phoneme_model", "--destination", str(target), "--consent")
         elif action in ("add", "remove", "upgrade", "import"):
             cmd = child_command("scripts.install_models", "--component-action", action)
             if action != "upgrade":
