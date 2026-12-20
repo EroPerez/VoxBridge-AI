@@ -354,3 +354,62 @@ class CloneProfileTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exista"):
                 create_clone_profile(root, {"name": "x", "reference": str(root / "missing.wav"), "consent": True})
 
+
+
+class CloneSampleTests(unittest.TestCase):
+    def wav(self, seconds, rate=24000, channels=1, width=2):
+        import io
+        import wave
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as out:
+            out.setnchannels(channels)
+            out.setsampwidth(width)
+            out.setframerate(rate)
+            out.writeframes(b"\x00" * int(seconds * rate) * channels * width)
+        return buffer.getvalue()
+
+    def test_saves_valid_recording_inside_install(self):
+        from voxbridge.model_studio import save_clone_sample, create_clone_profile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "configs").mkdir()
+            saved = save_clone_sample(root, self.wav(7), now=0)
+            self.assertEqual(saved["seconds"], 7.0)
+            self.assertTrue(Path(saved["path"]).is_file())
+            self.assertEqual(Path(saved["path"]).parent, (root / "voice-samples").resolve())
+            again = save_clone_sample(root, self.wav(7), now=0)
+            self.assertNotEqual(saved["path"], again["path"])
+            profile = create_clone_profile(root, {"name": "Yo", "reference": saved["path"], "consent": True})
+            self.assertTrue(profile["config"].startswith("clone-yo"))
+
+    def test_rejects_bad_recordings(self):
+        from voxbridge.model_studio import save_clone_sample
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for audio in (b"", b"not a wav" * 20, self.wav(1), self.wav(61), self.wav(7, rate=8000), self.wav(7, width=1)):
+                with self.assertRaises(ValueError):
+                    save_clone_sample(root, audio)
+            self.assertFalse((root / "voice-samples").exists())
+
+
+class XttsListingTests(unittest.TestCase):
+    def test_xtts_is_listed_from_models_folder(self):
+        from voxbridge.model_studio import bundle_info
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "models").mkdir()
+            item = [x for x in bundle_info(root)["items"] if x["id"] == "xtts"][0]
+            self.assertFalse(item["installed"])
+            self.assertTrue(item["external"])
+            (root / "models" / "xtts").mkdir()
+            (root / "models" / "xtts" / "config.json").write_text("{}")
+            (root / "models" / "xtts" / "model.pth").write_bytes(b"x" * 10)
+            item = [x for x in bundle_info(root)["items"] if x["id"] == "xtts"][0]
+            self.assertTrue(item["installed"] and item["complete"])
+            self.assertEqual(item["bytes"], 12)
+
+    def test_clone_model_downloads_into_models_xtts(self):
+        from voxbridge.studio import Server, ROOT
+        import inspect
+        source = inspect.getsource(Server.manage_models)
+        self.assertIn('ROOT / "models" / "xtts"', source)

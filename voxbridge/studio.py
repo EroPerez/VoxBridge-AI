@@ -740,6 +740,13 @@ class Server(ThreadingHTTPServer):
                 "print('Downloading XTTS model: listo')"
             )
             cmd = [sys.executable, "-c", code]
+        elif action == "clone-remove":
+            target = ROOT / "models" / "xtts"
+            if target.is_symlink() or not target.is_dir():
+                raise ValueError("El modelo XTTS no está instalado")
+            code = (f"import shutil;shutil.rmtree({str(target)!r});"
+                    "print('Verifying: modelo XTTS eliminado')")
+            cmd = [sys.executable, "-c", code]
         elif action in ("add", "remove", "upgrade", "import"):
             cmd = child_command("scripts.install_models", "--component-action", action)
             if action != "upgrade":
@@ -768,14 +775,20 @@ class Server(ThreadingHTTPServer):
                         snapshot = Path(file.name)
                         json.dump(cfg, file)
                     cmd.extend(["--config", str(snapshot)])
-                env = dict(os.environ, VOXBRIDGE_PRESET=preset)
+                env = dict(os.environ, VOXBRIDGE_PRESET=preset, PYTHONUNBUFFERED="1")
                 with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       text=True, encoding="utf-8", errors="replace") as child:
                     last = ""
                     for line in child.stdout:
-                        if line.startswith(("Downloading", "Converting", "Verifying", "Benchmark")):
+                        if line.startswith(("Downloading", "Converting", "Verifying", "Benchmark",
+                                            "Collecting", "Installing", "Building")):
                             self.model_job = dict(context, state="running", message=line.strip()[:160])
-                        if line.startswith(("Install failed:", "Benchmark", "RuntimeError:", "ModuleNotFoundError:")):
+                        elif action == "clone-model" and "%|" in line:
+                            percent = re.search(r"(\d{1,3})%\|", line)
+                            if percent:
+                                self.model_job = dict(context, state="running",
+                                                      message=f"Descargando… {percent.group(1)} %")
+                        if line.startswith(("Install failed:", "Benchmark", "RuntimeError:", "ModuleNotFoundError:", "ERROR:")):
                             last = line.strip()[:240]
                     code = child.wait()
                 if code or (action == "benchmark" and not last.startswith("Benchmark")):
@@ -898,12 +911,17 @@ class Handler(BaseHTTPRequestHandler):
         return audio
 
     def do_POST(self):
-        upload = self.path == "/api/translate-file"
+        upload = self.path in ("/api/translate-file", "/api/clone-sample")
         mime = "application/octet-stream" if upload else "application/json"
         if not self.authorized() or self.headers.get("Origin") != self.server.origin or self.headers.get("Content-Type") != mime:
             return self.reply(403, {"error": "Forbidden"})
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if self.path == "/api/clone-sample":
+                from .model_studio import CLONE_SAMPLE_LIMITS, save_clone_sample
+                if not 0 < length <= CLONE_SAMPLE_LIMITS["max_bytes"]:
+                    raise ValueError("La grabación debe pesar hasta 16 MiB")
+                return self.reply(200, save_clone_sample(ROOT, self.rfile.read(length)))
             if upload:
                 return self.reply(200, self.translate_upload(length), "audio/wav")
             if not 0 < length <= 16384:
