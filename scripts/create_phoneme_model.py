@@ -32,6 +32,7 @@ def resolve_source(source, revision):
     if local.is_dir():
         return local.resolve(),None,{str(local.name):"local-checkpoint"}
     from huggingface_hub import model_info, snapshot_download
+    print("Downloading: resolving phoneme checkpoint revision",flush=True)
     sha=model_info(source,revision=revision,token=False).sha
     print(f"Downloading phoneme checkpoint: {source}@{sha[:12]}",flush=True)
     folder=Path(snapshot_download(repo_id=source,revision=sha,token=False,
@@ -63,6 +64,7 @@ def export_onnx(folder, target):
     dummy=torch.randn(1,SAMPLE_RATE*2)
     kwargs=dict(input_names=["input_values"],output_names=["logits"],opset_version=17,
                 dynamic_axes={"input_values":{0:"batch",1:"samples"},"logits":{0:"batch",1:"frames"}})
+    print("Converting: exporting ONNX on CPU (this can take several minutes)",flush=True)
     with torch.no_grad():
         try:torch.onnx.export(Wrapper(model),(dummy,),str(target),dynamo=False,**kwargs)
         except TypeError:torch.onnx.export(Wrapper(model),(dummy,),str(target),**kwargs)
@@ -97,6 +99,7 @@ def create(destination, source=DEFAULT_REPO, revision=None):
                 shutil.copyfile(folder/name,stage/name);evidence.append(name)
         if not evidence:
             raise RuntimeError("The checkpoint has no LICENSE or README.md; licence provenance is required")
+        print("Verifying phoneme files and license",flush=True)
         files={p.name:sha256(p) for p in sorted(stage.iterdir()) if p.is_file()}
         record={"component":"phoneme-model","source":url or "https://huggingface.co/local-checkpoint",
                 "artifacts":evidence,"components":["phonemes.onnx","vocab.json"]}

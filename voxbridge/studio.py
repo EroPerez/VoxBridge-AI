@@ -800,11 +800,12 @@ class Server(ThreadingHTTPServer):
                         if line.startswith(("Downloading", "Converting", "Verifying", "Benchmark",
                                             "Collecting", "Installing", "Building")):
                             self.model_job = dict(context, state="running", message=line.strip()[:160])
-                        elif action == "clone-model" and "%|" in line:
+                        elif action in ("clone-model", "phoneme-model") and "%|" in line:
                             percent = re.search(r"(\d{1,3})%\|", line)
                             if percent:
                                 self.model_job = dict(context, state="running",
-                                                      message=f"Descargando… {percent.group(1)} %")
+                                                      message=("Cargando pesos" if "Loading weights:" in line else "Descargando")
+                                                      + f"… {percent.group(1)} %")
                         if line.startswith(("Install failed:", "Benchmark", "RuntimeError:", "ModuleNotFoundError:", "ERROR:")):
                             last = line.strip()[:240]
                     code = child.wait()

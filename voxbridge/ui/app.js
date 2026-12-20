@@ -909,8 +909,14 @@ async function runPhonemeJob(operation,title,description,privacyText){
       privacyTitle:"Antes de continuar",privacyText,accept:"Continuar"});
     if(!ok)return;
     showError("");
-    try{await api("manage-models",{operation,consent:true,strict:false});trackJob();}
-    catch(e){showError(e.message);}
+    jobActive=true;lockBundle();
+    renderPhonemeJob({operation,state:"running",message:"Preparando…"});
+    try{await api("manage-models",{operation,consent:true,strict:false});await trackJob();}
+    catch(e){
+      jobActive=false;lockBundle();
+      renderPhonemeJob({operation,state:"error",message:e.message});
+      showError(e.message);
+    }
   }finally{
     phonePending=false; refreshPhoneButtons();
   }
@@ -1222,7 +1228,7 @@ async function trackJob(){
   if(jobActive){setTimeout(trackJob,900);return;}
   if(result.state!=="idle"){
    const fresh=requireInfoFields(await api("info"));
-   info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;renderBundle();renderModels();
+    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;info.phoneme=fresh.phoneme;refreshPractice();info.bundle=fresh.bundle;renderBundle();renderModels();
    if(stage==="clone") refreshClone();
   }
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;if(e.stale)showError(e.message);}
