@@ -78,7 +78,7 @@ class CloneInstallerTests(unittest.TestCase):
         with patch.object(installer, "check_environment"), \
                 patch.object(installer.subprocess, "run",
                              side_effect=subprocess.CalledProcessError(1, ["python"])):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaisesRegex(RuntimeError, "la importación falló"):
                 installer.main(["--check"])
 
     def test_partial_engine_is_not_installed(self):
