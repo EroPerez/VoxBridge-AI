@@ -9,22 +9,22 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make test library CXX=c++
   sanitizers:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make sanitize
   linux-adapter:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make linux-adapter-test
   windows-adapter:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build WASAPI and test native core
         shell: pwsh
         run: |
@@ -37,7 +37,7 @@ jobs:
   inference-contracts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg libspeexdsp1 pulseaudio pulseaudio-utils
       - name: Start a user PulseAudio server for the adapter contract tests
         run: |
@@ -53,7 +53,7 @@ jobs:
   studio-browser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python3 -m pip install playwright
       - run: python3 -m playwright install --with-deps chromium
