@@ -881,6 +881,11 @@ function refreshCloneProfiles(){
     row.append(copy,del);box.append(row);
   }
 }
+let phonePending=false;
+function refreshPhoneButtons(){
+  for(const id of ["phone-install-engine","phone-create-model"])
+    $(id).disabled = phonePending || jobActive || sessionBusy || clonePending;
+}
 function renderPhonemeJob(result){
   const label=result.operation==="phoneme-engine"?"Herramientas de conversión":"Modelo fonético";
   const box=$("phone-job");
@@ -890,15 +895,25 @@ function renderPhonemeJob(result){
   if(result.state==="done"&&result.operation==="phoneme-model"&&result.target){$("phone-model").value=result.target;}
 }
 async function runPhonemeJob(operation,title,description,privacyText){
-  if(jobActive||sessionBusy)return;
+  if(phonePending||jobActive||sessionBusy||clonePending){
+    $("phone-job").hidden=false;
+    $("phone-job").textContent="Espera a que termine la operación en curso.";
+    refreshPhoneButtons();
+    return;
+  }
   if($("strict").checked){showError("La creación del modelo requiere salir del aislamiento estricto.");return;}
-  const ok=await askConfirmation({title,description,
-    summary:[["Acción","Descarga/instalación local explícita"],["Destino","Solo este equipo"]],
-    privacyTitle:"Antes de continuar",privacyText,accept:"Continuar"});
-  if(!ok)return;
-  showError("");
-  try{await api("manage-models",{operation,consent:true,strict:false});trackJob();}
-  catch(e){showError(e.message);}
+  phonePending=true; refreshPhoneButtons();
+  try{
+    const ok=await askConfirmation({title,description,
+      summary:[["Acción","Descarga/instalación local explícita"],["Destino","Solo este equipo"]],
+      privacyTitle:"Antes de continuar",privacyText,accept:"Continuar"});
+    if(!ok)return;
+    showError("");
+    try{await api("manage-models",{operation,consent:true,strict:false});trackJob();}
+    catch(e){showError(e.message);}
+  }finally{
+    phonePending=false; refreshPhoneButtons();
+  }
 }
 function renderCloneJob(result){
   if(["phoneme-engine","phoneme-model"].includes(result.operation)){renderPhonemeJob(result);return;}
@@ -1188,6 +1203,7 @@ function renderBundle(){
 }
 function lockBundle(){
  refreshHex();
+ refreshPhoneButtons();
  for(const b of document.querySelectorAll("[data-operation]"))b.disabled=sessionBusy||jobActive||($("strict").checked&&["add","clone-model"].includes(b.dataset.operation));
  refreshTest();
 }
