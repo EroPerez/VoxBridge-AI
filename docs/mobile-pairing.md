@@ -1,0 +1,25 @@
+# Usar el móvil con VoxBridge Studio
+
+El PC procesa las frases con el perfil local elegido al iniciar el servidor. El móvil puede usar sus voces sin descargar modelos ni muestras de voz. Para cambiar el perfil, detén el servidor y vuelve a iniciarlo. Esto también invalida todos los accesos.
+
+## Conectar
+
+1. Conecta ambos equipos a la misma red de confianza. En Studio abre **Configuración → Servidor de llamadas móviles**, elige una IPv4 de la red y un perfil local y activa el acceso por red. Opcionalmente permite anunciar el PC por mDNS. El anuncio solo sirve para encontrarlo.
+2. Inicia el servidor. Usa HTTPS de confianza. Si usas la autoridad local de Studio, transfiere su certificado público por un canal de confianza y verifica su origen antes de instalarlo. Nunca compartas las claves privadas. Android admite autoridades instaladas por el usuario. No ignores advertencias del navegador.
+3. Para compartir subtítulos, inicia la sesión en Studio con los subtítulos activados y el consentimiento de los participantes. Pulsa **Vincular móvil por QR**. Escanea el QR con la cámara para abrir el cliente web. Para usar la app nativa, entra en **Configuración → Buscar PC en la red**, comprueba la dirección con el PC y guárdala. En **Mi PC** pega el enlace privado de Studio. Si la red bloquea multicast, introduce la dirección HTTPS manualmente.
+4. Compara los seis dígitos en ambos equipos. Si coinciden, selecciona los permisos en Studio y pulsa **Coincide, autorizar**. La invitación y la solicitud pendiente duran 90 segundos cada una. La autorización dura 20 minutos como máximo. Puedes retirarla antes desde cualquiera de los equipos.
+5. Con **Escuchar y traducir**, selecciona el idioma y activa la lectura en voz alta si quieres oír la traducción. Confirma el permiso de audio antes de iniciar la captura.
+
+## Reuniones
+
+- Para hablar desde el móvil en una reunión del PC Linux, habilita el micrófono traducido al iniciar el servidor y concede ese permiso al vincular. Selecciona **Hablar en la reunión** en el móvil y **VoxBridge_Translated** como micrófono en Meet, Zoom o Teams del PC. Usa auriculares y prueba el nivel con la reunión silenciada. No inicies dos puentes sobre el mismo dispositivo virtual.
+- Para ver la reunión del PC en el móvil, enruta la salida de la reunión a la entrada de llamada que muestra Studio. El móvil recibe hasta las ocho últimas frases completas posteriores a la autorización. El permiso de parada solo detiene esa sesión de Studio. La reunión sigue abierta.
+- El móvil no intercepta el micrófono ni el audio interno de otra app de llamadas del teléfono. El acceso es temporal y la aplicación nativa cierra la vista al pasar a segundo plano. Si la cierras, vuelve a vincularla y revoca cualquier entrada anterior.
+
+## Prueba reproducible
+
+Con las dependencias de señalización, cryptography, Playwright y Chromium instalados, ejecuta `python scripts/pairing_browser_smoke.py`. Utiliza dos ventanas, HTTPS local y subtítulos de prueba. Simula el motor y la parada. Para validar el hardware, comprueba el descubrimiento, el certificado, el audio real y la revocación en dos equipos.
+
+![Mi PC en Chromium con subtítulos de prueba](images/mobile/VoxBridge-mi-pc.png)
+
+![Gestión del móvil en Studio](images/mobile/VoxBridge-vinculados.png)

@@ -1463,7 +1463,8 @@ function hideInvite(){
  $("pair-card").hidden=true;
  $("pair-qr").removeAttribute("src");
 }
-function drawDevices({devices,active}){
+function drawDevices({devices,active,invited}){
+ if(pairUntil&&!invited&&devices.some(d=>!d.scopes.length))hideInvite();
  const version=JSON.stringify([active,pairMic,devices.map(d=>[d.id,d.scopes])]);
  if(version===pairVersion)return;
  pairVersion=version;
@@ -1489,7 +1490,7 @@ function drawDevices({devices,active}){
   }
   const actions=document.createElement("div");actions.className="server-actions";
   if(pending){
-   const approve=document.createElement("button");approve.type="button";approve.textContent="Coincide, autorizar";
+   const approve=document.createElement("button");approve.className="primary";approve.type="button";approve.textContent="Coincide, autorizar";
    approve.onclick=()=>{
     if(!scopes.size){$("pair-feedback").textContent="Selecciona al menos un permiso.";return;}
     pairAction({op:"approve",id:device.id,session:active,scopes:[...scopes]});
@@ -1507,9 +1508,10 @@ async function pairAction(body){
  if(body.op==="sync"&&pairBusy)return;
  if(body.op==="sync")pairBusy=true;
  try{
+  const currentUrl=pairUrl;
   const result=await api("pair",body);
   if(!pairEnabled)return;
-  if(body.op==="sync"){drawDevices(result);return;}
+  if(body.op==="sync"){if(currentUrl===pairUrl)drawDevices(result);return;}
   if(body.op==="invite"&&!document.hidden){
    pairUrl=result.url;pairUntil=Date.now()+90000;
    $("pair-qr").src=result.qr;$("pair-card").hidden=false;

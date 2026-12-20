@@ -1,6 +1,12 @@
 const el = id => document.getElementById(id);
 export function connect(invitation, leave, active) {
   let token = "", timer, last = "", mode = "", epoch = 0;
+  const badge = (text, online = false) => {
+    if (active()) return;
+    el("state").textContent = text;
+    el("state").dataset.state = online ? "active" : "idle";
+  };
+  badge("Sin vincular");
   const status = text => { el("pc-status").textContent = text; };
   el("title").textContent = "Mi PC";
   el("intro").hidden = true;
@@ -27,6 +33,7 @@ export function connect(invitation, leave, active) {
     el("pc-tools").hidden = el("pc-leave").hidden = el("pc-confirm").hidden = true;
     el("pc-form").hidden = false;
     el("pc-code").textContent = el("pc-profile").textContent = el("pc-lines").textContent = "";
+    badge("Sin vincular");
     status(message);
   }
   function disconnect() {
@@ -51,13 +58,15 @@ export function connect(invitation, leave, active) {
         leave(); showAudio(false); mode = last = "";
         el("pc-tools").hidden = true;
         el("pc-lines").textContent = "";
+        badge("Sin conexión");
         status("Esperando a Studio. Mantén abierta la aplicación del PC.");
       } else if (!result.pending && !document.hidden) {
         const {scopes,live,captions,seconds} = result;
         el("pc-code").textContent = "";
         el("pc-profile").textContent = result.profile;
         el("pc-tools").hidden = false;
-        status("Vinculado · " + Math.ceil(seconds / 60) + " min restantes");
+        badge("Vinculado", true);
+        status("Acceso temporal · " + Math.ceil(seconds / 60) + " min restantes");
         for (const action of ["mic","listener","stop"]) {
           el("pc-" + action).hidden = !scopes.includes(action) || (action === "stop" ? !live : active());
         }
@@ -89,6 +98,7 @@ export function connect(invitation, leave, active) {
       token = result.token;
       el("pc-code").textContent = result.code;
       el("pc-leave").hidden = false;
+      badge("Pendiente");
       status("Comprueba que el código coincide y autoriza el móvil en Studio.");
       poll(id);
     } catch (e) { if (id === epoch) reset(e.message); }

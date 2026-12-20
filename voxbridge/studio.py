@@ -835,6 +835,10 @@ class Server(ThreadingHTTPServer):
         self.signaling_thread = None
         self.signaling_meta = {}
         self.mobile_passes = {}
+        self.pair_worker = None
+        self.pair_view = {}
+        self.shared_session = ""
+        self.mobile_profile = ""
         self.signaling_admin = ""
         self.signaling_errors = deque(maxlen=8)
         self.signaling_error = ""
@@ -1078,6 +1082,8 @@ class Server(ThreadingHTTPServer):
             if self.signaling_child is not None and self.signaling_child.poll() is None:
                 raise ValueError("El servidor de llamadas ya está en ejecución")
             self.mobile_passes.clear()
+            self.pair_worker = None
+            self.pair_view = {}
             self.shared_session = ""
             self.mobile_profile = inference
             if inference:
@@ -1157,7 +1163,26 @@ class Server(ThreadingHTTPServer):
             except subprocess.TimeoutExpired:
                 child.kill()
 
-    def pair(self, data):
+    def _sync_devices(self):
+        # The Studio WebView may throttle timers while a meeting is in front.
+        # Keep this worker separate from the desktop audio watchdog.
+        while not self.closed_event.wait(0.8):
+            with self.signaling_lock:
+                if self.pair_worker is not threading.current_thread() or not self.signaling_admin:
+                    return
+            try:
+                view = self.pair({"op": "sync"}, background=True)
+            except ValueError:
+                view = {"error": "No se pudo actualizar la lista de móviles."}
+            with self.signaling_lock:
+                if self.pair_worker is not threading.current_thread():
+                    return
+                self.pair_view = view
+                if not view.get("error") and not view.get("invited") and not view.get("devices"):
+                    self.pair_worker = None
+                    return
+
+    def pair(self, data, background=False):
         op = data.get("op")
         if op not in ("sync", "invite", "approve", "cancel", "revoke"):
             raise ValueError("Operación de vinculación desconocida")
@@ -1166,6 +1191,13 @@ class Server(ThreadingHTTPServer):
             meta, admin = self.signaling_meta, self.signaling_admin
             if not admin or not meta.get("mobileAccess"):
                 raise ValueError("Activa un perfil local y el acceso por red")
+            if op == "sync":
+                if background and self.pair_worker is not threading.current_thread():
+                    raise ValueError("El servidor ha cambiado")
+                if not background:
+                    if self.pair_view.get("error"):
+                        raise ValueError(self.pair_view["error"])
+                    return self.pair_view or {"devices": [], "active": "", "invited": False}
             profile = self.mobile_profile
             share = self.shared_session
         with self.session.lock:
@@ -1195,7 +1227,13 @@ class Server(ThreadingHTTPServer):
         with self.signaling_lock:
             if admin != self.signaling_admin:
                 raise ValueError("El servidor ha cambiado")
+            if op == "invite":
+                # Replace a worker that may be publishing a final empty snapshot.
+                self.pair_worker = threading.Thread(target=self._sync_devices, daemon=True)
+                self.pair_worker.start()
             if op == "sync":
+                if self.pair_worker is not threading.current_thread():
+                    raise ValueError("El servidor ha cambiado")
                 self.shared_session = session if result.get("share") else ""
         if op == "invite":
             try:

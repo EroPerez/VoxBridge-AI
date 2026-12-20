@@ -32,3 +32,7 @@ summary {color:#66d5ff;cursor:pointer}
 #pc-link {color:white;background:transparent;border:0;width:100%;font-size:16px}
 #pc-code {display:block;text-align:center;font-size:32px;letter-spacing:5px}
 #pc-confirm {padding-top:14px}
+#pc-lines article strong {margin-top:5px;color:#fff;font-size:20px}
+#pc-lines {margin-top:20px}
+#pc-lines:not([hidden]):has(article)::before {content:"Subtítulos del PC";font-size:17px;font-weight:650}
+#pc-leave {background:transparent;border:0;color:#ffafbb}

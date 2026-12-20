@@ -32,6 +32,8 @@ class Pairing:
                 await self.server.remove(room)
 
     async def expire(self):
+        if self.invite and self.server.clock() >= self.invite[1]:
+            self.invite = None
         for key, device in list(self.devices.items()):
             if self.server.clock() >= device.expires:
                 await self.revoke(key)
@@ -97,7 +99,7 @@ class Pairing:
                 if device.stopping and device.session == data["session"]:
                     stop = True
                 device.stopping = False
-            return reply(dict(devices=devices, active=data["session"], stop=stop,
+            return reply(dict(devices=devices, invited=bool(self.invite), active=data["session"], stop=stop,
                               share=any("captions" in d.scopes and d.session == data["session"]
                                         for d in self.devices.values())))
 
