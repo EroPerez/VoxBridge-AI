@@ -1,2 +1,2 @@
-cryptography>=44,<51
+cryptography>=51.0.1,<52
 keyring>=25,<26
