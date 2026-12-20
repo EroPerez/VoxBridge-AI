@@ -36,8 +36,42 @@ async def main(screenshots=None):
         with tempfile.TemporaryDirectory() as temp:
          microphone=Path(temp)/"microphone.wav";speech_like_wav(microphone)
          async with async_playwright() as p:
-            browser=await p.chromium.launch(args=["--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream",f"--use-file-for-fake-audio-capture={microphone}","--autoplay-policy=no-user-gesture-required"])
+            browser=await p.chromium.launch(args=["--allow-loopback-in-peer-connection","--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream",f"--use-file-for-fake-audio-capture={microphone}","--autoplay-policy=no-user-gesture-required"])
             context=await browser.new_context(permissions=["microphone"], viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
+            asr.transcribe.return_value="Hola, ¿hay algún bloqueo?"
+            translator.translate.return_value="Hi, are there any blockers?"
+            listener = await context.new_page()
+            await listener.goto(host + "/mobile/listen.html#meeting")
+            for width in (320,430,390):
+                await listener.set_viewport_size({"width":width,"height":844})
+                assert await listener.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if screenshots:
+                await listener.screenshot(path=str(screenshots/"meeting.png"),full_page=True)
+                await listener.goto(host + "/mobile/listen.html")
+                await listener.screenshot(path=str(screenshots/"listen.png"),full_page=True)
+            response = await context.request.post(host+"/listeners",headers={"Authorization":"Bearer "+"a"*32})
+            ticket = await response.json()
+            await listener.fill("#key",ticket["room"]+"."+ticket["credentials"]["listener"])
+            await listener.click("#start")
+            assert "permiso" in await listener.inner_text("#notice")
+            await listener.check("#consent")
+            await listener.fill("#key",ticket["room"]+"."+"x"*43)
+            await listener.click("#start")
+            await listener.get_by_text("Pase inválido o caducado.",exact=False).wait_for(timeout=5000)
+            await listener.fill("#key",ticket["room"]+"."+ticket["credentials"]["listener"])
+            await listener.check("#consent")
+            await listener.select_option("#direction","es")
+            await listener.check("#voice")
+            await listener.click("#start")
+            await listener.wait_for_selector("#lines strong",timeout=18000)
+            assert await listener.locator("#lines strong").first.inner_text()=="Hi, are there any blockers?"
+            if screenshots: await listener.screenshot(path=str(screenshots/"active.png"),full_page=True)
+            await listener.click("#stop")
+            assert not await listener.is_checked("#consent")
+            await listener.click("#clear")
+            assert not await listener.locator("#lines article").count()
+            await listener.close()
+            asr.transcribe.return_value=translator.translate.return_value="Hello"
             response=await context.request.post(host+"/rooms",headers={"Authorization":"Bearer "+"a"*32})
             room=await response.json()
             # A separate page captures setup without room credentials.

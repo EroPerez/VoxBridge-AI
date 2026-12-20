@@ -80,10 +80,14 @@ class Signaling:
 
     async def create(self,request):
         if not self.authorized(request,self.admin):return self.reply({"error":"Forbidden"},403)
+        listener = request.path == "/listeners"
+        if listener and self.inference is None:
+            return self.reply({"error":"Private inference not enabled"},503)
         async with self.lock:
             if len(self.rooms)>=MAX_ROOMS:return self.reply({"error":"Room capacity reached"},503)
             room_id=secrets.token_urlsafe(24)
-            tokens={role:secrets.token_urlsafe(32) for role in ("caller","callee")}
+            roles = ("listener",) if listener else ("caller","callee")
+            tokens={role:secrets.token_urlsafe(32) for role in roles}
             self.rooms[room_id]=Room(tokens,self.clock()+ROOM_TTL)
         return self.reply({"room":room_id,"credentials":tokens,"expires_in":ROOM_TTL},201)
 
@@ -107,7 +111,7 @@ class Signaling:
         socket=web.WebSocketResponse(max_msg_size=MAX_MESSAGE,heartbeat=20,autoping=True,compress=False,protocols=("voxbridge.v1",))
         async with self.lock:
             room=self.rooms.get(room_id)
-            if not room or room.expires<=self.clock() or not self.peer_authorized(request,room.tokens[role]) or role in room.sockets:
+            if not room or role not in room.tokens or room.expires<=self.clock() or not self.peer_authorized(request,room.tokens[role]) or role in room.sockets:
                 return self.reply({"error":"Forbidden"},403)
             await asyncio.wait_for(socket.prepare(request),timeout=5)
             room.sockets[role]=socket
@@ -165,8 +169,16 @@ class Signaling:
         if self.inference is None:return self.reply({"error":"Private inference not enabled"},503)
         async with self.lock:
             room=self.rooms.get(room_id)
-            if not room or role not in room.tokens or not self.authorized(request,room.tokens[role]) or room.expires<=self.clock() or len(room.sockets)!=2 or not all(room.consents.get(r) for r in ("caller","callee")):
+            if (not room or role not in room.tokens or room.expires <= self.clock()
+                    or not self.authorized(request, room.tokens[role])):
+                return self.reply({"error":"Invalid or expired invitation"},403)
+            if role == "listener":
+                if set(room.tokens) != {"listener"} or request.headers.get("X-Voice-Consent") != "yes":
+                    return self.reply({"error":"Listener authorization required"},403)
+            elif len(room.sockets)!=2 or not all(room.consents.get(r) for r in ("caller","callee")):
                 return self.reply({"error":"Both participants must authorize private inference"},403)
+            if request.method == "HEAD":
+                return web.Response(status=204, headers={"Cache-Control":"no-store"})
             if role in room.infer_busy:return self.reply({"error":"One phrase per peer at a time"},429)
             room.infer_busy.add(role)
         try:
@@ -183,7 +195,7 @@ class Signaling:
 
     async def mobile_asset(self,request):
         name=request.match_info.get("asset","index.html") or "index.html"
-        assets={"index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
+        assets={"listen.html":"text/html","listen.css":"text/css","listen.js":"text/javascript","index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
         if name not in assets:return self.reply({"error":"Not found"},404)
         path=Path(__file__).parent/"mobile"/name
         authority=request.host
@@ -211,8 +223,9 @@ class Signaling:
     def app(self):
         app=web.Application(client_max_size=MAX_REQUEST)
         app.cleanup_ctx.append(self.cleanup)
-        app.add_routes([web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
+        app.add_routes([web.post("/listeners",self.create),web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
                         web.get("/rooms/{room}/{role}",self.connect),web.post("/rooms/{room}/{role}/infer",self.infer),
+                        web.head("/rooms/{room}/{role}/infer",self.infer),
                         web.get("/mobile/",self.mobile_asset),web.get("/mobile/{asset}",self.mobile_asset)])
         return app
 

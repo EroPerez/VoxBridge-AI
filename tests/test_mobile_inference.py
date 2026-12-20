@@ -36,6 +36,36 @@ class MobileEndpointTest(AioHTTPTestCase):
         self.service=Signaling("a"*32,inference=MobileInference(providers=self.providers))
         return self.service.app()
 
+    async def test_listener_is_separate_and_expires(self):
+        admin = {"Authorization": "Bearer " + "a"*32}
+        self.assertEqual((await self.client.post("/listeners")).status, 403)
+        response = await self.client.post("/listeners", headers=admin)
+        self.assertEqual(response.status, 201)
+        invitation = await response.json()
+        self.assertEqual(list(invitation["credentials"]), ["listener"])
+        name = invitation["room"]
+        headers = {"Authorization": "Bearer " + invitation["credentials"]["listener"]}
+        path = f"/rooms/{name}/listener/infer"
+        self.assertEqual((await self.client.post(path, headers=headers, json=phrase())).status, 403)
+        self.assertEqual((await self.client.head(path, headers=headers)).status, 403)
+        headers["X-Voice-Consent"] = "yes"
+        self.assertEqual((await self.client.head(path, headers=headers)).status, 204)
+        self.assertEqual((await self.client.get(f"/rooms/{name}/caller", headers=headers)).status, 403)
+        self.assertEqual((await self.client.post(path, headers=headers, json={})).status, 400)
+        response = await self.client.post(path, headers=headers, json=phrase("captions"))
+        self.assertEqual(response.status, 200)
+        result = await response.json()
+        self.assertEqual((result["original"], result["translated"], result["pcm"]), ("Hola","Hello",""))
+        response = await self.client.post(path, headers=headers, json=phrase())
+        self.assertTrue((await response.json())["pcm"])
+        call = await (await self.client.post("/rooms", headers=admin)).json()
+        caller = dict(headers, Authorization="Bearer " + call["credentials"]["caller"])
+        for role in ("listener","caller"):
+            url = "/rooms/" + call["room"] + "/" + role + "/infer"
+            self.assertEqual((await self.client.post(url, headers=caller, json=phrase())).status, 403)
+        self.service.rooms[name].expires = 0
+        self.assertEqual((await self.client.post(path, headers=headers, json=phrase())).status, 403)
+
     async def room(self,consents=(True,True)):
         r=await self.client.post("/rooms",headers={"Authorization":"Bearer "+"a"*32})
         invitation=await r.json();name=invitation["room"];tokens=invitation["credentials"]

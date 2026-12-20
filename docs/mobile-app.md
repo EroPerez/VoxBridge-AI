@@ -33,15 +33,39 @@ in this field.
 
 - **Llamada VoxBridge** opens the room form on the displayed server. On
   first use, **Guardar y conectar** sets the address and opens that form.
-- **Asistir a una reunión** points to the meeting provider's caption guides
-  in an external browser. It does not join or capture an external meeting.
-- **Escuchar y traducir** explains how to use desktop playback translation.
-  It does not capture another mobile app.
+- **Asistir a una reunión** opens the live bilingual transcript for a
+  meeting in the room or playing through a second device's speaker.
+- **Escuchar y traducir** opens personal listening with optional spoken
+  translation. Use headphones to prevent feedback. In browsers supporting
+  display capture, choose a tab and share its audio. The video track is
+  immediately stopped. Embedded mobile browsers generally offer only the mic.
+  Neither option intercepts a call in another mobile app.
+
+### Personal listening
+
+Start the HTTPS server below with --inference-config and issue a separate
+private pass from the host. The server and app must both be updated.
+
+```sh
+python scripts/create_mobile_room.py --listener --server https://your-host:9443 \
+    --admin-token-file signaling-admin.token --output-dir personal-listening
+```
+
+Paste the contents of personal-listening/listener.txt into the selected
+mobile mode or /mobile/listen.html. Each pass is reusable until expiry
+(20 minutes from issue) or administrator revocation via DELETE /rooms/{id}.
+Keep it private and delete the file after use. A listening pass cannot join
+a call or process call audio from a WebRTC room. A call invitation cannot
+be used as a listening pass. Obtain permission from everyone before starting.
+Speech phrases go to the configured personal server. Stop ends capture and
+cancels client requests but an already submitted phrase can finish processing.
+Up to 40 entries stay in the page until cleared, a new session starts, or
+the page is hidden. No automatic cloud fallback or background recording.
 
 Device acceptance: launch offline, cancel setup, reject HTTP and credentials,
 save a valid HTTPS origin without connecting, restart and verify the address,
 open the call form, exit, forget the address and verify setup returns. Confirm
-both guides work without microphone permission and no WebView opens on startup.
+the microphone starts only after consent and pass validation. Check stop, background, denied permission and an expired pass.
 
 ## Privacy and processing modes
 

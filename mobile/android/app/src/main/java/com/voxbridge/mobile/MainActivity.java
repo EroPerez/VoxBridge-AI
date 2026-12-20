@@ -55,32 +55,17 @@ public final class MainActivity extends Activity {
         return new URI("https", null, uri.getHost(), uri.getPort(), null, null, null);
     }
 
-    private void guide(boolean meeting) {
-        android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this)
-                .setPositiveButton("Cerrar", null);
-        if (meeting) {
-            String[] links = {
-                "https://support.microsoft.com/es-es/teams/meetings/use-live-captions-in-microsoft-teams-meetings",
-                "https://support.google.com/meet/answer/10964115?hl=es&co=GENIE.Platform%3DAndroid",
-                "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0059762"
-            };
-            dialog.setTitle("Subtítulos de otras apps")
-                    .setMessage("VoxBridge no escucha otras llamadas. Consulta la guía oficial de tu app para activar sus subtítulos. La traducción depende de tu cuenta.")
-                    .setNeutralButton("Ver guías", (d, which) -> new android.app.AlertDialog.Builder(this)
-                        .setTitle("Abrir guía oficial")
-                        .setItems(new String[]{"Microsoft Teams", "Google Meet", "Zoom"}, (list, index) -> {
-                            try {
-                                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(links[index])));
-                            } catch (android.content.ActivityNotFoundException e) {
-                                android.widget.Toast.makeText(this, "No hay navegador disponible.", android.widget.Toast.LENGTH_LONG).show();
-                            }
-                        }).show());
-        } else {
-            dialog.setTitle("Escuchar en el ordenador")
-                    .setMessage("El móvil no captura el audio de otras apps. En VoxBridge de escritorio, elige «Escuchar contenido», selecciona los idiomas y los auriculares e inicia la sesión. Enruta el reproductor a VoxBridge y reproduce el vídeo o podcast.");
+    private String destination = "/mobile/";
+
+    private void launch(String path) {
+        destination = path;
+        try {
+            origin = validate(savedServer());
+        } catch (IllegalArgumentException | java.net.URISyntaxException ex) {
+            showScreen(true, true);
+            return;
         }
-        dialog.show();
+        openClient();
     }
 
     private void option(LinearLayout parent, String title, String detail, int icon, Runnable action) {
@@ -197,16 +182,11 @@ public final class MainActivity extends Activity {
         if (!settings) {
             tagline.setPadding(0, 0, 0, dp(16));
             option(layout, "Llamada VoxBridge", saved.isEmpty() ? "Configura tu servidor para entrar" : saved,
-                    android.R.drawable.ic_menu_call, () -> {
-                if (saved.isEmpty()) { showScreen(true, true); return; }
-                try { origin = validate(saved); }
-                catch (IllegalArgumentException | java.net.URISyntaxException ex) { showScreen(true, true); return; }
-                openClient();
-            });
-            option(layout, "Asistir a una reunión", "Guía de subtítulos · Teams, Meet y Zoom",
-                    android.R.drawable.ic_menu_help, () -> guide(true));
-            option(layout, "Escuchar y traducir", "Guía para ordenador · Vídeos y podcasts",
-                    android.R.drawable.ic_lock_silent_mode_off, () -> guide(false));
+                    android.R.drawable.ic_menu_call, () -> launch("/mobile/"));
+            option(layout, "Asistir a una reunión", "Subtítulos · En persona o con otro dispositivo",
+                    android.R.drawable.ic_btn_speak_now, () -> launch("/mobile/listen.html#meeting"));
+            option(layout, "Escuchar y traducir", "Audio externo · Texto y voz",
+                    android.R.drawable.ic_lock_silent_mode_off, () -> launch("/mobile/listen.html"));
             Button settingsButton = new Button(this, null, android.R.attr.borderlessButtonStyle);
             settingsButton.setText("Configuración");
             settingsButton.setAllCaps(false);
@@ -354,7 +334,7 @@ public final class MainActivity extends Activity {
             }
         });
         setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        web.loadUrl(origin.toString() + "/mobile/");
+        web.loadUrl(origin.toString() + destination);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
