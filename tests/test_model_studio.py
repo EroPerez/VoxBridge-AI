@@ -320,3 +320,37 @@ class ModelStudioTest(unittest.TestCase):
                 finally:
                     session.cleanup_profile()
                 self.assertFalse(snapshot.exists())
+
+class CloneProfileTest(unittest.TestCase):
+    def test_create_clone_profile_writes_config_and_validates(self):
+        from voxbridge.model_studio import create_clone_profile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "configs").mkdir()
+            ref = root / "my.wav"
+            ref.write_bytes(b"RIFFxxxxWAVEfmt ")
+            out = create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref), "consent": True})
+            self.assertTrue(out["config"].startswith("clone-mi-voz"))
+            cfg = __import__("json").loads((root / "configs" / (out["config"] + ".json")).read_text())
+            self.assertEqual(cfg["tts"]["provider"], "xtts")
+            self.assertEqual(cfg["tts"]["consent"], "own_or_authorized_voice")
+            self.assertEqual(cfg["tts"]["reference_wav"], str(ref.resolve()))
+            out2 = create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref), "consent": True})
+            self.assertNotEqual(out["config"], out2["config"])
+
+    def test_create_clone_profile_rejects_missing_consent_or_bad_reference(self):
+        from voxbridge.model_studio import create_clone_profile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "configs").mkdir()
+            ref = root / "my.wav"
+            ref.write_bytes(b"RIFFxxxxWAVEfmt ")
+            with self.assertRaisesRegex(ValueError, "autorización"):
+                create_clone_profile(root, {"name": "x", "reference": str(ref), "consent": False})
+            with self.assertRaisesRegex(ValueError, "WAV"):
+                bad = root / "my.mp3"
+                bad.write_bytes(b"nope")
+                create_clone_profile(root, {"name": "x", "reference": str(bad), "consent": True})
+            with self.assertRaisesRegex(ValueError, "exista"):
+                create_clone_profile(root, {"name": "x", "reference": str(root / "missing.wav"), "consent": True})
+

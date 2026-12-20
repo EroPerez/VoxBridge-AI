@@ -1,0 +1,3 @@
+# Optional local voice cloning (XTTS/Coqui). Heavy: pulls torch.
+# Review the Coqui XTTS model license before downloading model weights.
+coqui-tts>=0.27,<1

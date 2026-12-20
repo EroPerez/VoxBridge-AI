@@ -741,6 +741,8 @@ function renderModels(){
  document.querySelectorAll("[data-stage]").forEach(b=>b.setAttribute("aria-pressed",stage===b.dataset.stage));
  $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz"})[stage];
  $("hex-tools").hidden=stage!=="engine";
+ $("clone-tools").hidden=stage!=="clone";
+ if(stage==="clone") refreshClone();
  refreshTest();
  const entries=info.models.filter(m=>{
   if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
@@ -801,6 +803,47 @@ document.querySelectorAll("[data-stage]").forEach(b=>b.onclick=()=>{stage=b.data
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
  prefs[value("model-use")+"Preset"]=b.dataset.preset;renderModels();savePreferences();
 });
+let clonePending=false,cloneState=null;
+async function refreshClone(){
+  if(stage!=="clone") { const t=$("clone-tools"); if(t) t.hidden=true; return; }
+  $("clone-tools").hidden=false;
+  try{
+    cloneState = await api("clone-status");
+    const eng = cloneState.engine ? "Motor de clonación instalado" : "Motor de clonación no instalado";
+    const model = cloneState.model ? "modelo XTTS listo" : "modelo XTTS no descargado";
+    $("clone-status").textContent = eng + " · " + model + ".";
+    $("clone-license").textContent = "Modelo: " + (cloneState.repo||"XTTS") + " · Licencia: " + (cloneState.license||"revisa la licencia antes de usar") + ". La descarga es explícita y se guarda solo en este equipo.";
+    $("clone-install-engine").disabled = clonePending || jobActive || sessionBusy || cloneState.engine;
+    $("clone-install-model").disabled = clonePending || jobActive || sessionBusy || cloneState.model || !cloneState.engine;
+    $("clone-create").disabled = clonePending || jobActive || sessionBusy;
+  }catch(e){
+    $("clone-status").textContent = "No se pudo consultar el estado de clonación.";
+  }
+}
+async function runCloneJob(operation,title,description){
+  if(clonePending||jobActive||sessionBusy) return;
+  const ok = await askConfirmation({
+    title,
+    description,
+    summary:[["Acción","Descarga/instalación local explícita"],["Destino","Solo este equipo"]],
+    privacyTitle:"Antes de continuar",
+    privacyText: operation==="clone-model"
+      ? "Se descargará el modelo XTTS desde Hugging Face (Coqui). Revisa y acepta la licencia del modelo (CPML). No se sube tu muestra de voz."
+      : "Se instalará el paquete de clonación (Coqui TTS) en el entorno de VoxBridge. Puede tardar y descargar dependencias. No se sube tu muestra de voz.",
+    accept:"Continuar"
+  });
+  if(!ok) return;
+  clonePending=true; refreshClone();
+  $("clone-result").textContent = "Iniciando…";
+  try{
+    await api("manage-models",{operation, consent:true, strict:$("strict").checked});
+    trackJob();
+    $("clone-result").textContent = "Operación iniciada. Sigue el progreso arriba.";
+  }catch(e){
+    $("clone-result").textContent = "No se pudo iniciar: "+e.message;
+  }finally{ clonePending=false; refreshClone(); }
+}
+
 let hexPending=false,hexInstalled=false;
 function refreshHex(){
  const strict=$("strict").checked;
@@ -836,6 +879,31 @@ async function checkHexCommand(){
 $("hex-recheck").onclick=checkHexCommand;
 $("hex-input").addEventListener("input",refreshHex);
 $("hex-use").onchange=refreshHex;
+$("clone-install-engine").onclick=()=>runCloneJob("clone-engine","Instalar motor de clonación","Se instalará Coqui TTS en el entorno de VoxBridge para poder clonar voces en local.");
+$("clone-install-model").onclick=()=>runCloneJob("clone-model","Descargar modelo XTTS","Se descargará el modelo XTTS v2 en este equipo. Revisa la licencia antes de usarlo.");
+$("clone-create").onclick=async()=>{
+  if(clonePending||jobActive||sessionBusy) return;
+  const name=value("clone-name").trim()||"Mi voz";
+  const reference=value("clone-ref").trim();
+  const consent=$("clone-consent").checked;
+  if(!reference){ $("clone-result").textContent="Selecciona un archivo WAV de muestra."; return; }
+  if(!consent){ $("clone-result").textContent="Debes confirmar la autorización de la muestra."; return; }
+  clonePending=true; refreshClone();
+  $("clone-result").textContent="Creando perfil…";
+  try{
+    const r=await api("clone-profile",{name,reference,consent});
+    $("clone-result").textContent="Perfil creado: "+r.config+". Ya puedes seleccionarlo en Clonación de voz.";
+    const fresh=requireInfoFields(await api("info"));
+    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;
+    const sel=$("config"); const prev=sel.value;
+    sel.replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));
+    if(info.configs.includes(r.config)){ sel.value=r.config; const use=value("session-mode"); prefs[use]=r.config; $("config").value=r.config; }
+    else sel.value=prev;
+    renderModels(); savePreferences();
+  }catch(e){
+    $("clone-result").textContent="No se pudo crear: "+e.message;
+  }finally{ clonePending=false; refreshClone(); }
+};
 function hexModelCard(m){
  const card=document.createElement("div");
  card.className="mode-card hex-model"+(m.installed?" installed":"");
@@ -934,6 +1002,7 @@ async function trackJob(){
   if(result.state!=="idle"){
    const fresh=requireInfoFields(await api("info"));
    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;renderBundle();renderModels();
+   if(stage==="clone") refreshClone();
   }
  }catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;if(e.stale)showError(e.message);}
 }

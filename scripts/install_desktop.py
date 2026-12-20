@@ -36,6 +36,7 @@ def main():
     parser.add_argument("--models",action="store_true",help="Explicitly download the local model bundle")
     parser.add_argument("--pronunciation",action="store_true",help="Install optional phoneme ONNX runtime")
     parser.add_argument("--voice-vault",action="store_true",help="Install optional encryption and native keyring")
+    parser.add_argument("--clone",action="store_true",help="Install optional local voice cloning engine (Coqui XTTS)")
     parser.add_argument("--signaling",action="store_true",help="Install optional mobile WebRTC signaling dependency")
     parser.add_argument("--cloud",action="store_true",help="Install optional cloud provider dependency")
     parser.add_argument("--no-dependencies",action="store_true",help="Only build native adapter and create launcher; no pip downloads")
@@ -53,7 +54,7 @@ def main():
             if not shutil.which(tool):parser.error("Install required tool: "+tool)
     if windows and not shutil.which("cl.exe"):
         parser.error("Run from Visual Studio Developer PowerShell (C++ workload/SDK)")
-    if args.no_dependencies and (args.models or args.pronunciation or args.voice_vault or args.cloud or args.signaling):
+    if args.no_dependencies and (args.models or args.pronunciation or args.voice_vault or args.clone or args.cloud or args.signaling):
         parser.error("Optional installation requires dependencies")
     environment=ROOT/".venv"
     interpreter=prepare_environment(environment,not args.no_dependencies)
@@ -63,6 +64,7 @@ def main():
         if args.models:req.append("requirements-model-install.txt")
         if args.pronunciation:req.append("requirements-pronunciation.txt")
         if args.voice_vault:req.append("requirements-voice-vault.txt")
+        if args.clone:req.append("requirements-clone.txt")
         if args.cloud:req.append("requirements-cloud.txt")
         if args.signaling:req.append("requirements-signaling.txt")
         run(interpreter,"-m","pip","install",*[item for f in req for item in ("-r",f)])

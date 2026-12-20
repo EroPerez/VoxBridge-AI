@@ -117,7 +117,10 @@ class StudioAccessibilityTest(unittest.TestCase):
         # guidance instead of a TypeError from missing /api/info fields.
         js = (UI.parent / "app.js").read_text(encoding="utf-8")
         self.assertIn("function requireInfoFields", js)
-        self.assertEqual(js.count('requireInfoFields(await api("info"))'), 2)
+        # Every /api/info fetch must be validated (count may grow with new flows).
+        self.assertEqual(js.count('await api("info")'),
+                         js.count('requireInfoFields(await api("info"))'))
+        self.assertGreaterEqual(js.count('requireInfoFields(await api("info"))'), 2)
         self.assertIn("e.stale", js)
 
 

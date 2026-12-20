@@ -5,9 +5,10 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
     cat <<'HELP'
 Usage: ./scripts/install-linux.sh [--system-deps] [--models] [--pronunciation]
-       [--voice-vault] [--cloud] [--signaling] [--no-dependencies]
+       [--voice-vault] [--clone] [--cloud] [--signaling] [--no-dependencies]
 --system-deps     Explicitly install packages using apt or dnf (sudo may prompt).
 --models          Download and verify local AI models, then run real model smoke.
+--clone           Install the local voice-cloning engine (Coqui XTTS, heavy).
 --no-dependencies Build only, no pip or model downloads.
 Set VOXBRIDGE_PYTHON to a Python 3.11/3.12 executable if needed.
 After installation: ./VoxBridge.sh
@@ -22,7 +23,7 @@ remaining=""
 for arg in "$@"; do
     case "$arg" in
       --system-deps) system_deps=1 ;;
-      --models|--pronunciation|--voice-vault|--cloud|--signaling|--no-dependencies) remaining="$remaining $arg" ;;
+      --models|--pronunciation|--voice-vault|--clone|--cloud|--signaling|--no-dependencies) remaining="$remaining $arg" ;;
       *) echo "Unknown installer option: $arg" >&2; exit 2 ;;
     esac
 done
