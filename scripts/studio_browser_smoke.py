@@ -48,6 +48,9 @@ def main(screenshots=None):
     # requiring an audio server on the CI runner.
     devices=patch("voxbridge.studio.list_devices",return_value=fixture)
     devices.start()
+    # The runner has no XTTS stack; this flow assumes it is installed.
+    packages=patch("voxbridge.model_studio.missing_xtts_packages",return_value=[])
+    packages.start()
     storage = tempfile.TemporaryDirectory()
     temporary = patch("voxbridge.studio.preferences",
                       side_effect=lambda root, configs, *args: preferences(Path(storage.name), configs, *args))
@@ -381,6 +384,7 @@ def main(screenshots=None):
         temporary.stop()
         storage.cleanup()
         devices.stop()
+        packages.stop()
         server.shutdown()
         server.server_close()
         worker.join()
