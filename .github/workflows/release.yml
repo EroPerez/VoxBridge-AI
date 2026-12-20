@@ -85,7 +85,12 @@ jobs:
           sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
           XDG_RUNTIME_DIR="/run/user/$(id -u)" pulseaudio --start --exit-idle-time=-1
       - if: runner.os == 'macOS'
-        run: brew install ffmpeg portaudio speexdsp
+        # On Intel runners brew can fail linking a Python dependency that clashes with the
+        # preinstalled one. Tolerate that, then require everything the build really needs.
+        run: |
+          brew install ffmpeg portaudio speexdsp || true
+          ffmpeg -version
+          brew list --versions portaudio speexdsp
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
