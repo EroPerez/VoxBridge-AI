@@ -542,7 +542,7 @@ $("app-apply").onclick=async()=>{
  }catch(e){$("app-result").textContent="No se pudo enrutar. "+e.message;}
  finally{appPending=false;$("app-apply").disabled=false;await poll();}
 };
-let currentRouted="";
+let currentRouted="",routeKey="";
 function renderOutput(state){
  const route=state.call_routes;
  const so=info?.system_output;
@@ -564,17 +564,18 @@ function renderOutput(state){
  $("app-select").disabled=!!routed||appPending;
  $("app-refresh").disabled=!!routed||appPending;
  if(routed)$("app-select").value=routed;
- $("output-switch-label").textContent=mic?"Usar como micrófono y altavoz predeterminados":"Usar como salida predeterminada";
+ $("output-switch-label").textContent=mic?"Micrófono y altavoz predeterminados":"Salida predeterminada del sistema";
  $("output-switch").disabled=outputPending||!!state.routed_app;
  $("output-switch").checked=outputTemporary;
  $("output-pill").hidden=!outputTemporary;
  $("output-note").textContent=outputTemporary?
-  "Temporal: se restaura al detener la sesión.":
-  mic?"Tu app de llamadas usará VoxBridge sin elegir dispositivos a mano. Cambio temporal; se restaura al detener la sesión.":"Cambio temporal; se restaura al detener la sesión.";
+  "Desactiva para recuperar la configuración anterior.":
+  routed?"Devuelve primero la aplicación enrutada.":"Solo durante esta sesión.";
 }
 $("output-switch").onchange=async()=>{
  if(!outputTarget||outputPending){$("output-switch").checked=outputTemporary;return;}
  const speaker=outputTarget,microphone=outputMic,enable=$("output-switch").checked;
+ $("output-switch").checked=outputTemporary;
  if(enable&&!await askConfirmation(microphone?{
   title:"¿Usar VoxBridge como micrófono y altavoz predeterminados?",
   description:"El sistema enviará a esta sesión el sonido de las aplicaciones que usen la salida predeterminada, incluidas las notificaciones, y tu app de llamadas oirá la voz procesada de VoxBridge en lugar del micrófono físico.",
@@ -590,16 +591,16 @@ $("output-switch").onchange=async()=>{
   privacyText:"Todo ese audio podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se intentará recuperar la salida anterior, salvo que elijas otra en el sistema.",
   accept:"Cambiar salida"
  })){$("output-switch").checked=outputTemporary;return;}
- if(speaker!==outputTarget)return;
+ if(speaker!==outputTarget||microphone!==outputMic||currentRouted||enable===outputTemporary)return;
  outputPending=true;
  $("output-switch").disabled=true;
  $("output-result").textContent="Aplicando cambio…";
  try{
   const result=await api("session-output",{speaker,...(microphone?{microphone}:{}),enable,consent:enable});
   render(result);
-  $("output-result").textContent=enable?"Cambio aplicado: la sesión usa los dispositivos de VoxBridge.":"VoxBridge ya no controla los dispositivos del sistema.";
+  $("output-result").textContent="";
  }catch(e){$("output-switch").checked=outputTemporary;$("output-result").textContent="No se pudo cambiar. "+e.message;}
- finally{outputPending=false;$("output-switch").disabled=false;await poll();}
+ finally{outputPending=false;$("output-switch").disabled=!!currentRouted;await poll();}
 };
 function render(state){
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
@@ -620,9 +621,14 @@ function render(state){
  renderOutput(state);
  const media=!!state.call_routes?.listen_only;
  $("call-route-mic-group").hidden=media;
- $("call-route-title").textContent=media?"Conecta el reproductor o navegador":"Conecta tu aplicación de llamadas";
- $("call-route-help").textContent=media?"Elige esta salida en tu reproductor para traducir solo esa aplicación.":"Elige estos dispositivos en tu app de reuniones; no cambies los predeterminados del sistema.";
- $("route-ids").open=!media;
+ $("call-route-title").textContent=media?"Audio multimedia":"Audio de la llamada";
+ $("call-route-help").hidden=outputTemporary||!!state.routed_app;
+ $("call-route-help").textContent=media?"Elige VoxBridge en tu reproductor o navegador.":"Elige los dispositivos de VoxBridge en tu app de llamadas.";
+ const nextRoute=state.call_routes?.speaker||"";
+ if(nextRoute!==routeKey){
+  routeKey=nextRoute;
+  $("route-ids").open=false;
+ }
  $("call-route-speaker-label").textContent=media?"Salida del reproductor":"Altavoz de la llamada";
  $("call-route-mic").textContent=state.call_routes?.microphone||"";
  $("call-route-speaker").textContent=state.call_routes?.speaker||"";
