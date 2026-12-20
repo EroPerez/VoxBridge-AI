@@ -33,15 +33,39 @@ in this field.
 
 - **Llamada VoxBridge** opens the room form on the displayed server. On
   first use, **Guardar y conectar** sets the address and opens that form.
-- **Asistir a una reunión** points to the meeting provider's caption guides
-  in an external browser. It does not join or capture an external meeting.
-- **Escuchar y traducir** explains how to use desktop playback translation.
-  It does not capture another mobile app.
+- **Asistir a una reunión** opens the live bilingual transcript for a
+  meeting in the room or playing through a second device's speaker.
+- **Escuchar y traducir** opens personal listening with optional spoken
+  translation. Use headphones to prevent feedback. In browsers supporting
+  display capture, choose a tab and share its audio. The video track is
+  immediately stopped. Embedded mobile browsers generally offer only the mic.
+  Neither option intercepts a call in another mobile app.
+
+### Personal listening
+
+Start the HTTPS server below with --inference-config and issue a separate
+private pass from the host. The server and app must both be updated.
+
+```sh
+python scripts/create_mobile_room.py --listener --server https://your-host:9443 \
+    --admin-token-file signaling-admin.token --output-dir personal-listening
+```
+
+Paste the contents of personal-listening/listener.txt into the selected
+mobile mode or /mobile/listen.html. Each pass is reusable until expiry
+(20 minutes from issue) or administrator revocation via DELETE /rooms/{id}.
+Keep it private and delete the file after use. A listening pass cannot join
+a call or process call audio from a WebRTC room. A call invitation cannot
+be used as a listening pass. Obtain permission from everyone before starting.
+Speech phrases go to the configured personal server. Stop ends capture and
+cancels client requests but an already submitted phrase can finish processing.
+Up to 40 entries stay in the page until cleared, a new session starts, or
+the page is hidden. No automatic cloud fallback or background recording.
 
 Device acceptance: launch offline, cancel setup, reject HTTP and credentials,
 save a valid HTTPS origin without connecting, restart and verify the address,
 open the call form, exit, forget the address and verify setup returns. Confirm
-both guides work without microphone permission and no WebView opens on startup.
+the microphone starts only after consent and pass validation. Check stop, background, denied permission and an expired pass.
 
 ## Privacy and processing modes
 
@@ -178,3 +202,56 @@ App Store submission is included.
 Reference API documentation:
 https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection
 https://developer.apple.com/documentation/webkit/wkuidelegate
+
+### Optional end-to-end check with installed models
+
+With the local English/Spanish bundle, Playwright Chromium, model dependencies
+and aiohttp installed, run the following from the repository root.
+
+```sh
+python scripts/mobile_models_smoke.py --screenshots /tmp/voxbridge-model-check
+```
+
+This creates a temporary loopback server and a listener pass through the CLI,
+feeds speech synthesized by Piper to Chromium's test microphone, and checks
+the bilingual output with the real local models in both directions. It does
+not use your microphone or exercise physical audio routing.
+
+## Phone as the translated microphone for a Linux meeting
+
+Use the phone for your own speech and the Linux computer for the actual
+meeting. This is a virtual audio input, independent of meeting-provider
+accounts or APIs. It does not tap an Android/iOS call or translate incoming
+meeting audio. Use headphones on the PC and inform all participants.
+
+1. Install the local model bundle and signaling dependencies above. The
+   computer needs the repository checkout, PulseAudio or PipeWire-Pulse with
+   module-null-sink and module-remap-source, pactl, parec and pacat. Run as
+   your desktop user. Start signaling as above with the additional flag
+   `--meeting-mic`. The virtual input is disabled unless you opt in.
+2. On the host, create a private pass for your phone.
+
+```sh
+python scripts/create_mobile_room.py --meeting-mic --server https://your-host:9443 \
+    --admin-token-file signaling-admin.token --output-dir my-microphone
+```
+
+3. Keep my-microphone/mic.txt private. Anyone holding the pass can send
+   translated speech to the computer's virtual microphone for 20 minutes
+   from issue. Only one connection is accepted at a time. Delete the file
+   after transferring it securely. To revoke the pass use the authenticated
+   DELETE /rooms/{id} endpoint with the part before the dot as the ID.
+4. On the phone choose **Asistir a una reunión** → **Hablar en una reunión
+   del PC**. Choose the meeting app for routing instructions, paste the pass,
+   choose the direction, confirm consent and activate the microphone.
+5. On the PC select **VoxBridge_Translated** as input for the meeting. In
+   Google Meet or Zoom check Audio settings, or in Teams check Devices.
+   Keep the output on your headphones. Verify with the input meter before
+   unmuting. Any local app using this source can hear the synthesized speech.
+6. Stop transmission on the phone to disconnect. Mute the meeting before
+   stopping the signaling server or switching devices. Meeting apps may
+   switch back to a physical microphone when the virtual device disappears.
+
+The phone sends bounded speech phrases over the authenticated WebSocket.
+Only local synthesis output is written to the virtual device. Phrases are
+serialized and overload stops transmission. No automatic raw-audio fallback.

@@ -1,4 +1,4 @@
-"""Create two private invitation files using the signaling host admin token."""
+"""Create private call or listener invitations using the signaling host admin token."""
 import argparse
 import ipaddress
 import json
@@ -12,6 +12,9 @@ def main():
     parser.add_argument("--server",required=True)
     parser.add_argument("--admin-token-file",required=True)
     parser.add_argument("--output-dir",required=True)
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--meeting-mic",action="store_true",help="Authorize translated speech to the host meeting microphone")
+    modes.add_argument("--listener",action="store_true",help="Create one personal listening pass instead of a call")
     args=parser.parse_args()
     parsed=urllib.parse.urlparse(args.server)
     if parsed.scheme not in ("http","https") or not parsed.hostname or parsed.username or parsed.password or parsed.path not in ("","/") or parsed.query or parsed.fragment:
@@ -29,7 +32,8 @@ def main():
     # Refuse redirects, which could send authorization to an unintended endpoint.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*_):return None
-    request=urllib.request.Request(origin+"/rooms",method="POST",headers={"Authorization":"Bearer "+token})
+    endpoint="/meeting-mics" if args.meeting_mic else "/listeners" if args.listener else "/rooms"
+    request=urllib.request.Request(origin+endpoint,method="POST",headers={"Authorization":"Bearer "+token})
     with urllib.request.build_opener(NoRedirect()).open(request,timeout=10) as response:
         if response.status!=201:raise RuntimeError("Room creation failed")
         result=json.loads(response.read(16384))
@@ -37,11 +41,14 @@ def main():
     target.mkdir(mode=0o700,parents=False,exist_ok=False)
     created=[]
     try:
-        for role in ("caller","callee"):
-            path=target/(role+".json")
+        for role in (("mic",) if args.meeting_mic else ("listener",) if args.listener else ("caller","callee")):
+            path=target/(role+".txt" if args.listener or args.meeting_mic else role+".json")
             fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
             created.append(path)
             with os.fdopen(fd,"w",encoding="utf-8") as file:
+                if args.listener or args.meeting_mic:
+                    file.write(result["room"]+"."+result["credentials"][role]+"\n")
+                    continue
                 json.dump({"server":origin,"room":result["room"],"role":role,"token":result["credentials"][role],"expires_in":result["expires_in"]},file,indent=2)
         print("Private invitation files created in",target)
         print("Share each file only with its intended participant; do not commit them.")

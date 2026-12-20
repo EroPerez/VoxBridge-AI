@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#061226">
+<title>VoxBridge · Escucha privada</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="listen.css">
+<script type="module" src="listen.js"></script>
+</head>
+<body>
+<main>
+<header class="app-header">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>VoxBridge</div>
+  <span class="pill" id="state" data-state="idle">En pausa</span>
+</header>
+<h1 id="title">Escuchar y traducir</h1>
+<p id="intro">Reproduce el contenido en otro dispositivo y acerca el móvil al altavoz.</p>
+<section class="panel" id="setup">
+  <div id="meeting-routing" hidden>
+    <label for="output">¿Qué quieres hacer?</label>
+    <div class="field"><select id="output">
+      <option value="local">Escuchar en este dispositivo</option>
+      <option value="meeting">Hablar en una reunión del PC</option>
+    </select></div>
+    <div id="meeting-guide" hidden>
+      <label for="platform">Aplicación en Linux</label>
+      <div class="field"><select id="platform"><option>Google Meet</option><option>Microsoft Teams</option><option>Zoom</option></select></div>
+      <p id="steps"></p>
+    </div>
+  </div>
+  <label id="key-label" for="key">Pase de escucha</label>
+  <div class="field"><input id="key" type="password" placeholder="Pega el pase de tu servidor" autocomplete="off" spellcheck="false"></div>
+  <details id="pass-help"><summary>¿Dónde encuentro el pase?</summary>Solicita al administrador de tu servidor el contenido de listener.txt. El pase dura 20 minutos desde su creación. No uses la clave de una llamada.</details>
+  <label for="direction">Idiomas</label>
+  <div class="field"><select id="direction"><option value="en">Inglés → Español</option><option value="es">Español → Inglés</option></select></div>
+  <div id="source-settings"><label for="source">Entrada de audio</label>
+  <div class="field"><select id="source"><option value="mic">Micrófono</option></select></div>
+  <label class="tick"><input id="voice" type="checkbox">Leer la traducción en voz alta</label>
+  <p id="phones" hidden>Usa auriculares para evitar que se vuelva a traducir la voz.</p>
+  </div>
+  <label class="tick consent"><input id="consent" type="checkbox"><span id="permission">Tengo permiso para enviar este audio a mi servidor de VoxBridge para traducirlo.</span></label>
+</section>
+<p id="notice" role="status"></p>
+<button id="start" class="primary">Iniciar escucha</button>
+<button id="stop" class="danger" hidden>Detener escucha</button>
+<section id="results" hidden>
+  <div class="results-head"><h2>Transcripción</h2><button class="secondary" id="clear">Limpiar</button></div>
+  <div id="lines" role="log" aria-live="polite"></div>
+</section>
+</main>
+</body></html>

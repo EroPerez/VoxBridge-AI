@@ -12,6 +12,7 @@ import stat
 import re
 import time
 from aiohttp import web,WSMsgType
+from .meeting_mic import MeetingMic, connect_mic
 from .mobile_inference import MobileInference, parse_phrase, MAX_REQUEST
 
 MAX_ROOMS=100
@@ -51,8 +52,10 @@ class Room:
     counts:dict=field(default_factory=lambda:{"caller":0,"callee":0})
 
 class Signaling:
-    def __init__(self,admin,clock=time.monotonic,inference=None,ice_servers=None,ca_path=None):
+    def __init__(self,admin,clock=time.monotonic,inference=None,ice_servers=None,ca_path=None,meeting_mic=None):
         if not isinstance(admin,str) or len(admin)<32:raise ValueError("Admin token must have 32+ characters")
+        self.meeting_mic=meeting_mic
+        self.mic_active=False
         self.admin=admin
         self.clock=clock
         self.rooms={}
@@ -81,10 +84,17 @@ class Signaling:
 
     async def create(self,request):
         if not self.authorized(request,self.admin):return self.reply({"error":"Forbidden"},403)
+        listener = request.path == "/listeners"
+        mic = request.path == "/meeting-mics"
+        if mic and self.meeting_mic is None:
+            return self.reply({"error":"Meeting microphone not enabled"},503)
+        if (listener or mic) and self.inference is None:
+            return self.reply({"error":"Private inference not enabled"},503)
         async with self.lock:
             if len(self.rooms)>=MAX_ROOMS:return self.reply({"error":"Room capacity reached"},503)
             room_id=secrets.token_urlsafe(24)
-            tokens={role:secrets.token_urlsafe(32) for role in ("caller","callee")}
+            roles = ("mic",) if mic else ("listener",) if listener else ("caller","callee")
+            tokens={role:secrets.token_urlsafe(32) for role in roles}
             self.rooms[room_id]=Room(tokens,self.clock()+ROOM_TTL)
         return self.reply({"room":room_id,"credentials":tokens,"expires_in":ROOM_TTL},201)
 
@@ -108,7 +118,7 @@ class Signaling:
         socket=web.WebSocketResponse(max_msg_size=MAX_MESSAGE,heartbeat=20,autoping=True,compress=False,protocols=("voxbridge.v1",))
         async with self.lock:
             room=self.rooms.get(room_id)
-            if not room or room.expires<=self.clock() or not self.peer_authorized(request,room.tokens[role]) or role in room.sockets:
+            if not room or role not in room.tokens or room.expires<=self.clock() or not self.peer_authorized(request,room.tokens[role]) or role in room.sockets:
                 return self.reply({"error":"Forbidden"},403)
             await asyncio.wait_for(socket.prepare(request),timeout=5)
             room.sockets[role]=socket
@@ -166,8 +176,16 @@ class Signaling:
         if self.inference is None:return self.reply({"error":"Private inference not enabled"},503)
         async with self.lock:
             room=self.rooms.get(room_id)
-            if not room or role not in room.tokens or not self.authorized(request,room.tokens[role]) or room.expires<=self.clock() or len(room.sockets)!=2 or not all(room.consents.get(r) for r in ("caller","callee")):
+            if (not room or role not in room.tokens or room.expires <= self.clock()
+                    or not self.authorized(request, room.tokens[role])):
+                return self.reply({"error":"Invalid or expired invitation"},403)
+            if role == "listener":
+                if set(room.tokens) != {"listener"} or request.headers.get("X-Voice-Consent") != "yes":
+                    return self.reply({"error":"Listener authorization required"},403)
+            elif len(room.sockets)!=2 or not all(room.consents.get(r) for r in ("caller","callee")):
                 return self.reply({"error":"Both participants must authorize private inference"},403)
+            if request.method == "HEAD":
+                return web.Response(status=204, headers={"Cache-Control":"no-store"})
             if role in room.infer_busy:return self.reply({"error":"One phrase per peer at a time"},429)
             room.infer_busy.add(role)
         try:
@@ -184,7 +202,7 @@ class Signaling:
 
     async def mobile_asset(self,request):
         name=request.match_info.get("asset","index.html") or "index.html"
-        assets={"index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
+        assets={"listen.html":"text/html","listen.css":"text/css","listen.js":"text/javascript","index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
         if name not in assets:return self.reply({"error":"Not found"},404)
         path=Path(__file__).parent/"mobile"/name
         authority=request.host
@@ -195,6 +213,9 @@ class Signaling:
             "Permissions-Policy":"microphone=(self), camera=()"
         })
 
+    async def microphone(self,request):
+        return await connect_mic(self,request)
+
     async def ca_cert(self,request):
         """Serve the public local CA so phones can install trust once. Public
         by definition; no key or secret is exposed here."""
@@ -204,6 +225,13 @@ class Signaling:
                             headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
     async def cleanup(self,app):
+        if self.meeting_mic:
+            try:
+                await asyncio.to_thread(self.meeting_mic.open)
+            except Exception:
+                await asyncio.to_thread(self.meeting_mic.close)
+                if self.inference is not None:self.inference.close()
+                raise
         async def sweep():
             while True:
                 await asyncio.sleep(5)
@@ -216,12 +244,15 @@ class Signaling:
         except asyncio.CancelledError:pass
         for room_id in list(self.rooms):await self.remove(room_id)
         if self.inference is not None:self.inference.close()
+        if self.meeting_mic:await asyncio.to_thread(self.meeting_mic.close)
 
     def app(self):
         app=web.Application(client_max_size=MAX_REQUEST)
         app.cleanup_ctx.append(self.cleanup)
-        app.add_routes([web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
+        app.add_routes([web.post("/meeting-mics", self.create),web.get("/meeting-mics/{room}",self.microphone),
+                        web.post("/listeners",self.create),web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
                         web.get("/rooms/{room}/{role}",self.connect),web.post("/rooms/{room}/{role}/infer",self.infer),
+                        web.head("/rooms/{room}/{role}/infer",self.infer),
                         web.get("/ca.crt",self.ca_cert),
                         web.get("/mobile/",self.mobile_asset),web.get("/mobile/{asset}",self.mobile_asset)])
         return app
@@ -235,8 +266,11 @@ def main():
     parser.add_argument("--tls-key")
     parser.add_argument("--ice-config",help="Optional trusted STUN/TURN JSON file; no external discovery by default")
     parser.add_argument("--inference-config",help="Explicit local-only model profile for private mobile processing")
+    parser.add_argument("--meeting-mic",action="store_true",help="Expose a translated microphone on this Linux desktop")
     parser.add_argument("--ca-pem",help="Optional public CA certificate served at /ca.crt for phone trust")
     args=parser.parse_args()
+    if args.meeting_mic and not args.inference_config:
+        parser.error("--meeting-mic requires --inference-config")
     address=ipaddress.ip_address(args.bind)
     if not 1<=args.port<=65535:parser.error("Invalid port")
     if not address.is_loopback and not (args.tls_cert and args.tls_key):
@@ -253,6 +287,7 @@ def main():
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version=ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.tls_cert,args.tls_key)
+    meeting_mic=MeetingMic() if args.meeting_mic else None
     inference=MobileInference(args.inference_config) if args.inference_config else None
     ca_path=None
     if args.ca_pem:
@@ -263,5 +298,5 @@ def main():
         ice_path=Path(args.ice_config)
         if ice_path.stat().st_size>16384:parser.error("ICE configuration too large")
         ice_servers=validate_ice_servers(json.loads(ice_path.read_text(encoding="utf-8")))
-    web.run_app(Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
+    web.run_app(Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path,meeting_mic=meeting_mic).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
 if __name__=="__main__":main()

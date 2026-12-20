@@ -11,12 +11,10 @@ struct VoxBridgeApp: App {
 
 struct LauncherView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openURL) private var openURL
     @AppStorage("serverOrigin") private var saved = ""
     @State private var configuring = false
     @State private var joining = false
-    @State private var meetings = false
-    @State private var listening = false
+    @State private var destination = ""
     @State private var address = ""
     @State private var origin: URL?
     @State private var message = ""
@@ -122,31 +120,24 @@ struct LauncherView: View {
         }.buttonStyle(.plain)
     }
 
+    private func launch(_ path: String) {
+        destination = path
+        settings(join: true)
+        if !saved.isEmpty { connect() }
+    }
+
     private var home: some View {
         VStack(spacing: 12) {
             option("Llamada VoxBridge", saved.isEmpty ? "Configura tu servidor para entrar" : saved, "phone") {
-                settings(join: true)
-                if !saved.isEmpty { connect() }
+                launch("")
             }
-            option("Asistir a una reunión", "Guía de subtítulos · Teams, Meet y Zoom", "captions.bubble") {
-                meetings = true
+            option("Asistir a una reunión", "Subtítulos · En persona o con otro dispositivo", "captions.bubble") {
+                launch("listen.html#meeting")
             }
-            option("Escuchar y traducir", "Guía para ordenador · Vídeos y podcasts", "headphones") {
-                listening = true
+            option("Escuchar y traducir", "Audio externo · Texto y voz", "headphones") {
+                launch("listen.html")
             }
             Button("Configuración") { settings(join: false) }.frame(minHeight: 48).tint(cyan)
-        }
-        .confirmationDialog("Subtítulos de otras apps", isPresented: $meetings, titleVisibility: .visible) {
-            Button("Microsoft Teams") { if let url = URL(string: "https://support.microsoft.com/es-es/teams/meetings/use-live-captions-in-microsoft-teams-meetings") { openURL(url) } }
-            Button("Google Meet") { if let url = URL(string: "https://support.google.com/meet/answer/10964115?hl=es&co=GENIE.Platform%3DiOS") { openURL(url) } }
-            Button("Zoom") { if let url = URL(string: "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0059762") { openURL(url) } }
-        } message: {
-            Text("VoxBridge no escucha otras llamadas. Elige la guía oficial de tu app para activar sus subtítulos. La traducción depende de tu cuenta.")
-        }
-        .alert("Escuchar en el ordenador", isPresented: $listening) {
-            Button("Cerrar", role: .cancel) {}
-        } message: {
-            Text("El móvil no captura el audio de otras apps. En VoxBridge de escritorio, elige «Escuchar contenido», selecciona los idiomas y los auriculares e inicia la sesión. Enruta el reproductor a VoxBridge y reproduce el vídeo o podcast.")
         }
     }
 
@@ -174,7 +165,7 @@ struct LauncherView: View {
                     Spacer()
                     Button("Cerrar servidor") { self.origin = nil }.font(.caption).foregroundStyle(Color(red: 0.62, green: 0.78, blue: 1))
                 }.padding(.horizontal).padding(.vertical, 4)
-                CallWebView(origin: origin)
+                CallWebView(origin: origin, destination: destination)
             } else {
                 GeometryReader { bounds in
                     ScrollView {
@@ -207,6 +198,7 @@ struct LauncherView: View {
 
 struct CallWebView: UIViewRepresentable {
     let origin: URL
+    let destination: String
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let origin: URL
@@ -243,7 +235,8 @@ struct CallWebView: UIViewRepresentable {
         view.scrollView.backgroundColor = view.backgroundColor
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
-        view.load(URLRequest(url: origin.appendingPathComponent("mobile", isDirectory: true)))
+        let base = origin.appendingPathComponent("mobile", isDirectory: true)
+        view.load(URLRequest(url: URL(string: destination, relativeTo: base)?.absoluteURL ?? base))
         return view
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
