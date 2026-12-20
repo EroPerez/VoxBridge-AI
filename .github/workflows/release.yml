@@ -73,7 +73,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -136,7 +136,7 @@ jobs:
           }
           & $iscc "/DAppVersion=$env:VERSION" "/DAppArch=$env:ARCH" packaging/windows/VoxBridge.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.platform }}
           path: release-assets/*
@@ -151,12 +151,12 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       BUILD: ${{ needs.version.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
@@ -183,7 +183,7 @@ jobs:
           "$tool" verify --verbose "release-assets/voxbridge-$VERSION-android.apk"
           # The signed release is preferred; do not confuse it with the debug package.
           rm -f "release-assets/voxbridge-$VERSION-android-debug.apk" release-assets/*.idsig
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: release-assets/*
@@ -199,7 +199,7 @@ jobs:
       BASE_VERSION: ${{ needs.version.outputs.base }}
       BUILD: ${{ needs.version.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: brew install xcodegen
       - run: cd mobile/ios && xcodegen generate
       - name: Compile simulator app
@@ -245,7 +245,7 @@ jobs:
           PY
           xcodebuild -exportArchive -archivePath "$tmp/VoxBridge.xcarchive" -exportPath "$tmp/export" -exportOptionsPlist "$tmp/export.plist"
           cp "$tmp/export/VoxBridge.ipa" "release-assets/voxbridge-$VERSION-ios.ipa"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-ios
           path: release-assets/*
@@ -263,7 +263,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: release-assets

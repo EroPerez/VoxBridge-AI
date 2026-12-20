@@ -1,2 +1,2 @@
 sounddevice>=0.5,<0.6
-pyobjc-framework-CoreAudio>=10,<12
+pyobjc-framework-CoreAudio>=13.1,<14

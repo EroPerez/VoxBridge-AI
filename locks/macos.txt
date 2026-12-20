@@ -142,16 +142,16 @@ pyobjc-framework-cocoa==13.1 \
     --hash=sha256:a1c1de3cdb469d66a7514a4c038f41eb8410f8ae1bbaf5fc56a297cd1607bf7a
     # via pyobjc-framework-coreaudio
 
-pyobjc-framework-coreaudio==11.1 \
-    --hash=sha256:2538d1242dab4e27efb346eafbad50594e7e95597fa7220f0bab2099c825da55 \
-    --hash=sha256:551c8aac6fdfbd34c3e2d4ce90b36a411e81be20581b978fa4da1a495489792d \
-    --hash=sha256:65b9275cb00dfa75560cb20adcdc52025b875d8ed98b94c8c937f3526cfb0386 \
-    --hash=sha256:67dae111b78d91c26c753dbfbccc3ea5498cfda3dfe83c6f3778628b435e1e7b \
-    --hash=sha256:6ba8b67f185c0e3f26b17ae525cee3f411bc8d6e9c9a8bfd899a28f594623d2f \
-    --hash=sha256:73a46f0db2fa8ca2e8c47c3ddcc2751e67a0f8600246a6718553b15ee0dbbdb6 \
-    --hash=sha256:9527a16a2b88b37bace578d499f21229f9a33b9afdcdd35d4f44374cb8eb9ab6 \
-    --hash=sha256:b7b89540ae7efc6c1e3208ac838ef2acfc4d2c506dd629d91f6b3b3120e55c1b \
-    --hash=sha256:f73d996df1e721931d9f78050e1708735a173dbe3a76d9c71fb36e04f7208478
+pyobjc-framework-coreaudio==13.1 \
+    --hash=sha256:1bae82d469c8b72c07370a33d9e2cb1407ba6def812b60f26f7bb47ccdac79bb \
+    --hash=sha256:1eede28b5c88db81e1d526763dee7f697a5244c0ae76faa76d99456137d827aa \
+    --hash=sha256:3023dcdc903d2d1ec7052221088e9aba35dac504bf5b2905773c99534611f54c \
+    --hash=sha256:509356ec5884743e9363a85fca0263ae7dc3cdc6a4e330d3ab040716ca5800db \
+    --hash=sha256:60ed313619f2edcb9d0d5ba2223fd0361a9e8db136578fe3963b02822c118e81 \
+    --hash=sha256:6d574e94a304391cb7756edc2eb8b915e0aef33d3b9cded18b05ba82bcb52d56 \
+    --hash=sha256:a4bf9b4a66b3ca88a5e6324c924605999e6907136110675a149dd5b8257f6a8c \
+    --hash=sha256:ba7738d35e484d95713e4ade20730a72db8855fe246a84f192d4942643723053 \
+    --hash=sha256:fd0cb198a0aab7770b8a3a36555492fdcc5f5ef3b08f2c1a9bc96e6b31645402
     # via -r requirements-macos.txt
 
 sounddevice==0.5.6 \
