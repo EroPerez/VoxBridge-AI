@@ -23,3 +23,12 @@ summary {color:#66d5ff;cursor:pointer}
 #meeting-routing {margin-bottom:14px}
 #steps {margin-top:12px;padding:12px;border-left:3px solid #31c4fa;background:#08182e;border-radius:6px;color:#c9dbef;font-size:14px;overflow-wrap:anywhere}
 #source-settings {margin-top:14px}
+
+#device {margin:16px 0;overflow-wrap:anywhere}
+#device .panel {padding:18px;margin:10px 0}
+#pc-host,#pc-lines strong {color:#64daff;font-size:18px;display:block}
+#pc-status,#pc-profile,#pc-lines article {color:#bed1eb;line-height:1.55;margin:10px 0}
+#device button {width:100%;margin-top:10px;min-height:46px}
+#pc-link {color:white;background:transparent;border:0;width:100%;font-size:16px}
+#pc-code {display:block;text-align:center;font-size:32px;letter-spacing:5px}
+#pc-confirm {padding-top:14px}

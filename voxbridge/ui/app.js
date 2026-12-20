@@ -1454,9 +1454,91 @@ $("mobile-copy").onclick=async()=>{
   $("mobile-feedback").textContent="Pase copiado. Compártelo solo con tu dispositivo.";
  }catch{$("mobile-feedback").textContent="Selecciona el pase y cópialo manualmente.";}
 };
+// Dispositivos autorizados
+let pairUrl="",pairUntil=0,pairBusy=false,pairEnabled=false,pairMic=false,pairVersion="";
+const permissions={listener:"Traducir con el perfil y las voces del PC",mic:"Enviar voz al micrófono virtual",captions:"Ver nuevos subtítulos de esta sesión",stop:"Detener esta sesión"};
+function hideInvite(){
+ pairUrl="";pairUntil=0;
+ $("pair-card").hidden=true;
+ $("pair-qr").removeAttribute("src");
+}
+function drawDevices({devices,active}){
+ const version=JSON.stringify([active,pairMic,devices.map(d=>[d.id,d.scopes])]);
+ if(version===pairVersion)return;
+ pairVersion=version;
+ const list=$("pair-list");
+ list.replaceChildren();
+ for(const device of devices){
+  const card=document.createElement("section"),title=document.createElement("strong");
+  const pending=!device.scopes.length;
+  card.className="paired-device";
+  title.textContent=(pending?"¿Coincide el código? ":"Móvil · ")+device.code;
+  card.append(title);
+  const scopes=new Set();
+  for(const [key,label] of Object.entries(permissions)){
+   if(pending?((key==="mic"&&!pairMic)||(["captions","stop"].includes(key)&&!active)):!device.scopes.includes(key))continue;
+   const line=document.createElement("label");
+   line.className="check";
+   if(pending){
+    const box=document.createElement("input");box.type="checkbox";
+    box.onchange=()=>box.checked?scopes.add(key):scopes.delete(key);
+    line.append(box);
+   }
+   line.append(label);card.append(line);
+  }
+  const actions=document.createElement("div");actions.className="server-actions";
+  if(pending){
+   const approve=document.createElement("button");approve.type="button";approve.textContent="Coincide, autorizar";
+   approve.onclick=()=>{
+    if(!scopes.size){$("pair-feedback").textContent="Selecciona al menos un permiso.";return;}
+    pairAction({op:"approve",id:device.id,session:active,scopes:[...scopes]});
+   };
+   actions.append(approve);
+  }
+  const remove=document.createElement("button");remove.className="secondary";remove.type="button";
+  remove.textContent=pending?"Rechazar":"Revocar acceso";
+  remove.onclick=()=>pairAction({op:"revoke",id:device.id});
+  actions.append(remove);card.append(actions);list.append(card);
+ }
+}
+async function pairAction(body){
+ if(!pairEnabled)return;
+ if(body.op==="sync"&&pairBusy)return;
+ if(body.op==="sync")pairBusy=true;
+ try{
+  const result=await api("pair",body);
+  if(!pairEnabled)return;
+  if(body.op==="sync"){drawDevices(result);return;}
+  if(body.op==="invite"&&!document.hidden){
+   pairUrl=result.url;pairUntil=Date.now()+90000;
+   $("pair-qr").src=result.qr;$("pair-card").hidden=false;
+   $("pair-time").textContent="Un solo uso · 90 s";
+  }else if(body.op==="cancel"||body.op==="approve")hideInvite();
+  $("pair-feedback").textContent=body.op==="approve"?"Móvil autorizado.":body.op==="revoke"?"Acceso retirado.":"";
+ }catch(e){$("pair-feedback").textContent=e.message;}
+ finally{if(body.op==="sync")pairBusy=false;}
+}
+$("pair-create").onclick=()=>pairAction({op:"invite"});
+$("pair-cancel").onclick=()=>pairAction({op:"cancel"});
+$("pair-copy").onclick=async()=>{
+ try{await navigator.clipboard.writeText(pairUrl);$("pair-feedback").textContent="Enlace copiado. Úsalo solo en tu móvil.";}
+ catch{$("pair-feedback").textContent="No se pudo copiar. Escanea el código QR.";}
+};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)hideInvite();});
+setInterval(()=>{
+ if(!pairEnabled)return;
+ if(pairUntil){
+  const seconds=Math.ceil((pairUntil-Date.now())/1000);
+  if(seconds<=0)hideInvite();
+  else $("pair-time").textContent="Un solo uso · "+seconds+" s";
+ }
+ pairAction({op:"sync"});
+},1200);
 function renderPasses(sig){
  $("mobile-mic-option").hidden=!info?.platform?.startsWith("linux");
  $("mobile-access").hidden=!(sig.running&&sig.mobileAccess);
+ pairEnabled=!$("mobile-access").hidden;pairMic=!!sig.meetingMic;
+ if(!pairEnabled){hideInvite();pairVersion="";$("pair-list").replaceChildren();}
  $("mobile-send").hidden=!sig.meetingMic;
  if($("mobile-access").hidden)clearPass();
  const list=$("mobile-passes");
@@ -1546,7 +1628,7 @@ $("server-copy").onclick=async()=>{
 $("signaling-expose").onchange=()=>{$("signaling-tls").hidden=!$("signaling-expose").checked;};
 $("signaling-start").onclick=()=>{
  const expose=$("signaling-expose").checked;
- const body={meetingMic:$("mobile-mic").checked,port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
+ const body={discover:$("pair-discover").checked,meetingMic:$("mobile-mic").checked,port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
  if(expose){
   body.expose=true;body.bind=value("signaling-bind").trim();
   if(!body.bind){showSignalingError("Completa la dirección IPv4 del equipo.");return;}

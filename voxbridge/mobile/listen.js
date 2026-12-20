@@ -1,7 +1,8 @@
 import {toBase64, decodePCM} from "./audio.js";
 
 const el = id => document.getElementById(id);
-const meeting = location.hash === "#meeting";
+const paired = location.hash === "#pair" || location.hash.startsWith("#pair=");
+const meeting = paired || location.hash === "#meeting";
 if (meeting) el("title").textContent = "Asistir a una reunión";
 if (navigator.mediaDevices?.getDisplayMedia) {
   el("source").add(new Option("Pestaña con audio", "tab"));
@@ -242,3 +243,11 @@ el("start").onclick = async () => {
     if (session === current) stop(error.name === "NotAllowedError" ? "No se autorizó el audio." : "No se pudo iniciar el audio. Comprueba los permisos y la fuente.");
   }
 };
+
+if (paired) {
+  const invitation = location.hash.slice(6);
+  history.replaceState(null, "", location.pathname);
+  el("setup").hidden = el("start").hidden = true;
+  import("./pair.js").then(({connect}) => connect(invitation, leave, () => !!current))
+    .catch(() => { el("notice").textContent = "No se pudo abrir la conexión al PC."; });
+}

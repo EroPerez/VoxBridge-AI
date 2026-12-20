@@ -71,7 +71,7 @@ def main():
     for module in sorted(MODULES | {"voxbridge.__main__"}):
         cmd += ["--hidden-import", module]
     for package in ("faster_whisper", "ctranslate2", "sentencepiece", "piper", "piper_tts",
-                    "onnxruntime", "huggingface_hub", "keyring", "openai", "aiohttp"):
+                    "onnxruntime", "huggingface_hub", "keyring", "openai", "aiohttp", "segno", "zeroconf", "ifaddr"):
         cmd += ["--collect-all", package]
     for package in ("numpy", "faster-whisper", "ctranslate2", "sentencepiece",
                     "piper-tts", "onnxruntime", "huggingface-hub", "keyring", "openai", "aiohttp"):

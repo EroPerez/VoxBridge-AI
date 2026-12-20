@@ -6,6 +6,10 @@ on:
       - 'voxbridge/mobile/**'
       - 'voxbridge/mobile_inference.py'
       - 'voxbridge/signaling.py'
+      - 'voxbridge/pairing.py'
+      - 'tests/test_pairing.py'
+      - 'scripts/pairing_browser_smoke.py'
+      - 'locks/signaling.txt'
       - 'voxbridge/meeting_mic.py'
       - 'scripts/create_mobile_room.py'
       - 'tests/test_mobile_inference.py'
@@ -27,9 +31,12 @@ jobs:
         with:
           node-version: '22'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg libspeexdsp1 pulseaudio pulseaudio-utils
-      - run: python -m pip install aiohttp playwright
+      - run: python -m pip install playwright cryptography numpy
+      - run: python -m pip install --require-hashes -r locks/signaling.txt
       - run: python -m playwright install --with-deps chromium
       - run: node tests/mobile_audio.test.mjs
+      - run: python -m unittest discover -s tests -p test_pairing.py -v
+      - run: python scripts/pairing_browser_smoke.py
       - run: python -m unittest discover -s tests -p test_mobile_inference.py -v
       - name: Test WebRTC and translated input on isolated PulseAudio
         run: |
