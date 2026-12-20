@@ -4,6 +4,7 @@ param(
     [switch]$Models,
     [switch]$Pronunciation,
     [switch]$VoiceVault,
+    [switch]$Clone,
     [switch]$Cloud,
     [switch]$Signaling,
     [switch]$NoDependencies,
@@ -14,9 +15,10 @@ $ErrorActionPreference = 'Stop'
 if ($Help) {
     Write-Output @'
 Usage: .\scripts\install-windows.ps1 [-SystemDeps] [-Models] [-Pronunciation]
-       [-VoiceVault] [-Cloud] [-Signaling] [-NoDependencies] [-Python PATH]
+       [-VoiceVault] [-Clone] [-Cloud] [-Signaling] [-NoDependencies] [-Python PATH]
 -SystemDeps      Explicitly install Python 3.12, FFmpeg and Visual Studio C++ Build Tools via winget.
 -Models          Download/verify local model weights and run model smoke.
+-Clone           Install the local voice-cloning engine (Coqui XTTS, heavy).
 -NoDependencies  Compile and create launcher only, no pip/model downloads.
 After installation: .\VoxBridge.cmd
 '@
@@ -85,6 +87,7 @@ $flags = @()
 if ($Models) { $flags += '--models' }
 if ($Pronunciation) { $flags += '--pronunciation' }
 if ($VoiceVault) { $flags += '--voice-vault' }
+if ($Clone) { $flags += '--clone' }
 if ($Cloud) { $flags += '--cloud' }
 if ($Signaling) { $flags += '--signaling' }
 if ($NoDependencies) { $flags += '--no-dependencies' }

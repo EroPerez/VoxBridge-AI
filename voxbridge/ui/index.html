@@ -144,6 +144,28 @@
    <div id="hex-catalog" class="hex-models" role="list" aria-labelledby="hex-models-title" hidden></div>
    <p class="hex-models-note">Se gestionan en Hex; Studio solo los muestra y no permite eliminarlos.</p>
   </div>
+  <div id="clone-tools" hidden>
+   <h4>Crear perfil de clonación</h4>
+   <p class="help">Usa una muestra WAV de <strong>tu voz</strong> (o una voz con autorización explícita). La muestra se usa solo en este equipo; no se sube ni se copia.</p>
+   <p id="clone-status" role="status" aria-live="polite"></p>
+   <div class="model-actions" style="margin-bottom:8px">
+    <button id="clone-install-engine" class="secondary">Instalar motor de clonación</button>
+    <button id="clone-install-model" class="secondary">Descargar modelo XTTS</button>
+   </div>
+   <p id="clone-license" class="help"></p>
+   <label for="clone-name">Nombre del perfil</label>
+   <input id="clone-name" placeholder="Mi voz">
+   <label for="clone-ref">Muestra de voz (WAV)</label>
+   <div class="file-input-row">
+    <input id="clone-ref" data-picker="audio" placeholder="Selecciona un WAV de referencia">
+    <button type="button" class="secondary" data-pick="clone-ref">Explorar</button>
+   </div>
+   <label class="consent-check" style="margin-top:8px"><input type="checkbox" id="clone-consent"><span>Confirmo que esta muestra es de mi voz o que tengo autorización explícita para usarla, y avisaré a los participantes de que la voz es generada.</span></label>
+   <div class="model-actions" style="margin-top:8px">
+    <button id="clone-create" class="primary">Crear perfil de clonación</button>
+   </div>
+   <p id="clone-result" role="status" aria-live="polite"></p>
+  </div>
  </article>
  <article class="card model-panel model-profile" aria-labelledby="profile-title">
   <div class="studio-row"><h3 id="profile-title">Configuración activa</h3><span id="model-privacy" role="status" class="tag"></span></div>

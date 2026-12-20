@@ -5,10 +5,11 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
     cat <<'HELP'
 Usage: ./scripts/install-macos.sh [--system-deps] [--virtual-audio] [--models]
-       [--pronunciation] [--voice-vault] [--cloud] [--signaling] [--no-dependencies]
+       [--pronunciation] [--voice-vault] [--clone] [--cloud] [--signaling] [--no-dependencies]
 --system-deps    Install Python 3.12, FFmpeg, PortAudio and SpeexDSP via Homebrew.
 --virtual-audio  Explicitly install BlackHole 2ch and 16ch via Homebrew.
 --models         Download/verify local models and run model smoke.
+--clone          Install the local voice-cloning engine (Coqui XTTS, heavy).
 Set VOXBRIDGE_PYTHON to a Python 3.11/3.12 executable if needed.
 After installation: ./VoxBridge.sh
 HELP
@@ -23,7 +24,7 @@ for arg in "$@"; do
     case "$arg" in
       --system-deps) system_deps=1 ;;
       --virtual-audio) virtual_audio=1 ;;
-      --models|--pronunciation|--voice-vault|--cloud|--signaling|--no-dependencies) remaining="$remaining $arg" ;;
+      --models|--pronunciation|--voice-vault|--clone|--cloud|--signaling|--no-dependencies) remaining="$remaining $arg" ;;
       *) echo "Unknown installer option: $arg" >&2; exit 2 ;;
     esac
 done

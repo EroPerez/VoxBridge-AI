@@ -194,6 +194,82 @@ def compose(root, configs, data):
     return result
 
 
+XTTS_MODEL = "coqui/XTTS-v2"
+XTTS_REVISION = "6c2b0d75eae4b7047358e3b6bd9325f857d43f77"
+XTTS_LICENSE = "Coqui Public Model License (CPML) — revisa términos antes de usar"
+
+
+def clone_status(root):
+    """Read-only readiness report for local voice cloning (no downloads)."""
+    model = root / "models" / "xtts"
+    config = model / "config.json"
+    engine = False
+    try:
+        import TTS  # noqa: F401
+        engine = True
+    except Exception:
+        engine = False
+    return {
+        "engine": engine,
+        "model": model.is_dir() and config.is_file(),
+        "model_dir": str(model),
+        "config_path": str(config),
+        "license": XTTS_LICENSE,
+        "repo": XTTS_MODEL,
+    }
+
+
+def create_clone_profile(root, data):
+    """Write a local XTTS config that references a user-chosen authorized sample.
+
+    The reference WAV is referenced in place (never uploaded/copied by the app).
+    Consent is explicit and stored in the profile so runtime fails closed when
+    it is missing.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("Datos de clonación no válidos")
+    if data.get("consent") is not True:
+        raise ValueError("Confirma que es tu voz o que tienes autorización explícita")
+    name = str(data.get("name", "")).strip() or "mi-voz"
+    slug = "".join(c.lower() if c.isalnum() else "-" for c in name).strip("-")[:40] or "mi-voz"
+    ref = Path(str(data.get("reference", ""))).expanduser()
+    if not ref.is_file():
+        raise ValueError("Selecciona un archivo WAV de muestra que exista")
+    if ref.suffix.lower() != ".wav":
+        raise ValueError("La muestra debe ser un archivo WAV")
+    # Keep size bounded; cloning reads it locally but this avoids accidental huge picks.
+    try:
+        size = ref.stat().st_size
+    except OSError as exc:
+        raise ValueError("No se pudo leer la muestra seleccionada") from exc
+    if size <= 0 or size > 64 * 1024 * 1024:
+        raise ValueError("La muestra WAV debe pesar entre 1 byte y 64 MiB")
+    cfg = {
+        "profile": "local",
+        "asr": {"model": "../models/whisper-base"},
+        "translation": {
+            "en-es": {"model": "../models/en-es/ct2", "source_spm": "../models/en-es/source.spm", "target_spm": "../models/en-es/target.spm"},
+            "es-en": {"model": "../models/es-en/ct2", "source_spm": "../models/es-en/source.spm", "target_spm": "../models/es-en/target.spm"},
+        },
+        "tts": {
+            "provider": "xtts",
+            "model": "../models/xtts",
+            "config": "../models/xtts/config.json",
+            "reference_wav": str(ref.resolve()),
+            "consent": "own_or_authorized_voice",
+        },
+    }
+    out = root / "configs" / f"clone-{slug}.json"
+    if out.exists():
+        # don't overwrite silently; pick a unique suffix
+        i = 2
+        while (root / "configs" / f"clone-{slug}-{i}.json").exists():
+            i += 1
+        out = root / "configs" / f"clone-{slug}-{i}.json"
+    out.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"config": out.stem, "path": str(out), "reference": str(ref.resolve())}
+
+
 def bundle_info(root):
     from scripts.install_models import COMPONENTS, belongs
     directory = root / "models"

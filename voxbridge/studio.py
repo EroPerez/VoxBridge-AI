@@ -701,7 +701,7 @@ class Server(ThreadingHTTPServer):
         preset = data.get("preset", "balanced")
         if preset not in PRESETS:
             raise ValueError("Perfil de rendimiento desconocido")
-        if data.get("strict") and action == "add":
+        if data.get("strict") and action in ("add", "clone-engine", "clone-model"):
             raise ValueError("Las descargas requieren salir del aislamiento estricto")
         if action in ("add", "remove", "import") and component not in COMPONENTS:
             raise ValueError("Modelo desconocido")
@@ -719,6 +719,27 @@ class Server(ThreadingHTTPServer):
             cmd = child_command("scripts.model_smoke")
         elif action == "verify":
             cmd = child_command("scripts.install_models", "--verify")
+        elif action == "clone-engine":
+            if data.get("consent") is not True:
+                raise ValueError("Confirma la instalación del motor de clonación (Coqui XTTS)")
+            req = ROOT / "requirements-clone.txt"
+            if not req.is_file():
+                raise ValueError("Falta requirements-clone.txt")
+            cmd = [sys.executable, "-m", "pip", "install", "-r", str(req)]
+        elif action == "clone-model":
+            if data.get("consent") is not True:
+                raise ValueError("Confirma la descarga del modelo XTTS y su licencia")
+            from .model_studio import XTTS_MODEL, XTTS_REVISION
+            target = ROOT / "models" / "xtts"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Explicit, user-initiated download into a local dir (no runtime auto-download).
+            code = (
+                "from huggingface_hub import snapshot_download;"
+                f"snapshot_download(repo_id={XTTS_MODEL!r}, revision={XTTS_REVISION!r},"
+                f" local_dir={str(target)!r});"
+                "print('Downloading XTTS model: listo')"
+            )
+            cmd = [sys.executable, "-c", code]
         elif action in ("add", "remove", "upgrade", "import"):
             cmd = child_command("scripts.install_models", "--component-action", action)
             if action != "upgrade":
@@ -818,6 +839,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"cli": hex_cli_path() is not None})
             if self.path == "/api/hex-models":
                 return self.reply(200, {"models": hex_catalog()})
+            if self.path == "/api/clone-status":
+                from .model_studio import clone_status
+                return self.reply(200, clone_status(ROOT))
             if self.path == "/api/info":
                 return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
@@ -899,6 +923,12 @@ class Handler(BaseHTTPRequestHandler):
             if action == "manage-models":
                 self.server.manage_models(data)
                 return self.reply(200, self.server.model_job)
+            if action == "clone-profile":
+                from .model_studio import create_clone_profile
+                result = create_clone_profile(ROOT, data)
+                global CONFIGS
+                CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
+                return self.reply(200, result)
             if action == "cloud-test":
                 test_cloud_connection(data)
                 return self.reply(200, {"ok": True})
