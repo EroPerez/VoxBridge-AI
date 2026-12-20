@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import shutil
 
@@ -123,7 +124,56 @@ def inventory(root, configs):
                            remoteTranslation=cloud.get("translation") is True,
                            translation=cloud.get("translation_model", "Cloud") if cloud.get("translation")
                            else "OPUS-MT · " + " / ".join(cfg.get("translation", {}))))
+    phoneme = phoneme_status(root)
+    if phoneme["installed"]:
+        result.append(dict(id="phoneme.local", engine="Modelo fonético · ONNX", hex=False,
+                           missing=[] if phoneme["complete"] else ["phoneme"], hybrid=False,
+                           voice="phoneme", remoteAsr=False, remoteTranslation=False,
+                           translation="—", path=phoneme["path"]))
     return result
+
+
+PHONEME_FILES = ("phonemes.onnx", "vocab.json", "manifest.json")
+
+
+def phoneme_status(root):
+    """Readiness of the local phoneme model used by pronunciation comparison."""
+    folder = root / "models" / "phoneme"
+    complete = folder.is_dir() and all((folder / f).is_file() for f in PHONEME_FILES)
+    return {"installed": folder.is_dir(), "complete": complete, "path": str(folder)}
+
+
+CLONE_PROFILE_RE = re.compile(r"clone-[\w-]+(?:-\d+)?\Z")
+
+
+def clone_profiles(root):
+    """Created clone profiles (config stems) with their reference path."""
+    profiles = []
+    for path in sorted((root / "configs").glob("clone-*.json")):
+        try:
+            cfg, _ = load_config(path)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        profiles.append({"id": path.stem,
+                         "reference": str(cfg.get("tts", {}).get("reference_wav", ""))})
+    return profiles
+
+
+def delete_clone_profile(root, name):
+    """Delete a user-created clone profile config; refuses anything else."""
+    if not isinstance(name, str) or not CLONE_PROFILE_RE.fullmatch(name):
+        raise ValueError("Perfil de clonación no válido")
+    folder = (root / "configs").resolve()
+    path = (folder / (name + ".json")).resolve()
+    if path.parent != folder:
+        raise ValueError("Perfil de clonación no válido")
+    if not path.is_file():
+        raise ValueError("El perfil ya no existe")
+    cfg, _ = load_config(path)
+    if cfg.get("tts", {}).get("provider") != "xtts":
+        raise ValueError("Solo se pueden eliminar perfiles de clonación")
+    path.unlink()
+    return {"removed": name}
 
 
 def hex_catalog():

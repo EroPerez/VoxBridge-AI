@@ -873,7 +873,8 @@ class Handler(BaseHTTPRequestHandler):
                 from .model_studio import clone_status
                 return self.reply(200, clone_status(ROOT))
             if self.path == "/api/info":
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                from .model_studio import clone_profiles, phoneme_status
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":
@@ -962,6 +963,11 @@ class Handler(BaseHTTPRequestHandler):
                 from .model_studio import create_clone_profile
                 result = create_clone_profile(ROOT, data)
                 global CONFIGS
+                CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
+                return self.reply(200, result)
+            if action == "clone-profile-delete":
+                from .model_studio import delete_clone_profile
+                result = delete_clone_profile(ROOT, data.get("profile"))
                 CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
                 return self.reply(200, result)
             if action == "cloud-test":

@@ -725,7 +725,8 @@ function iconFor(part,remote,hex){
   engine:"M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4",
   translation:"M3 5h12M9 2v3M5 8q2 5 8 8M13 5Q11 14 3 17m10 4 4-11 4 11m-6-4h5",
   voice:"M3 9h4l5-5v16l-5-5H3Z M16 8q4 4 0 8m3-11q7 7 0 14",
-  clone:"M12 3a4 4 0 0 0-4 4v5a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"};
+  clone:"M12 3a4 4 0 0 0-4 4v5a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3",
+  phoneme:"M4 12h3l2-7 3 14 2-7h3M17 5v14"};
  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[remote?"cloud":hex?"hex":part]+'"/></svg>';
 }
 function renderModels(){
@@ -745,12 +746,14 @@ function renderModels(){
  });
  $("preset-details").textContent=({fast:"1 candidato por etapa para reducir la demora.",balanced:"1 candidato en Whisper y 2 en OPUS-MT.",quality:"4 candidatos por etapa. Puede aumentar la latencia."})[preset]+" Solo afecta a Whisper local y OPUS-MT.";
  document.querySelectorAll("[data-stage]").forEach(b=>b.setAttribute("aria-pressed",stage===b.dataset.stage));
- $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz"})[stage];
+ $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz",phoneme:"Modelo fonético"})[stage];
  $("hex-tools").hidden=stage!=="engine";
  $("clone-tools").hidden=stage!=="clone";
  if(stage==="clone") refreshClone();
  refreshTest();
  const entries=info.models.filter(m=>{
+  if(stage==="phoneme")return m.voice==="phoneme";
+  if(m.voice==="phoneme")return false;
   if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
   if(m.id===chain[key] && key!=="voice")return true;
   if(stage==="clone")return m.voice==="xtts";
@@ -768,21 +771,28 @@ function renderModels(){
   button.type="button";button.className="mode-card";button.disabled=sessionBusy;
   button.setAttribute("aria-pressed",active);
   button.innerHTML='<span class="picker-icon" aria-hidden="true">◈</span><span class="mode-copy"><strong></strong><small></small><small></small></span><span class="mode-check" aria-hidden="true">✓</span>';
-  button.querySelector("strong").textContent=stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?m.voice.toUpperCase():m[stage];
+  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?m.voice.toUpperCase():m[stage];
   const [detail,status]=button.querySelectorAll("small");
   const remote=stage==="engine"?m.remoteAsr:stage==="translation"&&m.remoteTranslation;
   const hex=stage==="engine"&&m.hex;
   button.querySelector(".picker-icon").innerHTML=iconFor(stage,remote,hex);
   button.title=m.id;
-  detail.textContent=stage==="clone"?"Clonación local":profileName(m.id)+" · "+(remote?"Nube":hex?"API local":stage==="voice"?"ONNX":"CPU · INT8");
+  detail.textContent=stage==="phoneme"?"ONNX · wav2vec2 · espeak":stage==="clone"?"Clonación local":profileName(m.id)+" · "+(remote?"Nube":hex?"API local":stage==="voice"?"ONNX":"CPU · INT8");
   const option=stage==="engine"&&Object.hasOwn(whisperOptions,m.id)&&whisperOptions[m.id];
   const component=option&&info.bundle.items.find(item=>item.id===option[0]);
   if(option)detail.textContent=option[1]+" · ES / EN · CPU INT8"+(component?.complete?" · "+(component.bytes/1048576).toFixed(1)+" MiB":"");
   const missing=missingFor(m,stage);
   const download=component&&!component.installed&&missing.includes("Whisper");
   button.classList.toggle("incomplete",missing.length>0);
-  status.textContent=(active?"Seleccionado · ":"")+(download?"Sin instalar · Ver descarga":missing.length?"Requiere · "+missing.join(", "):remote?"Requiere permiso al iniciar":hex?"Se utiliza el modelo activo de Hex":active&&testMatches()?"Prueba superada":"Pendiente de prueba");
+  status.textContent=stage==="phoneme"
+   ?(m.missing.length?"Incompleto · revisa la carpeta del modelo":"Verificado · listo para comparar")
+   :(active?"Seleccionado · ":"")+(download?"Sin instalar · Ver descarga":missing.length?"Requiere · "+missing.join(", "):remote?"Requiere permiso al iniciar":hex?"Se utiliza el modelo activo de Hex":active&&testMatches()?"Prueba superada":"Pendiente de prueba");
   button.onclick=()=>{
+   if(stage==="phoneme"){
+    document.querySelector('[data-tab="practice"]').click();
+    if(m.path)$("phone-model").value=m.path;
+    return;
+   }
    if(download){
     const target=document.querySelector('[data-operation="add"][data-component="'+component.id+'"]');
     if(target?.disabled)$("job-message").textContent="Descarga no disponible. Revisa el aislamiento y las operaciones en curso.";
@@ -828,6 +838,47 @@ async function refreshClone(){
     $("clone-rec-start").disabled = sessionBusy;
   }catch(e){
     $("clone-status").textContent = "No se pudo consultar el estado de clonación.";
+  }
+  refreshCloneProfiles();
+}
+function refreshCloneProfiles(){
+  const box=$("clone-profiles");
+  if(!box)return;
+  box.replaceChildren();
+  const profiles=Array.isArray(info&&info.cloneProfiles)?info.cloneProfiles:[];
+  $("clone-profiles-status").textContent=profiles.length
+    ?"Puedes eliminar un perfil creado en este equipo; tu muestra WAV no se borra."
+    :"No hay perfiles creados todavía.";
+  for(const p of profiles){
+    const row=document.createElement("div");row.className="clone-profile-row";row.setAttribute("role","listitem");
+    const copy=document.createElement("div");copy.className="clone-profile-copy";
+    const strong=document.createElement("strong");strong.textContent=profileName(p.id);
+    const small=document.createElement("small");small.textContent=p.reference||"";
+    copy.append(strong,small);
+    const del=document.createElement("button");del.type="button";del.className="secondary";del.textContent="Eliminar";
+    del.disabled=clonePending||jobActive||sessionBusy;
+    del.onclick=async()=>{
+      if(clonePending||jobActive||sessionBusy)return;
+      const ok=await askConfirmation({
+        title:"Eliminar perfil de clonación",
+        description:"Se eliminará el archivo de configuración "+p.id+" de este equipo.",
+        summary:[["Perfil",p.id],["Acción","Eliminar config local"]],
+        privacyTitle:"Antes de continuar",
+        privacyText:"Solo se elimina el perfil (config). Tu muestra WAV de referencia permanece intacta en su carpeta.",
+        accept:"Eliminar"
+      });
+      if(!ok)return;
+      try{
+        await api("manage-models",{operation:"clone-profile-delete",profile:p.id});
+        const fresh=requireInfoFields(await api("info"));
+        info.models=fresh.models;info.cloneProfiles=fresh.cloneProfiles;info.bundle=fresh.bundle;
+        refreshCloneProfiles();renderModels();
+        $("clone-result").textContent="Perfil "+p.id+" eliminado.";
+      }catch(e){
+        $("clone-profiles-status").textContent="No se pudo eliminar: "+e.message;
+      }
+    };
+    row.append(copy,del);box.append(row);
   }
 }
 function renderPhonemeJob(result){
@@ -1044,7 +1095,7 @@ $("clone-create").onclick=async()=>{
     const r=await api("clone-profile",{name,reference,consent});
     $("clone-result").textContent="Perfil creado: "+r.config+". Ya puedes seleccionarlo en Clonación de voz.";
     const fresh=requireInfoFields(await api("info"));
-    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;
+    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;info.cloneProfiles=fresh.cloneProfiles;refreshCloneProfiles();
     const sel=$("config"); const prev=sel.value;
     sel.replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));
     if(info.configs.includes(r.config)){ sel.value=r.config; const use=value("session-mode"); prefs[use]=r.config; $("config").value=r.config; }
@@ -1381,6 +1432,8 @@ function refreshPractice(){
  select.disabled=!voices.length;
  const preferred=[previous,"flite-en","installed.example"].find(id=>voices.some(v=>v.id===id&&!v.missing.length));
  if(voices.length)select.value=preferred||voices.find(v=>!v.missing.length)?.id||voices[0].id;
+ const ph=info.phoneme;
+ if(ph&&ph.complete&&!$("phone-model").value.trim())$("phone-model").value=ph.path||"";
  checkPractice();
 }
 $("practice-language").onchange=refreshPractice;
