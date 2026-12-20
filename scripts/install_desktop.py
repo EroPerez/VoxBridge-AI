@@ -88,6 +88,9 @@ def main():
         launcher.write_text('#!/bin/sh\ncd -- "$(dirname -- "$0")" || exit 1\nexec ./.venv/bin/python -m voxbridge.studio "$@"\n',encoding="utf-8")
         launcher.chmod(0o700)
     print("Installed launcher:",launcher)
+    if args.no_dependencies:
+        print("Build only: dependencies not installed, readiness check skipped.")
+        return 0
     # Final readiness gate: every required piece, with exact fixes on failure.
     doctor = subprocess.run([str(interpreter), str(ROOT / "scripts/check_install.py")],
                             cwd=ROOT, check=False)

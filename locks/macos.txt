@@ -109,12 +109,26 @@ cffi==2.1.1 \
     --hash=sha256:f8ec5e643a9a937f64e1999eb9f75d072263751912dc5cd06d3c85f8f44be7c3 \
     --hash=sha256:fb92203a88b3d3053034db775110081c49d28be6551923805e039924093761e4 \
     --hash=sha256:fcd22650c908d7b7da162bbfaab594a1227a15d1643a98c68b122ac642fa2264
-    # via sounddevice
+    # via
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
+    #   sounddevice
 
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
-    # via cffi
+    # via
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
+    #   cffi
 
 pyobjc-core==13.1 \
     --hash=sha256:0882594c79adee620a30dcb9ef370dcc2d40c43d5039aa44432b2d36b5af00ff \
@@ -127,6 +141,12 @@ pyobjc-core==13.1 \
     --hash=sha256:cdcabc26fbffa9b2266b52f451e87afff385171a9a164d6c6d7e3ab6390dcd5c \
     --hash=sha256:fd73c9020389c325d2045992134a8d89f8f554b46084c8ff36fe05a54bc9996e
     # via
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
     #   pyobjc-framework-cocoa
     #   pyobjc-framework-coreaudio
 
@@ -140,7 +160,14 @@ pyobjc-framework-cocoa==13.1 \
     --hash=sha256:72f64c1990c424ccaa5ebc3014860220003b28269c41e35b0ad9f104e84baa43 \
     --hash=sha256:97c0be3d7142597a7d895fe5e79721e9d2500a472136c017f0cbf27b18d3dda1 \
     --hash=sha256:a1c1de3cdb469d66a7514a4c038f41eb8410f8ae1bbaf5fc56a297cd1607bf7a
-    # via pyobjc-framework-coreaudio
+    # via
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
+    #   pyobjc-framework-coreaudio
 
 pyobjc-framework-coreaudio==11.1 \
     --hash=sha256:2538d1242dab4e27efb346eafbad50594e7e95597fa7220f0bab2099c825da55 \
@@ -152,7 +179,14 @@ pyobjc-framework-coreaudio==11.1 \
     --hash=sha256:9527a16a2b88b37bace578d499f21229f9a33b9afdcdd35d4f44374cb8eb9ab6 \
     --hash=sha256:b7b89540ae7efc6c1e3208ac838ef2acfc4d2c506dd629d91f6b3b3120e55c1b \
     --hash=sha256:f73d996df1e721931d9f78050e1708735a173dbe3a76d9c71fb36e04f7208478
-    # via -r requirements-macos.txt
+    # via
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
+    #   -r requirements-macos.txt
 
 sounddevice==0.5.6 \
     --hash=sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4 \
@@ -161,4 +195,11 @@ sounddevice==0.5.6 \
     --hash=sha256:c8ae19173e5f27f8c12d4b5eee2dbfe542cee125d591e663e0fb4dfb75246d45 \
     --hash=sha256:de099612311ad81e55d31ccbd83f43ea6bf4d87b48f9b6ea55a1fbcde0eee4e0 \
     --hash=sha256:e3aef00ad8b1d1740eb66d9a7671eab88a4d2b8fa4ab33498d742e63b65c309c
-    # via -r requirements-macos.txt
+    # via
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-aarch64-unknown-linux-gnu.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-apple-darwin.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-pc-windows-msvc.txt
+    #   -c /tmp/tmpqk1e36xk/union-x86_64-unknown-linux-gnu.txt
+    #   -r requirements-macos.txt

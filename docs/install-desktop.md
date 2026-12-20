@@ -24,20 +24,6 @@ Windows PowerShell:
 The source goes to `~/VoxBridge-AI` (change with `--dir` / `-Dir`); rerun the
 command to update. The options are those of the platform installers below.
 
-Those URLs work only while the repository is public. While it is private,
-authenticate with GitHub CLI, which also gives git the clone credentials:
-
-```sh
-gh auth login && gh auth setup-git
-gh api -H "Accept: application/vnd.github.raw" repos/EroPerez/VoxBridge-AI/contents/scripts/install.sh | sh -s -- --system-deps --models
-```
-
-```powershell
-gh auth login; gh auth setup-git
-$script = (gh api -H "Accept: application/vnd.github.raw" repos/EroPerez/VoxBridge-AI/contents/scripts/install.ps1) -join "`n"
-& ([scriptblock]::Create($script)) -SystemDeps -Models
-```
-
 ## Manual install
 
 From the checked-out repository or extracted source ZIP:

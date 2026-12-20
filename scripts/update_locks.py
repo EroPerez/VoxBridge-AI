@@ -89,10 +89,12 @@ class TargetUnsatisfiable(Exception):
     """uv found no resolution for one target (e.g. no wheel for that platform)."""
 
 
-def compile_target(uv, req, platform, out_path, env_overrides=None):
+def compile_target(uv, req, platform, out_path, env_overrides=None, constraint=None):
     cmd = [uv, "pip", "compile", str(req), "--generate-hashes", "--no-header",
            "--python-version", PYTHON_FLOOR, "--python-platform", platform,
            "-o", str(out_path)]
+    if constraint:
+        cmd += ["-c", str(constraint)]
     env = dict(os.environ, **(env_overrides or {}))
     result = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if result.returncode:
@@ -103,6 +105,27 @@ def compile_target(uv, req, platform, out_path, env_overrides=None):
             raise TargetUnsatisfiable("\n".join(hint) or output.splitlines()[-1])
         tail = "\n".join(output.splitlines()[-15:])
         raise SystemExit(f"uv pip compile failed for {req} on {platform}:\n{tail}")
+
+
+def shared_solution(uv, platform, env_overrides, directory):
+    """Resolve everything that can share a venv at once; return (file, stems covered).
+
+    Installers combine several locks in one `pip install`, so their pins must
+    agree. The torch stacks are left out on targets where they cannot resolve.
+    """
+    stems = [path.stem.removeprefix("requirements-") for path in requirements_files([])]
+    for excluded in ((), ("clone",), ("clone", "phoneme")):
+        covered = [stem for stem in stems if stem not in excluded]
+        union = directory / f"union-{platform}.in"
+        union.write_text("".join(f"-r {(ROOT / f'requirements-{stem}.txt').as_posix()}\n"
+                                 for stem in covered), encoding="utf-8")
+        solution = directory / f"union-{platform}.txt"
+        try:
+            compile_target(uv, union, platform, solution, env_overrides)
+            return solution, set(covered)
+        except TargetUnsatisfiable:
+            continue
+    raise SystemExit(f"the requirements files cannot be installed together on {platform}")
 
 
 def parse_lock(text):
@@ -292,6 +315,9 @@ def generate(req_files, destination, warn, announce=True):
     uv = find_uv()
     tool = uv_version(uv)
     generated = {}
+    workspace = tempfile.TemporaryDirectory()
+    shared = [shared_solution(uv, platform, env_overrides, Path(workspace.name))
+              for platform, _atom, env_overrides in TARGETS]
     for req in req_files:
         stem = req.stem.removeprefix("requirements-")
         per_target = []
@@ -301,7 +327,9 @@ def generate(req_files, destination, warn, announce=True):
                 out_path = Path(handle.name)
             try:
                 try:
-                    compile_target(uv, req, platform, out_path, env_overrides)
+                    solution, covered = shared[target_index]
+                    compile_target(uv, req, platform, out_path, env_overrides,
+                                   solution if stem in covered else None)
                     per_target.append((target_index,
                                        parse_lock(out_path.read_text(encoding="utf-8"))))
                 except TargetUnsatisfiable as exc:
@@ -326,6 +354,7 @@ def generate(req_files, destination, warn, announce=True):
             except ValueError:
                 shown = path
             print("wrote", shown)
+    workspace.cleanup()
     return generated
 
 

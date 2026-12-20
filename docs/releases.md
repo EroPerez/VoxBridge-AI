@@ -23,7 +23,7 @@ All required platform build and smoke jobs must succeed before a draft release i
 The version is taken from the tag. SHA256SUMS.txt accompanies every asset.
 The workflow refuses to replace an existing release; review and publish the draft
 in GitHub Releases. Tags with a suffix (`v0.3.0-rc.1`) are marked as pre-releases.
-The repository and release remain private.
+The repository is public; a release stays a draft until you publish it.
 
 Release notes start with a fixed header (distribution caveats) followed by the
 changelog GitHub generates from the merged pull requests since the previous tag,
@@ -69,7 +69,7 @@ CTranslate2) may be missing; the leg then fails and the other assets are unaffec
 Desktop packages are not developer-signed/notarized. Windows may show
 SmartScreen and macOS Gatekeeper may block unsigned software. Do not bypass
 security controls for untrusted downloads. Verify the SHA256 checksum against
-the private repository release. The iOS simulator app is not a device IPA.
+the repository release. The iOS simulator app is not a device IPA.
 
 ## Running after installation
 

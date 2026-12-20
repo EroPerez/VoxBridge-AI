@@ -50,7 +50,7 @@ public:
             s.head=(s.head+1)%capacity;
         }
         s.size-=n;
-        if (count>n) std::fill(dest+n,dest+count,0);
+        if (count>n) std::fill(dest+n,dest+count,std::int16_t{0});
         return n;
     }
     std::size_t available(vb_channel ch) { return state(ch).size; }

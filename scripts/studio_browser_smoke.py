@@ -33,6 +33,14 @@ def main(screenshots=None):
             assert abs(first["y"] - second["y"]) < 1
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
+    def wait_for(page, expression, arg=None):
+        # wait_for_function evaluates strings in the page, which the CSP (rightly) blocks.
+        for _ in range(300):
+            if page.evaluate(expression, arg):
+                return
+            page.wait_for_timeout(100)
+        raise AssertionError("Timed out waiting for: " + expression)
+
     fixture={"sources":[{"id":"alsa_input.test","name":"Micrófono integrado","default":True,"state":"RUNNING"},
                         {"id":"bluez_input.00:11:22:33:44:55","name":"Auriculares","kind":"bluetooth","muted":True,"state":"SUSPENDED"}],
              "sinks":[{"id":"alsa_output.test","name":"Altavoces","default":True}]}
@@ -55,8 +63,8 @@ def main(screenshots=None):
             desktop.on("pageerror", lambda error: errors.append(str(error)))
             url = server.origin + "/#" + server.token
             desktop.goto(url)
-            desktop.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
-            desktop.wait_for_function("document.querySelector('#mic').options.length===3")
+            wait_for(desktop, "document.querySelector('#platform').textContent !== 'Local'")
+            wait_for(desktop, "document.querySelector('#mic').options.length===3")
             assert desktop.locator("#live-badge").is_hidden()
             assert desktop.locator("#hero-title").is_visible()
             capture(desktop,"01-live")
@@ -76,7 +84,7 @@ def main(screenshots=None):
             desktop.locator("#mic-options").get_by_role("option").nth(1).click()
             assert "Silenciado" in desktop.locator("#mic-detail").inner_text()
             desktop.locator("#refresh").click()
-            desktop.wait_for_function("!document.querySelector('#refresh').disabled")
+            wait_for(desktop, "!document.querySelector('#refresh').disabled")
             assert desktop.locator("#mic").input_value()=="bluez_input.00:11:22:33:44:55"
             desktop.locator('.mode-card[data-mode="listen"]').click()
             assert not desktop.locator("#mic-controls").is_visible()
@@ -106,14 +114,14 @@ def main(screenshots=None):
             assert desktop.locator("#consent-cancel").evaluate("(e)=>document.activeElement===e")
             desktop.locator("#consent-cancel").click()
             dialog.wait_for(state="hidden")
-            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            wait_for(desktop, "document.querySelector('#consent-requirements').children.length===0")
             assert not requested
             assert desktop.locator("#start").evaluate("(e)=>document.activeElement===e")
             desktop.locator("#start").click()
             dialog.wait_for(state="visible")
             desktop.keyboard.press("Escape")
             dialog.wait_for(state="hidden")
-            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            wait_for(desktop, "document.querySelector('#consent-requirements').children.length===0")
             assert not requested
             desktop.locator("#start").click()
             dialog.wait_for(state="visible")
@@ -122,7 +130,7 @@ def main(screenshots=None):
             with desktop.expect_response("**/api/start"):
                 desktop.locator("#consent-accept").click()
             dialog.wait_for(state="hidden")
-            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            wait_for(desktop, "document.querySelector('#consent-requirements').children.length===0")
             assert len(requested)==1 and requested[0]["consent"] is True
             desktop.locator('.mode-card[data-mode="listen"]').click()
             desktop.locator("#start").click()
@@ -132,7 +140,7 @@ def main(screenshots=None):
             assert desktop.locator("#consent-summary").get_by_text("Micrófono",exact=True).count()==0
             desktop.locator("#consent-close").click()
             dialog.wait_for(state="hidden")
-            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            wait_for(desktop, "document.querySelector('#consent-requirements').children.length===0")
             desktop.locator('.mode-card[data-mode="call"]').click()
             desktop.locator('[data-tab="settings"]').click()
             desktop.locator("#config").select_option("whisper-small.example")
@@ -164,7 +172,7 @@ def main(screenshots=None):
             assert desktop.locator("#consent-accept").is_enabled()
             desktop.locator("#consent-cancel").click()
             dialog.wait_for(state="hidden")
-            desktop.wait_for_function("document.querySelector('#consent-requirements').children.length===0")
+            wait_for(desktop, "document.querySelector('#consent-requirements').children.length===0")
             assert len(requested)==1
             desktop.locator('[data-tab="settings"]').click()
             desktop.locator("#config").select_option("installed.example")
@@ -225,13 +233,13 @@ def main(screenshots=None):
             desktop.locator("#log-search").fill("")
             desktop.locator("#log-filter").select_option("all")
             desktop.locator("#log-clear").click()
-            desktop.wait_for_function("document.querySelector('#log-clear').disabled")
+            wait_for(desktop, "document.querySelector('#log-clear').disabled")
             assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()
             with server.session.lock:
                 server.session.status="idle"
                 server.session.events.clear()
             desktop.locator("#mine").wait_for(state="visible")
-            desktop.wait_for_function("!document.querySelector('#mine').disabled")
+            wait_for(desktop, "!document.querySelector('#mine').disabled")
             desktop.locator("#mine").select_option("en")
             assert desktop.locator("#outMode").input_value() == "normalize"
             desktop.locator('[data-tab="files"]').click()
@@ -243,7 +251,7 @@ def main(screenshots=None):
                 stream.writeframes(bytes(32000))
             desktop.locator("#file-input").set_input_files(
                 {"name":"demo.wav", "mimeType":"audio/wav", "buffer":clip.getvalue()})
-            desktop.wait_for_function("document.querySelector('#file-preview').duration === 1")
+            wait_for(desktop, "document.querySelector('#file-preview').duration === 1")
             desktop.locator('[data-file-stage="voice"]').click()
             assert desktop.locator("#model-use").input_value() == "file"
             desktop.locator("#file-return").click()
@@ -253,7 +261,7 @@ def main(screenshots=None):
             desktop.locator("#file-run").click()
             desktop.locator("#file-download").wait_for(state="visible")
             assert desktop.locator("#file-download").get_attribute("download") == "demo-en.wav"
-            desktop.wait_for_function("document.querySelector('#file-result').duration === 1")
+            wait_for(desktop, "document.querySelector('#file-result').duration === 1")
             desktop.locator("#file-target").select_option("es")
             assert desktop.locator("#file-download").is_hidden()
             assert desktop.locator("#mine").input_value() == "en"
@@ -281,9 +289,9 @@ def main(screenshots=None):
             with patch("voxbridge.studio.pick_path", side_effect=["/tmp/Mi modelo", "/tmp/Frase 1.wav", None]):
                 for field, selected in [("phone-model", "/tmp/Mi modelo"), ("phone-reference", "/tmp/Frase 1.wav")]:
                     desktop.locator("#"+field+"-browse").click()
-                    desktop.wait_for_function("(args) => document.getElementById(args[0]).value===args[1]", arg=[field,selected])
+                    wait_for(desktop, "(args) => document.getElementById(args[0]).value===args[1]", arg=[field,selected])
                 desktop.locator("#phone-reference-browse").click()
-                desktop.wait_for_function("!document.getElementById('phone-reference-browse').disabled")
+                wait_for(desktop, "!document.getElementById('phone-reference-browse').disabled")
                 assert desktop.locator("#phone-reference").input_value() == "/tmp/Frase 1.wav"
             check_practice_layout(desktop, stacked=False)
             desktop.set_viewport_size({"width":942,"height":847})
@@ -298,7 +306,7 @@ def main(screenshots=None):
             desktop.locator("#practice-text").fill("I have no blockers today.")
             desktop.locator("#practice-run").click()
             desktop.locator("#practice-audio").wait_for(state="visible", timeout=30000)
-            desktop.wait_for_function("document.querySelector('#practice-audio').readyState >= 2")
+            wait_for(desktop, "document.querySelector('#practice-audio').readyState >= 2")
             assert desktop.locator("#practice-audio").evaluate("(a)=>a.duration") > 0.5
             desktop.locator('[data-tab="settings"]').click()
             assert desktop.locator("#settings").is_visible()
@@ -306,7 +314,7 @@ def main(screenshots=None):
             assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
             mobile = browser.new_page(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
             mobile.goto(url)
-            mobile.wait_for_function("document.querySelector('#platform').textContent !== 'Local'")
+            wait_for(mobile, "document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert mobile.locator(".sidebar").bounding_box()["height"] < 160
             assert mobile.locator("#start").bounding_box()["y"] < mobile.locator(".transcript").bounding_box()["y"]
@@ -344,10 +352,10 @@ def main(screenshots=None):
             assert desktop.locator(".model-catalog").bounding_box()["x"] < desktop.locator(".model-profile").bounding_box()["x"]
             assert desktop.locator("#bundle-items > div").count()==7
             desktop.locator('.theme-switch [data-theme="light"]').click()
-            desktop.wait_for_function("document.querySelector('#model-save').textContent.includes('guardadas') && document.documentElement.dataset.theme==='light'")
+            wait_for(desktop, "document.querySelector('#model-save').textContent.includes('guardadas') && document.documentElement.dataset.theme==='light'")
             desktop.evaluate("() => saving")
             desktop.reload()
-            desktop.wait_for_function("document.documentElement.dataset.theme==='light'")
+            wait_for(desktop, "document.documentElement.dataset.theme==='light'")
             assert desktop.locator("#config").input_value()=="installed.example"
             desktop.locator("[data-mode=listen]").click()
             assert desktop.locator("#config").input_value()=="hex.example"

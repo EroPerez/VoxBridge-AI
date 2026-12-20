@@ -1,4 +1,5 @@
 """Clone installation owns the complete stack and refuses global Python."""
+import re
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -26,6 +27,23 @@ class CloneInstallerTests(unittest.TestCase):
             self.assertTrue(any(line.startswith(package + "==")
                                 for line in lock.splitlines()), package)
         self.assertIn("--hash=sha256:", lock)
+
+    def test_locks_agree_on_shared_packages(self):
+        # Installers pass several locks to one pip command; differing pins cannot resolve.
+        spec = importlib.util.spec_from_file_location("update_locks", ROOT / "scripts/update_locks.py")
+        update_locks = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(update_locks)
+        locks = {path.name: path.read_text() for path in sorted((ROOT / "locks").glob("*.txt"))}
+        for triple, marker, _ in update_locks.TARGETS:
+            pins = {}
+            for name, text in locks.items():
+                if f"# NOTE: {triple} could not be resolved" in text:
+                    continue  # that feature cannot be installed on this target at all
+                for line in text.splitlines():
+                    entry = re.match(r"([A-Za-z0-9_.-]+)==([^ ;\\]+)", line)
+                    if entry and (";" not in line or marker in line):
+                        other = pins.setdefault(entry[1].lower(), (entry[2], name))
+                        self.assertEqual(entry[2], other[0], f"{entry[1]}: {name} vs {other[1]} on {triple}")
 
     def test_global_python_rejected_before_pip(self):
         with patch.object(installer.sys, "prefix", installer.sys.base_prefix), \

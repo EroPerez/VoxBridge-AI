@@ -78,7 +78,12 @@ jobs:
         with:
           python-version: '3.12'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio-utils libspeexdsp1 dpkg-dev rpm
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1 dpkg-dev rpm
+      - name: Start a user PulseAudio server for the adapter contract tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)" pulseaudio --start --exit-idle-time=-1
       - if: runner.os == 'macOS'
         run: brew install ffmpeg portaudio speexdsp
       - if: runner.os == 'Windows'
