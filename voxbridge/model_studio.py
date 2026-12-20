@@ -203,11 +203,14 @@ def clone_status(root):
     """Read-only readiness report for local voice cloning (no downloads)."""
     model = root / "models" / "xtts"
     config = model / "config.json"
-    engine = False
+    # find_spec avoids importing torch/TTS just to report status, and the cache
+    # refresh lets a pip install made while Studio runs show up immediately.
+    import importlib
+    import importlib.util
+    importlib.invalidate_caches()
     try:
-        import TTS  # noqa: F401
-        engine = True
-    except Exception:
+        engine = importlib.util.find_spec("TTS") is not None
+    except (ImportError, ValueError):
         engine = False
     return {
         "engine": engine,
@@ -217,6 +220,47 @@ def clone_status(root):
         "license": XTTS_LICENSE,
         "repo": XTTS_MODEL,
     }
+
+
+CLONE_SAMPLE_LIMITS = {"min_seconds": 3.0, "max_seconds": 60.0, "max_bytes": 16 * 1024 * 1024}
+
+
+def save_clone_sample(root, audio, now=None):
+    """Validate a WAV recorded in Studio and keep it only inside this install.
+
+    Returns the absolute path (to pass as `reference` to create_clone_profile)
+    and the duration. Nothing leaves the machine.
+    """
+    import io
+    import time
+    import wave
+    if not isinstance(audio, (bytes, bytearray)) or not 44 < len(audio) <= CLONE_SAMPLE_LIMITS["max_bytes"]:
+        raise ValueError("La grabación debe pesar entre 44 bytes y 16 MiB")
+    if audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        raise ValueError("La grabación no es un WAV válido")
+    try:
+        with wave.open(io.BytesIO(bytes(audio))) as reader:
+            channels, width, rate, frames = (reader.getnchannels(), reader.getsampwidth(),
+                                             reader.getframerate(), reader.getnframes())
+    except (wave.Error, EOFError) as exc:
+        raise ValueError("La grabación no es un WAV válido") from exc
+    if channels not in (1, 2) or width != 2 or rate < 16000:
+        raise ValueError("La grabación debe ser PCM de 16 bits a 16 kHz o más")
+    seconds = frames / rate
+    if seconds < CLONE_SAMPLE_LIMITS["min_seconds"]:
+        raise ValueError("La grabación es demasiado corta. Graba al menos 6 segundos")
+    if seconds > CLONE_SAMPLE_LIMITS["max_seconds"]:
+        raise ValueError("La grabación es demasiado larga. El máximo es 60 segundos")
+    directory = root / "voice-samples"
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+    out = directory / f"muestra-{stamp}.wav"
+    i = 2
+    while out.exists():
+        out = directory / f"muestra-{stamp}-{i}.wav"
+        i += 1
+    out.write_bytes(bytes(audio))
+    return {"path": str(out.resolve()), "seconds": round(seconds, 1)}
 
 
 def create_clone_profile(root, data):
@@ -296,6 +340,18 @@ def bundle_info(root):
             else:
                 size += path.stat().st_size
         items.append(dict(id=component, installed=bool(paths), complete=complete, bytes=size))
+    xtts = directory / "xtts"
+    xtts_size, xtts_done = 0, (xtts / "config.json").is_file() and not xtts.is_symlink()
+    if xtts.is_dir() and not xtts.is_symlink():
+        for path in xtts.rglob("*"):
+            try:
+                if path.is_file() and not path.is_symlink():
+                    xtts_size += path.stat().st_size
+            except OSError:
+                pass
+    # XTTS lives in models/xtts, outside the hashed manifest bundle, but it is
+    # listed here so every local model shows up in one place.
+    items.append(dict(id="xtts", installed=xtts.is_dir(), complete=xtts_done, bytes=xtts_size, external=True))
     try:
         free = shutil.disk_usage(root).free
     except OSError:

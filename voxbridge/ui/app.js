@@ -811,7 +811,7 @@ document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
 });
 let clonePending=false,cloneState=null;
 async function refreshClone(){
-  if(stage!=="clone") { const t=$("clone-tools"); if(t) t.hidden=true; return; }
+  if(stage!=="clone") { const t=$("clone-tools"); if(t) t.hidden=true; if(typeof stopRecording==="function")stopRecording(); return; }
   $("clone-tools").hidden=false;
   try{
     cloneState = await api("clone-status");
@@ -821,11 +821,133 @@ async function refreshClone(){
     $("clone-license").textContent = "Modelo: " + (cloneState.repo||"XTTS") + " · Licencia: " + (cloneState.license||"revisa la licencia antes de usar") + ". La descarga es explícita y se guarda solo en este equipo.";
     $("clone-install-engine").disabled = clonePending || jobActive || sessionBusy || cloneState.engine;
     $("clone-install-model").disabled = clonePending || jobActive || sessionBusy || cloneState.model || !cloneState.engine;
+    $("clone-install-model").title = cloneState.engine ? "" : "Instala primero el motor de clonación";
+    if(!cloneState.engine) $("clone-status").textContent += " Empieza instalando el motor.";
+    else if(!cloneState.model) $("clone-status").textContent += " Ahora descarga el modelo (puede pesar varios GB).";
     $("clone-create").disabled = clonePending || jobActive || sessionBusy;
+    $("clone-rec-start").disabled = sessionBusy;
   }catch(e){
     $("clone-status").textContent = "No se pudo consultar el estado de clonación.";
   }
 }
+function renderCloneJob(result){
+  const isClone=["clone-engine","clone-model"].includes(result.operation);
+  const box=$("clone-job");
+  box.hidden=!isClone||result.state==="idle";
+  if(box.hidden){ if(stage==="clone")refreshClone(); return; }
+  const running=result.state==="running";
+  $("clone-job-bar").hidden=!running;
+  const label=result.operation==="clone-model"?"Modelo XTTS":"Motor de clonación";
+  $("clone-job-text").textContent=
+    result.state==="error"?label+": "+(result.message||"falló la operación. Inténtalo de nuevo.")
+    :running?label+": "+(result.message||"Preparando…")
+    :label+": listo.";
+  $("clone-job-text").classList.toggle("path-error",result.state==="error");
+  if(stage==="clone")refreshClone();
+}
+// ---- Grabación de la muestra de voz (WAV mono 16-bit, solo en este equipo) ----
+const CLONE_MIN_SECONDS=6,CLONE_MAX_SECONDS=30,CLONE_RATE=24000;
+const rec={stream:null,recorder:null,chunks:[],started:0,timer:0,audio:null,ctx:null,raf:0,wav:null,url:""};
+function fmtClock(sec){return Math.floor(sec/60)+":"+String(Math.floor(sec%60)).padStart(2,"0");}
+function encodeWav(samples,rate){
+  const view=new DataView(new ArrayBuffer(44+samples.length*2));
+  const text=(o,t)=>{for(let i=0;i<t.length;i++)view.setUint8(o+i,t.charCodeAt(i));};
+  text(0,"RIFF");view.setUint32(4,36+samples.length*2,true);text(8,"WAVEfmt ");
+  view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+  view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);
+  text(36,"data");view.setUint32(40,samples.length*2,true);
+  for(let i=0;i<samples.length;i++){const v=Math.max(-1,Math.min(1,samples[i]));view.setInt16(44+i*2,v<0?v*0x8000:v*0x7fff,true);}
+  return new Blob([view],{type:"audio/wav"});
+}
+async function blobToMonoWav(blob){
+  const decoder=new (window.AudioContext||window.webkitAudioContext)();
+  try{
+    const decoded=await decoder.decodeAudioData(await blob.arrayBuffer());
+    const frames=Math.max(1,Math.ceil(decoded.duration*CLONE_RATE));
+    const offline=new OfflineAudioContext(1,frames,CLONE_RATE);
+    const source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start();
+    const rendered=await offline.startRendering();
+    return {wav:encodeWav(rendered.getChannelData(0),CLONE_RATE),seconds:decoded.duration};
+  }finally{decoder.close();}
+}
+function setRecStatus(text,error){const el=$("clone-rec-status");el.textContent=text;el.classList.toggle("path-error",!!error);}
+function recCleanup(){
+  clearInterval(rec.timer);cancelAnimationFrame(rec.raf);
+  rec.stream?.getTracks().forEach(t=>t.stop());rec.stream=null;
+  if(rec.ctx){rec.ctx.close().catch(()=>{});rec.ctx=null;}
+  $("clone-recorder").classList.remove("recording");
+  $("clone-rec-start").hidden=false;$("clone-rec-stop").hidden=true;$("clone-rec-meter").hidden=true;$("clone-rec-meter").value=0;
+}
+async function startRecording(){
+  if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){
+    setRecStatus("Este navegador no permite grabar. Usa un archivo WAV.",true);return;}
+  setRecStatus("Esperando el permiso del micrófono…");
+  try{
+    rec.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:true,autoGainControl:false}});
+  }catch(e){
+    setRecStatus(e.name==="NotAllowedError"?"Permiso denegado. Permite el micrófono para este sitio y vuelve a intentarlo, o usa un WAV.":"No se pudo abrir el micrófono: "+e.message,true);return;}
+  rec.chunks=[];
+  rec.recorder=new MediaRecorder(rec.stream);
+  rec.recorder.ondataavailable=e=>{if(e.data.size)rec.chunks.push(e.data);};
+  rec.recorder.onstop=finishRecording;
+  rec.ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const analyser=rec.ctx.createAnalyser();analyser.fftSize=512;
+  rec.ctx.createMediaStreamSource(rec.stream).connect(analyser);
+  const buf=new Float32Array(analyser.fftSize),meter=$("clone-rec-meter");
+  const tick=()=>{analyser.getFloatTimeDomainData(buf);let peak=0;for(const v of buf)peak=Math.max(peak,Math.abs(v));meter.value=peak;rec.raf=requestAnimationFrame(tick);};
+  tick();
+  $("clone-rec-result").hidden=true;
+  rec.started=Date.now();
+  rec.recorder.start();
+  $("clone-recorder").classList.add("recording");
+  $("clone-rec-start").hidden=true;$("clone-rec-stop").hidden=false;meter.hidden=false;
+  $("clone-rec-stop").focus();
+  setRecStatus("Grabando… habla con naturalidad.");
+  rec.timer=setInterval(()=>{
+    const sec=(Date.now()-rec.started)/1000;$("clone-rec-timer").textContent=fmtClock(sec);
+    if(sec>=CLONE_MAX_SECONDS)stopRecording();
+  },200);
+}
+function stopRecording(){if(rec.recorder&&rec.recorder.state!=="inactive")rec.recorder.stop();}
+async function finishRecording(){
+  const blob=new Blob(rec.chunks,{type:rec.recorder.mimeType||"audio/webm"});
+  recCleanup();
+  setRecStatus("Procesando la grabación…");
+  try{
+    const {wav,seconds}=await blobToMonoWav(blob);
+    if(seconds<3){setRecStatus("La grabación es demasiado corta. Graba al menos "+CLONE_MIN_SECONDS+" segundos.",true);return;}
+    rec.wav=wav;
+    if(rec.url)URL.revokeObjectURL(rec.url);
+    rec.url=URL.createObjectURL(wav);
+    $("clone-rec-audio").src=rec.url;
+    $("clone-rec-result").hidden=false;
+    setRecStatus(seconds<CLONE_MIN_SECONDS
+      ?"Duración "+fmtClock(seconds)+". Funciona, pero con "+CLONE_MIN_SECONDS+" s o más la voz sale mejor. Escúchala antes de usarla."
+      :"Duración "+fmtClock(seconds)+". Escúchala y, si suena bien, úsala.");
+    $("clone-rec-use").focus();
+  }catch{
+    setRecStatus("No se pudo procesar la grabación. Inténtalo de nuevo o usa un WAV.",true);
+  }
+}
+async function useRecording(){
+  if(!rec.wav)return;
+  const button=$("clone-rec-use");button.disabled=true;setRecStatus("Guardando en este equipo…");
+  try{
+    const response=await fetch("/api/clone-sample",{method:"POST",headers:{"X-VoxBridge-Token":token,"Content-Type":"application/octet-stream"},body:rec.wav});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||"No se pudo guardar la grabación");
+    $("clone-ref").value=result.path;
+    $("clone-ref").dispatchEvent(new Event("input",{bubbles:true}));
+    $("clone-rec-result").hidden=true;
+    setRecStatus("Grabación guardada ("+fmtClock(result.seconds)+"). Revisa el nombre, confirma la autorización y crea el perfil.");
+    $("clone-name").focus();
+  }catch(e){setRecStatus(e.message,true);}
+  finally{button.disabled=false;}
+}
+$("clone-rec-start").onclick=startRecording;
+$("clone-rec-stop").onclick=stopRecording;
+$("clone-rec-retry").onclick=()=>{$("clone-rec-result").hidden=true;$("clone-rec-timer").textContent="0:00";rec.wav=null;startRecording();};
+$("clone-rec-use").onclick=useRecording;
 async function runCloneJob(operation,title,description){
   if(clonePending||jobActive||sessionBusy) return;
   const ok = await askConfirmation({
@@ -844,7 +966,7 @@ async function runCloneJob(operation,title,description){
   try{
     await api("manage-models",{operation, consent:true, strict:$("strict").checked});
     trackJob();
-    $("clone-result").textContent = "Operación iniciada. Sigue el progreso arriba.";
+    $("clone-result").textContent = "";
   }catch(e){
     $("clone-result").textContent = "No se pudo iniciar: "+e.message;
   }finally{ clonePending=false; refreshClone(); }
@@ -951,9 +1073,11 @@ async function consultHex(){
 }
 $("discover-hex").onclick=$("hex-check").onclick=consultHex;
 const packageLabels={"whisper-tiny":"Whisper Tiny","whisper-small":"Whisper Small","whisper-base":"Whisper Base","en-es":"OPUS-MT · EN → ES","es-en":"OPUS-MT · ES → EN",
- "en_US-lessac-medium":"Piper · Lessac (EN)","es_ES-sharvard-medium":"Piper · Sharvard (ES)"};
+ "xtts":"XTTS v2 · Clonación de voz","en_US-lessac-medium":"Piper · Lessac (EN)","es_ES-sharvard-medium":"Piper · Sharvard (ES)"};
 let jobActive=false;
 const actionPaths={
+ "clone-model":"M12 3v12m-5-5 5 5 5-5M4 20h16",
+ "clone-remove":"M4 7h16M9 7V4h6v3m-9 0 1 13h8l1-13M10 11v5m4-5v5",
  add:"M12 3v12m-5-5 5 5 5-5M4 20h16",
  remove:"M4 7h16M9 7V4h6v3m-9 0 1 13h8l1-13M10 11v5m4-5v5",
  import:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10v6m-3-3 3 3 3-3"};
@@ -974,10 +1098,11 @@ function renderBundle(){
   name.textContent=packageLabels[item.id];
   size.textContent=item.installed?(item.complete?(item.bytes/1048576).toFixed(1)+" MiB":"Incompleto"):"Sin instalar";
   row.append(name,size);
-  for(const operation of item.installed?["remove"]:["add","import"]){
+  const operations=item.external?(item.installed?["clone-remove"]:["clone-model"]):item.installed?["remove"]:["add","import"];
+  for(const operation of operations){
    const b=document.createElement("button");
    b.className="secondary";b.dataset.operation=operation;b.dataset.component=item.id;
-   const label=({add:"Descargar",remove:"Eliminar",import:"Importar"})[operation];
+   const label=({add:"Descargar","clone-model":"Descargar",remove:"Eliminar","clone-remove":"Eliminar",import:"Importar"})[operation];
    b.classList.add("icon-btn");b.innerHTML=actionIcon(operation);
    b.title=label+" "+name.textContent;
    b.setAttribute("aria-label",b.title);
@@ -990,7 +1115,7 @@ function renderBundle(){
 }
 function lockBundle(){
  refreshHex();
- for(const b of document.querySelectorAll("[data-operation]"))b.disabled=sessionBusy||jobActive||($("strict").checked&&b.dataset.operation==="add");
+ for(const b of document.querySelectorAll("[data-operation]"))b.disabled=sessionBusy||jobActive||($("strict").checked&&["add","clone-model"].includes(b.dataset.operation));
  refreshTest();
 }
 async function trackJob(){
@@ -1004,6 +1129,7 @@ async function trackJob(){
    if(["add","remove","upgrade","import","benchmark"].includes(result.operation)||result.state==="error")lastTest=null;
    $("job-message").textContent=result.message;
   }
+  renderCloneJob(result);
   if(jobActive){setTimeout(trackJob,900);return;}
   if(result.state!=="idle"){
    const fresh=requireInfoFields(await api("info"));
@@ -1016,6 +1142,18 @@ $("models").addEventListener("click",async event=>{
  const button=event.target.closest("[data-operation]");
  if(!button||sessionBusy||jobActive)return;
  const {operation,component}=button.dataset;
+ if(operation==="clone-model"){
+  try{cloneState=await api("clone-status");}catch{cloneState=null;}
+  if(!cloneState?.engine){$("job-message").textContent="Instala primero el motor de clonación (Model Studio › Clonación).";return;}
+  return runCloneJob("clone-model","Descargar modelo XTTS","Se descargará el modelo XTTS v2 en la carpeta de modelos de este equipo. Revisa la licencia antes de usarlo.");
+ }
+ if(operation==="clone-remove"){
+  if(!await askConfirmation({title:"Eliminar modelo XTTS",description:"Se eliminará la carpeta models/xtts. Los perfiles de clonación necesitarán descargarlo de nuevo.",accept:"Eliminar"}))return;
+  jobActive=true;lockBundle();
+  try{await api("manage-models",{operation,consent:true,strict:false});await trackJob();}
+  catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
+  return;
+ }
  if(operation==="remove"&&!await askConfirmation({title:"Eliminar modelo",description:"Se eliminarán los archivos registrados de "+packageLabels[component]+". Los perfiles que los usen necesitarán reinstalarlos.",accept:"Eliminar"}))return;
  if(operation==="import"&&!value("bundle-path").trim()){
   $("import-settings").open=true;

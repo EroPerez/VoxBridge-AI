@@ -144,27 +144,57 @@
    <div id="hex-catalog" class="hex-models" role="list" aria-labelledby="hex-models-title" hidden></div>
    <p class="hex-models-note">Se gestionan en Hex; Studio solo los muestra y no permite eliminarlos.</p>
   </div>
-  <div id="clone-tools" hidden>
+  <div id="clone-tools" class="clone-panel" hidden>
    <h4>Crear perfil de clonación</h4>
-   <p class="help">Usa una muestra WAV de <strong>tu voz</strong> (o una voz con autorización explícita). La muestra se usa solo en este equipo; no se sube ni se copia.</p>
-   <p id="clone-status" role="status" aria-live="polite"></p>
-   <div class="model-actions" style="margin-bottom:8px">
-    <button id="clone-install-engine" class="secondary">Instalar motor de clonación</button>
-    <button id="clone-install-model" class="secondary">Descargar modelo XTTS</button>
-   </div>
-   <p id="clone-license" class="help"></p>
-   <label for="clone-name">Nombre del perfil</label>
-   <input id="clone-name" placeholder="Mi voz">
-   <label for="clone-ref">Muestra de voz (WAV)</label>
-   <div class="file-input-row">
+   <p class="help">Tu voz se clona <strong>en este equipo</strong>. La muestra no se sube a ningún servidor. Usa solo tu voz o una con autorización explícita.</p>
+
+   <section class="clone-step" aria-labelledby="clone-step1">
+    <h5 id="clone-step1"><span class="clone-num" aria-hidden="true">1</span>Motor y modelo local</h5>
+    <p id="clone-status" role="status" aria-live="polite"></p>
+    <div class="clone-actions">
+     <button type="button" id="clone-install-engine" class="secondary">Instalar motor de clonación</button>
+     <button type="button" id="clone-install-model" class="secondary">Descargar modelo XTTS</button>
+    </div>
+    <div id="clone-job" class="clone-job" hidden>
+     <progress id="clone-job-bar" aria-label="Progreso de la descarga"></progress>
+     <p id="clone-job-text" role="status" aria-live="polite"></p>
+    </div>
+    <p id="clone-license" class="clone-note"></p>
+   </section>
+
+   <section class="clone-step" aria-labelledby="clone-step2">
+    <h5 id="clone-step2"><span class="clone-num" aria-hidden="true">2</span>Muestra de tu voz</h5>
+    <div class="clone-recorder" id="clone-recorder">
+     <p class="clone-script" id="clone-script">Lee en voz alta, con tono natural y sin ruido de fondo: «Hola, esta es mi voz. Hoy quiero probar cómo suena mi traducción en directo, con calma y con claridad, como si hablara con un amigo.»</p>
+     <div class="clone-rec-row">
+      <button type="button" id="clone-rec-start" class="secondary clone-rec-btn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v5a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg><span>Grabar mi voz</span></button>
+      <button type="button" id="clone-rec-stop" class="danger clone-rec-btn" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Detener</span></button>
+      <output id="clone-rec-timer" class="clone-timer" aria-live="off">0:00</output>
+      <meter id="clone-rec-meter" min="0" max="1" value="0" aria-label="Nivel del micrófono" hidden></meter>
+     </div>
+     <p id="clone-rec-status" class="clone-note" role="status" aria-live="polite">Entre 6 y 30 segundos. El navegador pedirá permiso para usar el micrófono.</p>
+     <div id="clone-rec-result" hidden>
+      <audio id="clone-rec-audio" controls preload="metadata" aria-label="Escuchar la grabación"></audio>
+      <div class="clone-actions">
+       <button type="button" id="clone-rec-use" class="primary">Usar esta grabación</button>
+       <button type="button" id="clone-rec-retry" class="secondary">Repetir</button>
+      </div>
+     </div>
+    </div>
+    <label for="clone-ref">O usa un archivo WAV existente</label>
     <input id="clone-ref" data-picker="audio" placeholder="Selecciona un WAV de referencia">
-    <button type="button" class="secondary" data-pick="clone-ref">Explorar</button>
-   </div>
-   <label class="consent-check" style="margin-top:8px"><input type="checkbox" id="clone-consent"><span>Confirmo que esta muestra es de mi voz o que tengo autorización explícita para usarla, y avisaré a los participantes de que la voz es generada.</span></label>
-   <div class="model-actions" style="margin-top:8px">
-    <button id="clone-create" class="primary">Crear perfil de clonación</button>
-   </div>
-   <p id="clone-result" role="status" aria-live="polite"></p>
+   </section>
+
+   <section class="clone-step" aria-labelledby="clone-step3">
+    <h5 id="clone-step3"><span class="clone-num" aria-hidden="true">3</span>Perfil</h5>
+    <label for="clone-name">Nombre del perfil</label>
+    <input id="clone-name" placeholder="Mi voz">
+    <label class="consent-check clone-consent"><input type="checkbox" id="clone-consent"><span>Confirmo que esta muestra es de mi voz o que tengo autorización explícita para usarla, y avisaré a los participantes de que la voz es generada.</span></label>
+    <div class="clone-actions">
+     <button type="button" id="clone-create" class="primary">Crear perfil de clonación</button>
+    </div>
+    <p id="clone-result" role="status" aria-live="polite"></p>
+   </section>
   </div>
  </article>
  <article class="card model-panel model-profile" aria-labelledby="profile-title">
