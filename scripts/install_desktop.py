@@ -24,7 +24,13 @@ def prepare_environment(environment, with_pip):
         expected=f"cpython {sys.version_info.major} {sys.version_info.minor}"
         if actual!=expected:
             raise RuntimeError(f"Existing .venv is {actual}; expected {expected}. Close VoxBridge, rename .venv (e.g. .venv-old), and rerun. Models and configs are not stored in .venv.")
-    venv.EnvBuilder(with_pip=with_pip).create(environment)
+    # A venv made with --copies reports the distribution's default python as its base,
+    # which can be another version, so call the matching base interpreter by name.
+    base=Path(sys.base_prefix)/"bin"/f"python{sys.version_info.major}.{sys.version_info.minor}"
+    if sys.platform!="win32" and sys.prefix!=sys.base_prefix and base.exists():
+        subprocess.run([str(base),"-m","venv","--copies",*([] if with_pip else ["--without-pip"]),str(environment)],check=True)
+    else:
+        venv.EnvBuilder(with_pip=with_pip).create(environment)
     return interpreter
 
 def run(*cmd):
