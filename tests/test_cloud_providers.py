@@ -70,6 +70,25 @@ class CloudProviderConfigTest(unittest.TestCase):
             with self.assertRaises(providers.ProviderError):
                 providers.cloud_api_key(cfg)
 
+    def test_base_url_validation_uses_exact_hostname(self):
+        for url in ("http://localhost/v1", "http://localhost:8080/v1",
+                    "http://127.0.0.1:8080/v1", "https://gw.example/v1"):
+            cfg = {**providers.CLOUD_DEFAULTS, "base_url": url}
+            with self.subTest(url=url):
+                self.assertTrue(providers.cloud_config_valid(cfg))
+                self.assertEqual(providers.cloud_base_url(cfg), url)
+        for url in ("http://localhost.evil.com/v1", "http://127.0.0.1.attacker.tld/v1",
+                    "http://localhost@evil.example/v1", "http://127.0.0.1@evil.example/v1",
+                    "http://evil.example/v1", "ftp://localhost/v1", "https://",
+                    "https://user@gw.example/v1", "https://gw.example/v1?query=1",
+                    "https://gw.example/v1#fragment", "http://[localhost",
+                    "http://localhost:invalid/v1", "http://localhost:65536/v1"):
+            cfg = {**providers.CLOUD_DEFAULTS, "base_url": url}
+            with self.subTest(url=url):
+                self.assertFalse(providers.cloud_config_valid(cfg))
+                with self.assertRaises(providers.ProviderError):
+                    providers.cloud_base_url(cfg)
+
     def test_cloud_client_uses_configured_base_url_and_key(self):
         captured = {}
 
