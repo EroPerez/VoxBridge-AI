@@ -42,6 +42,8 @@ def data_root():
 def initialize_data():
     """Copy only missing example profiles; never overwrite user models/configs."""
     root = data_root()
+    # The model tree must exist from the first launch, not only after a download.
+    (root / "models").mkdir(mode=0o700, parents=True, exist_ok=True)
     if not frozen():
         return root
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

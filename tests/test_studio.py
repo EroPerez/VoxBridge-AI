@@ -626,6 +626,17 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:4],
                              [sys.executable, "-m", "pip", "install"])
 
+    def test_frozen_package_declines_the_clone_runtime_clearly(self):
+        with patch("voxbridge.studio.frozen", return_value=True):
+            for operation in ("clone-engine", "clone-model", "phoneme-engine", "phoneme-model"):
+                with self.subTest(operation=operation), self.assertRaises(HTTPError) as error:
+                    self.request("/api/manage-models", {"operation": operation, "consent": True})
+                self.assertIn("paquete instalado", json.loads(error.exception.read())["error"])
+
+    def test_info_reports_frozen(self):
+        with self.request("/api/info") as response:
+            self.assertIn("frozen", json.load(response))
+
     def test_history_enroll_creates_keyring_profile_from_the_ui(self):
         class Ring:
             def __init__(self):

@@ -845,8 +845,12 @@ let clonePending=false,cloneState=null,cloneRequest=0;
 function syncCloneButtons(){
  const busy=clonePending||jobActive||sessionBusy;
  const offline=$("strict").checked;
- $("clone-install-engine").disabled=busy||offline;
- $("clone-install-model").disabled=busy||offline||!cloneState?.engine||cloneState.model;
+ const noClone=!!info?.frozen;
+ const reason="El paquete instalado no incluye el runtime de clonación (Coqui XTTS); sigue la instalación desde código fuente en docs/user-guide.md.";
+ $("clone-install-engine").disabled=busy||offline||noClone;
+ $("clone-install-model").disabled=busy||offline||noClone||!cloneState?.engine||cloneState.model;
+ $("clone-install-engine").title=noClone?reason:"";
+ $("clone-install-model").title=noClone?reason:"";
  $("clone-create").disabled=busy;
  $("clone-rec-start").disabled=busy;
  for(const button of document.querySelectorAll(".clone-delete"))button.disabled=busy;
@@ -957,8 +961,12 @@ function refreshCloneProfiles(){
 }
 let phonePending=false;
 function refreshPhoneButtons(){
-  for(const id of ["phone-install-engine","phone-create-model"])
-    $(id).disabled = phonePending || jobActive || sessionBusy || clonePending;
+  const noConv=!!info?.frozen;
+  const reason="El paquete instalado no incluye las herramientas de conversión (torch, transformers, onnx); usa la instalación desde código fuente (docs/user-guide.md).";
+  for(const id of ["phone-install-engine","phone-create-model"]){
+    $(id).disabled = noConv || phonePending || jobActive || sessionBusy || clonePending;
+    $(id).title = noConv ? reason : "";
+  }
 }
 function renderPhonemeJob(result){
   const label=result.operation==="phoneme-engine"?"Herramientas de conversión":"Modelo fonético";
@@ -1261,7 +1269,7 @@ function renderBundle(){
   name.textContent=packageLabels[item.id];
   size.textContent=item.installed?(item.complete?(item.bytes/1048576).toFixed(1)+" MiB":"Incompleto"):"Sin instalar";
   row.append(name,size);
-  const operations=item.external?(item.complete?["clone-remove"]:item.installed?["clone-model","clone-remove"]:["clone-model"]):item.installed?["remove"]:["add","import"];
+  const operations=item.external?(info.frozen?(item.installed?["clone-remove"]:[]):(item.complete?["clone-remove"]:item.installed?["clone-model","clone-remove"]:["clone-model"])):item.installed?["remove"]:["add","import"];
   for(const operation of operations){
    const b=document.createElement("button");
    b.className="secondary";b.dataset.operation=operation;b.dataset.component=item.id;

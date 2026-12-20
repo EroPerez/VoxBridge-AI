@@ -31,7 +31,7 @@ from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, 
                         hex_cli_path)
 from .history import HistoryStore, default_db, unlock_passphrase
 
-from .runtime import command as child_command, data_root
+from .runtime import command as child_command, data_root, frozen, initialize_data
 from . import desktop_window
 from . import system_output
 
@@ -847,6 +847,10 @@ class Server(ThreadingHTTPServer):
         elif action == "verify":
             cmd = child_command("scripts.install_models", "--verify")
         elif action == "clone-engine":
+            if frozen():
+                raise ValueError("El paquete instalado no incluye el runtime de clonación (Coqui XTTS). "
+                                 "Sigue la instalación desde código fuente en docs/user-guide.md; "
+                                 "el resto de modelos y voces sí funcionan aquí.")
             if data.get("consent") is not True:
                 raise ValueError("Confirma la instalación del motor de clonación (Coqui XTTS)")
             req = ROOT / "locks/clone.txt"
@@ -854,6 +858,10 @@ class Server(ThreadingHTTPServer):
                 raise ValueError("Falta locks/clone.txt")
             cmd = child_command("scripts.install_clone")
         elif action == "clone-model":
+            if frozen():
+                raise ValueError("El modelo XTTS necesita el runtime de clonación, que el paquete "
+                                 "instalado no incluye. Sigue la instalación desde código fuente "
+                                 "en docs/user-guide.md.")
             if data.get("consent") is not True:
                 raise ValueError("Confirma la descarga del modelo XTTS y su licencia")
             from .model_studio import XTTS_MODEL, XTTS_REVISION
@@ -875,6 +883,10 @@ class Server(ThreadingHTTPServer):
                     "print('Verifying: modelo XTTS eliminado')")
             cmd = [sys.executable, "-c", code]
         elif action in ("phoneme-engine", "phoneme-model"):
+            if frozen():
+                raise ValueError("El paquete instalado no incluye las herramientas de conversión "
+                                 "(torch, transformers, onnx). Sigue la instalación desde código "
+                                 "fuente en docs/user-guide.md para crear el modelo fonético.")
             if data.get("consent") is not True:
                 raise ValueError("Confirma la instalación de las herramientas o la descarga del modelo fonético")
             if action == "phoneme-engine":
@@ -1227,7 +1239,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"pem": ca_path.read_text(encoding="utf-8")})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":
@@ -1458,6 +1470,7 @@ def main():
         # kill or desktop shutdown must not orphan the live or signaling children.
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
+    initialize_data()
     server = Server()
     url = f"{server.origin}/#{server.token}"
     print(f"VoxBridge Studio: {url}", flush=True)
