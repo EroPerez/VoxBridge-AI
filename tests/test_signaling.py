@@ -45,3 +45,18 @@ class SignalingTest(AioHTTPTestCase):
         await a.send_json({"type":"audio","pcm":"data"})
         self.assertIn((await b.receive(timeout=3)).type,(WSMsgType.CLOSE,WSMsgType.CLOSED))
         await a.close();await b.close()
+    async def test_ca_route_serves_only_the_public_certificate(self):
+        self.assertEqual((await self.client.get("/ca.crt")).status,404)
+        import tempfile
+        from pathlib import Path
+        from aiohttp.test_utils import TestClient, TestServer
+        from voxbridge.signaling import Signaling
+        with tempfile.TemporaryDirectory() as tmp:
+            ca=Path(tmp)/"ca.pem"
+            ca.write_bytes(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+            app=Signaling("b"*32,ca_path=ca).app()
+            async with TestClient(TestServer(app)) as client:
+                response=await client.get("/ca.crt")
+                self.assertEqual(response.status,200)
+                self.assertEqual(response.headers["Content-Type"],"application/x-x509-ca-cert")
+                self.assertEqual(await response.read(),ca.read_bytes())

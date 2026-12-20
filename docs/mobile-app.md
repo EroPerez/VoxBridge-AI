@@ -74,6 +74,16 @@ unless you have reviewed its network exposure. The server requires TLS
 when bound to non-loopback interfaces. Use the same HTTPS origin on both
 phones. Generate one room and two private invitation files:
 
+The same server can be started and stopped from **Studio → Configuración →
+Servidor local** (port, optional local inference profile, and explicit consent
+for non-loopback binding). For non-loopback binding Studio generates or reuses
+a private local CA (`certs/`) and signs a leaf for the chosen IPv4 — the
+private key never leaves the machine — and serves the public CA at `/ca.crt`
+so each phone can install trust once through the built-in guide; bring-your-own
+TLS files remain available through the CLI below. Studio generates the
+owner-only admin token, shows the mobile URL, surfaces startup errors and
+deletes the token when the server stops. The CLI flow below remains equivalent:
+
 ```sh
 python scripts/create_mobile_room.py --server https://your-host:9443 \
     --admin-token-file signaling-admin.token --output-dir mobile-invitations

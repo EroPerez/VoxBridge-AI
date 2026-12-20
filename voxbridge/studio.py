@@ -3,9 +3,11 @@ import argparse
 import http.client
 from urllib.parse import urlsplit
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
+import importlib.util
+import ipaddress
 import tempfile
 import os
 import json
@@ -14,6 +16,7 @@ import secrets
 import shutil
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -45,6 +48,120 @@ def jack_opt_in() -> bool:
     """Opt-in Linux JACK backend (VOXBRIDGE_LINUX_BACKEND=jack, backlog F1-06)."""
     return (sys.platform.startswith("linux")
             and os.environ.get("VOXBRIDGE_LINUX_BACKEND", "").strip().lower() == "jack")
+
+
+SIGNALING_TOKEN = "signaling-admin.token"
+
+
+def signaling_installed() -> bool:
+    """The optional mobile-call server needs aiohttp (locks/signaling.txt)."""
+    return importlib.util.find_spec("aiohttp") is not None
+
+
+def lan_ip():
+    """Best-effort primary IPv4 of this host, used only to suggest the mobile
+    server bind address. The UDP connect sends no packets."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.settimeout(0.5)
+            probe.connect(("8.8.8.8", 80))
+            return probe.getsockname()[0]
+    except OSError:
+        return None
+
+
+def certs_installed() -> bool:
+    """Local TLS certificate generation needs cryptography (locks/cert.txt)."""
+    return importlib.util.find_spec("cryptography") is not None
+
+
+def _write_private(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    os.chmod(path, 0o600)
+
+
+def _leaf_fresh(path, address):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    try:
+        cert = x509.load_pem_x509_certificate(Path(path).read_bytes())
+        sans = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        if ipaddress.ip_address(str(address)) not in sans.get_values_for_type(x509.IPAddress):
+            return False
+        return cert.not_valid_after_utc - datetime.now(timezone.utc) > timedelta(days=30)
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def local_certificates(address):
+    """Return (cert, key, ca) PEM paths for serving `address`.
+
+    One private CA lives under certs/ and signs one leaf per address; leaves
+    respect the browser 398-day ceiling and are reissued when stale or missing.
+    No key or certificate ever leaves this machine.
+    """
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    directory = ROOT / "certs"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    ca_key, ca_cert = directory / "local-ca.key", directory / "local-ca.pem"
+    if not (ca_key.is_file() and ca_cert.is_file()):
+        ca_key_obj = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "VoxBridge local CA")])
+        now = datetime.now(timezone.utc)
+        ca_cert_obj = (x509.CertificateBuilder()
+                       .subject_name(name).issuer_name(name)
+                       .public_key(ca_key_obj.public_key())
+                       .serial_number(x509.random_serial_number())
+                       .not_valid_before(now - timedelta(minutes=5))
+                       .not_valid_after(now + timedelta(days=3650))
+                       .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+                       .add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False,
+                                                    key_encipherment=False, data_encipherment=False,
+                                                    key_agreement=False, key_cert_sign=True,
+                                                    crl_sign=True, encipher_only=False,
+                                                    decipher_only=False), critical=True)
+                       .sign(ca_key_obj, hashes.SHA256()))
+        _write_private(ca_key, ca_key_obj.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption()))
+        ca_cert.write_bytes(ca_cert_obj.public_bytes(serialization.Encoding.PEM))
+    ca_cert_obj = x509.load_pem_x509_certificate(ca_cert.read_bytes())
+    ca_key_obj = serialization.load_pem_private_key(ca_key.read_bytes(), password=None)
+    tag = str(address).replace(":", "_").replace(".", "-")
+    cert_path, key_path = directory / f"leaf-{tag}.pem", directory / f"leaf-{tag}.key"
+    if not (cert_path.is_file() and key_path.is_file() and _leaf_fresh(cert_path, address)):
+        leaf_key_obj = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        now = datetime.now(timezone.utc)
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(address))])
+        leaf_cert_obj = (x509.CertificateBuilder()
+                         .subject_name(subject).issuer_name(ca_cert_obj.subject)
+                         .public_key(leaf_key_obj.public_key())
+                         .serial_number(x509.random_serial_number())
+                         .not_valid_before(now - timedelta(minutes=5))
+                         .not_valid_after(now + timedelta(days=390))
+                         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                         .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                                                      key_encipherment=True, data_encipherment=False,
+                                                      key_agreement=False, key_cert_sign=False,
+                                                      crl_sign=False, encipher_only=False,
+                                                      decipher_only=False), critical=True)
+                         .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]),
+                                        critical=False)
+                         .add_extension(x509.SubjectAlternativeName([
+                             x509.IPAddress(ipaddress.ip_address(str(address))),
+                             x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+                             x509.DNSName("localhost")]), critical=False)
+                         .sign(ca_key_obj, hashes.SHA256()))
+        _write_private(key_path, leaf_key_obj.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption()))
+        cert_path.write_bytes(leaf_cert_obj.public_bytes(serialization.Encoding.PEM))
+    return cert_path, key_path, ca_cert
 
 
 def build_command(action, data):
@@ -685,14 +802,23 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.token = secrets.token_urlsafe(32)
         self.origin = f"http://127.0.0.1:{self.server_port}"
+        self.started = datetime.now(timezone.utc)
         self.session = Session()
         self.speech_lock = threading.Lock()
         self.picker_lock = threading.Lock()
         self.model_job = {"state": "idle", "message": ""}
         self.closed_event = threading.Event()
+        self.signaling_lock = threading.Lock()
+        self.signaling_child = None
+        self.signaling_thread = None
+        self.signaling_meta = {}
+        self.signaling_admin = ""
+        self.signaling_errors = deque(maxlen=8)
+        self.signaling_error = ""
         def monitor():
             while not self.closed_event.wait(1):
                 self.session.watchdog()
+                self.signaling_watchdog()
         threading.Thread(target=monitor, daemon=True).start()
 
     def manage_models(self, data):
@@ -824,8 +950,223 @@ class Server(ThreadingHTTPServer):
                     self.speech_lock.release()
         threading.Thread(target=run, daemon=True).start()
 
+    def _remove_signaling_token(self):
+        try:
+            (ROOT / SIGNALING_TOKEN).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _drain_signaling(self, child):
+        """Keep the tail of the child's stderr for a visible failure reason."""
+        try:
+            for line in child.stderr:
+                line = line.strip()
+                if line:
+                    self.signaling_errors.append(line[:200])
+        except Exception:  # The pipe disappears with the child; diagnostics only.
+            pass
+
+    def _reap_signaling(self):
+        """Record a self-exited signaling child and drop its admin token.
+        The caller must hold signaling_lock."""
+        child = self.signaling_child
+        if child is None or child.poll() is None:
+            return
+        if self.signaling_thread is not None and self.signaling_thread.is_alive():
+            self.signaling_thread.join(timeout=1)
+        error = "; ".join(self.signaling_errors)[-400:] or \
+            f"El proceso terminó con código {child.returncode}."
+        self.signaling_child = None
+        self.signaling_meta = {}
+        self.signaling_admin = ""
+        self.signaling_error = error
+        self._remove_signaling_token()
+
+    def signaling_watchdog(self):
+        with self.signaling_lock:
+            self._reap_signaling()
+
+    def signaling_status(self):
+        with self.signaling_lock:
+            self._reap_signaling()
+            running = self.signaling_child is not None
+            result = {"installed": signaling_installed(), "running": running,
+                      "error": None if running else (self.signaling_error or None),
+                      "lanIp": lan_ip()}
+            result.update(self.signaling_meta)
+        return result
+
+    def start_signaling(self, data):
+        if not isinstance(data, dict):
+            raise ValueError("Solicitud no válida")
+        if not signaling_installed():
+            raise ValueError("El servidor de llamadas requiere el paquete opcional de señalización. "
+                             "Instálalo con: python -m pip install --require-hashes -r locks/signaling.txt")
+        port = data.get("port", 9443)
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("Puerto inválido: usa un entero entre 1 y 65535")
+        bind = data.get("bind") or "127.0.0.1"
+        if not isinstance(bind, str) or len(bind) > 45:
+            raise ValueError("Dirección de escucha no válida")
+        try:
+            address = ipaddress.ip_address(bind)
+        except ValueError:
+            raise ValueError("La dirección de escucha debe ser una IPv4 válida") from None
+        cert, key = data.get("tlsCert"), data.get("tlsKey")
+        if bool(cert) != bool(key):
+            raise ValueError("El certificado y la clave TLS deben indicarse juntos")
+        for value in (cert, key):
+            if value and not Path(value).expanduser().is_file():
+                raise ValueError("No se encuentra el archivo TLS indicado")
+        ca = None
+        if not address.is_loopback:
+            if data.get("expose") is not True:
+                raise ValueError("Autoriza explícitamente la exposición en la red local")
+            if not (cert and key):
+                if not certs_installed():
+                    raise ValueError("Falta la biblioteca de certificados locales. "
+                                     "Instálala desde la tarjeta de Servidor local (locks/cert.txt).")
+                cert, key, ca = (str(path) for path in local_certificates(address))
+        inference = data.get("inference") or ""
+        if inference:
+            if inference not in CONFIGS:
+                raise ValueError("Selecciona un perfil conocido")
+            cfg, _ = load_config(ROOT / CONFIGS[inference])
+            if cfg.get("profile") == "hybrid":
+                raise ValueError("El procesamiento privado requiere un perfil local, no híbrido")
+        with self.signaling_lock:
+            if self.signaling_child is not None and self.signaling_child.poll() is None:
+                raise ValueError("El servidor de llamadas ya está en ejecución")
+            self._remove_signaling_token()
+            token_path = ROOT / SIGNALING_TOKEN
+            token = secrets.token_urlsafe(48)
+            fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as token_file:
+                token_file.write(token)
+            os.chmod(token_path, 0o600)
+            cmd = child_command("voxbridge.signaling", "--bind", str(address),
+                                "--port", str(port), "--admin-token-file", str(token_path))
+            if cert:
+                cmd += ["--tls-cert", cert, "--tls-key", key]
+            if ca:
+                cmd += ["--ca-pem", ca]
+            if inference:
+                cmd += ["--inference-config", str(ROOT / CONFIGS[inference])]
+            self.signaling_errors.clear()
+            self.signaling_error = ""
+            child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.PIPE, text=True)
+            self.signaling_thread = threading.Thread(target=self._drain_signaling,
+                                                     args=(child,), daemon=True)
+            self.signaling_thread.start()
+            self.signaling_child = child
+            self.signaling_admin = token
+            scheme = "http" if address.is_loopback else "https"
+            origin = f"{scheme}://{address}:{port}"
+            self.signaling_meta = {"port": port, "bind": str(address), "origin": origin,
+                                   "caUrl": origin + "/ca.crt" if ca else None,
+                                   "url": f"{origin}/mobile/"}
+        return self.signaling_status()
+
+    def stop_signaling(self):
+        with self.signaling_lock:
+            child = self.signaling_child
+            self.signaling_child = None
+            self.signaling_meta = {}
+            self.signaling_admin = ""
+        if child is None:
+            raise ValueError("El servidor de llamadas no está en ejecución")
+        child.terminate()
+        deadline = time.monotonic() + 3
+        while child.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if child.poll() is None:
+            try:
+                child.kill()
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        self._remove_signaling_token()
+        return self.signaling_status()
+
+    def shutdown_signaling(self):
+        with self.signaling_lock:
+            child = self.signaling_child
+            self.signaling_child = None
+            self.signaling_meta = {}
+            self.signaling_admin = ""
+        self._remove_signaling_token()
+        if child is not None and child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+    def create_room(self):
+        """Create a call room on the running signaling server (UI-only flow)."""
+        with self.signaling_lock:
+            child = self.signaling_child
+            meta = dict(self.signaling_meta)
+            admin = self.signaling_admin
+            if child is None or child.poll() is not None or not admin:
+                raise ValueError("El servidor de llamadas no está en ejecución")
+        import urllib.error
+        import urllib.request
+        request = urllib.request.Request(meta["origin"] + "/rooms", method="POST",
+                                         headers={"Authorization": "Bearer " + admin})
+        # The child needs a few seconds to import and bind after start.
+        deadline = time.monotonic() + 10
+        raw = None
+        while raw is None:
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    raw = response.read(16384)
+            except urllib.error.HTTPError as exc:
+                raise ValueError("El servidor de llamadas rechazó la creación de la sala (HTTP %s)." % exc.code) from exc
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise ValueError("No se pudo crear la sala. Comprueba que el servidor de llamadas "
+                                     "siga en ejecución y que su certificado TLS sea válido.") from None
+                time.sleep(0.5)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise ValueError("El servidor de llamadas devolvió una respuesta no válida") from None
+        credentials = data.get("credentials") or {}
+        if not data.get("room") or not credentials.get("caller") or not credentials.get("callee"):
+            raise ValueError("El servidor devolvió una sala incompleta")
+        return {"room": data["room"], "expires_in": data.get("expires_in", 1200),
+                "caller": credentials["caller"], "callee": credentials["callee"]}
+
+    def _install_lock(self, data, lock_name, consent_message):
+        if data.get("consent") is not True:
+            raise ValueError(consent_message)
+        req = ROOT / lock_name
+        if not req.is_file():
+            raise ValueError("Falta " + lock_name)
+        cmd = [sys.executable, "-m", "pip", "install", "--require-hashes", "-r", str(req)]
+        try:
+            result = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            raise ValueError("La instalación tardó demasiado; revisa la conexión.") from None
+        if result.returncode:
+            raise ValueError("La instalación falló: " + (result.stdout or "")[-300:].strip())
+
+    def install_signaling(self, data):
+        self._install_lock(data, "locks/signaling.txt",
+                           "Confirma la instalación del paquete de señalización")
+        return self.signaling_status()
+
+    def install_cert_library(self, data):
+        self._install_lock(data, "locks/cert.txt",
+                           "Confirma la instalación de la biblioteca de certificados locales")
+        return {"installed": certs_installed()}
+
     def server_close(self):
         self.closed_event.set()
+        self.shutdown_signaling()
         super().server_close()
 
 
@@ -865,6 +1206,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 self.server.session.heartbeat()
                 return self.reply(200, self.server.session.snapshot())
+            if self.path == "/api/server":
+                return self.reply(200, {"origin": self.server.origin, "port": self.server.server_port,
+                                        "scope": "loopback",
+                                        "started": self.server.started.isoformat(timespec="seconds"),
+                                        "signaling": self.server.signaling_status()})
             if self.path == "/api/model-job":
                 return self.reply(200, self.server.model_job)
             if self.path == "/api/hex-status":
@@ -874,6 +1220,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/clone-status":
                 from .model_studio import clone_status
                 return self.reply(200, clone_status(ROOT))
+            if self.path == "/api/signaling-ca":
+                ca_path = ROOT / "certs" / "local-ca.pem"
+                if not ca_path.is_file():
+                    return self.reply(404, {"error": "El certificado local se crea al iniciar el servidor"})
+                return self.reply(200, {"pem": ca_path.read_text(encoding="utf-8")})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status
                 return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
@@ -977,6 +1328,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if action == "preferences":
                 return self.reply(200, preferences(ROOT, CONFIGS, data))
+            if action == "signaling-start":
+                return self.reply(200, self.server.start_signaling(data))
+            if action == "signaling-stop":
+                return self.reply(200, self.server.stop_signaling())
+            if action == "signaling-room":
+                return self.reply(200, self.server.create_room())
+            if action == "signaling-install":
+                return self.reply(200, self.server.install_signaling(data))
+            if action == "cert-install":
+                return self.reply(200, self.server.install_cert_library(data))
+            if action == "history-enroll":
+                profile = data.get("profile")
+                if not isinstance(profile, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", profile):
+                    raise ValueError("Indica un nombre de perfil válido (letras, números, - o _).")
+                from .history import enroll as enroll_history, default_db as history_db
+                enroll_history(history_db(), profile)
+                return self.reply(200, {"ok": True})
             if action in ("cloud-key", "cloud-key-remove"):
                 from .voice_vault import trusted_keyring
                 cfg = dict(CLOUD_DEFAULTS)
@@ -1086,6 +1454,10 @@ def main():
     parser.add_argument("--browser", action="store_true", help="use the web browser instead of a window")
     parser.add_argument("--no-browser", action="store_true", help="serve only, open nothing")
     args = parser.parse_args()
+    def stop(signum, frame):
+        # kill or desktop shutdown must not orphan the live or signaling children.
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
     server = Server()
     url = f"{server.origin}/#{server.token}"
     print(f"VoxBridge Studio: {url}", flush=True)

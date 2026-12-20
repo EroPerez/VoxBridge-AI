@@ -182,6 +182,37 @@ environment. The HTTP API, authorization, command construction and routing
 contracts are regression tested. The visual preview is a design rendition,
 not a captured screenshot.
 
+### Servidor local (Configuración)
+
+The **Servidor local** card in Configuración shows the live Studio server:
+its loopback address, when it started, and how to relaunch it (`./VoxBridge.sh`
+or `python -m voxbridge.studio`). **Copiar enlace de acceso** copies the full
+URL including the ephemeral local token; it never leaves this machine and must
+not be shared. The same card manages the optional mobile-call server
+(`voxbridge.signaling`):
+
+* When the signaling package is missing the card offers an install button
+  (PyPI with hash verification); nothing needs to be typed in a terminal.
+* **Iniciar servidor de llamadas** starts it on this machine with a private,
+  owner-only admin token (`signaling-admin.token`, generated per run and
+  deleted when the server stops or Studio exits). Choose the port and an
+  optional local profile for private inference; hybrid cloud profiles are
+  rejected.
+* Binding outside loopback requires an explicit consent checkbox. Studio then
+  generates (or reuses) a private local CA under `certs/` and signs a leaf for
+  the chosen IPv4; the private key never leaves the machine, and phones trust
+  the public CA once via the built-in step-by-step guide (the server also
+  serves it at `/ca.crt`). The mobile URL (`https://address:port/mobile/`) is
+  shown while it runs. If the certificate library is missing, the card offers
+  an install button for `locks/cert.txt`. Bring-your-own TLS files remain
+  available for automation through the signaling CLI.
+* **Crear sala de llamada** creates the room against the running server and
+  shows the room id plus the caller and callee invitations with copy buttons;
+  the admin token never appears in the interface. The CLI remains available
+  for automation (`scripts/create_mobile_room.py`).
+* If the child exits on its own (for example a port already in use), the card
+  shows the captured error instead of a phantom server.
+
 ### Crear el modelo fonético ONNX
 
 **Comparar grabaciones** necesita una carpeta con `phonemes.onnx`, `vocab.json`

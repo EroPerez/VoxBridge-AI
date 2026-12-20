@@ -51,13 +51,14 @@ class Room:
     counts:dict=field(default_factory=lambda:{"caller":0,"callee":0})
 
 class Signaling:
-    def __init__(self,admin,clock=time.monotonic,inference=None,ice_servers=None):
+    def __init__(self,admin,clock=time.monotonic,inference=None,ice_servers=None,ca_path=None):
         if not isinstance(admin,str) or len(admin)<32:raise ValueError("Admin token must have 32+ characters")
         self.admin=admin
         self.clock=clock
         self.rooms={}
         self.lock=asyncio.Lock()
         self.inference=inference
+        self.ca_path=Path(ca_path) if ca_path else None
         self.ice_servers=validate_ice_servers(ice_servers or [])
 
     @staticmethod
@@ -194,6 +195,14 @@ class Signaling:
             "Permissions-Policy":"microphone=(self), camera=()"
         })
 
+    async def ca_cert(self,request):
+        """Serve the public local CA so phones can install trust once. Public
+        by definition; no key or secret is exposed here."""
+        if self.ca_path is None:
+            return self.reply({"error":"Not found"},404)
+        return web.Response(body=self.ca_path.read_bytes(),content_type="application/x-x509-ca-cert",
+                            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
     async def cleanup(self,app):
         async def sweep():
             while True:
@@ -213,6 +222,7 @@ class Signaling:
         app.cleanup_ctx.append(self.cleanup)
         app.add_routes([web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
                         web.get("/rooms/{room}/{role}",self.connect),web.post("/rooms/{room}/{role}/infer",self.infer),
+                        web.get("/ca.crt",self.ca_cert),
                         web.get("/mobile/",self.mobile_asset),web.get("/mobile/{asset}",self.mobile_asset)])
         return app
 
@@ -225,6 +235,7 @@ def main():
     parser.add_argument("--tls-key")
     parser.add_argument("--ice-config",help="Optional trusted STUN/TURN JSON file; no external discovery by default")
     parser.add_argument("--inference-config",help="Explicit local-only model profile for private mobile processing")
+    parser.add_argument("--ca-pem",help="Optional public CA certificate served at /ca.crt for phone trust")
     args=parser.parse_args()
     address=ipaddress.ip_address(args.bind)
     if not 1<=args.port<=65535:parser.error("Invalid port")
@@ -243,10 +254,14 @@ def main():
         tls.minimum_version=ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.tls_cert,args.tls_key)
     inference=MobileInference(args.inference_config) if args.inference_config else None
+    ca_path=None
+    if args.ca_pem:
+        ca_path=Path(args.ca_pem)
+        if not ca_path.is_file():parser.error("CA certificate file not found")
     ice_servers=[]
     if args.ice_config:
         ice_path=Path(args.ice_config)
         if ice_path.stat().st_size>16384:parser.error("ICE configuration too large")
         ice_servers=validate_ice_servers(json.loads(ice_path.read_text(encoding="utf-8")))
-    web.run_app(Signaling(token,inference=inference,ice_servers=ice_servers).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
+    web.run_app(Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
 if __name__=="__main__":main()
