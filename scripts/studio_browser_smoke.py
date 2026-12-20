@@ -183,7 +183,14 @@ def main(screenshots=None):
                 server.session.log("Test device warning","warning","runtime")
                 server.session.append("metrics",channel=0,latency_ms=150,asr_ms=90,translation_ms=30)
             desktop.locator("#call-routes").wait_for(state="visible")
+            assert desktop.locator("#call-route-mic").is_hidden()
+            desktop.locator("#route-ids summary").click()
+            # A status refresh must preserve the user's disclosure choice.
+            with desktop.expect_response("**/api/status"):
+                desktop.locator("#call-route-mic").wait_for(state="visible")
+            assert desktop.locator("#call-route-mic").is_visible()
             assert desktop.locator("#call-route-mic").inner_text()==prefix+"_microphone.monitor"
+            desktop.locator("#route-ids summary").click()
             assert desktop.locator("#mic-level").evaluate("(m)=>m.value")==4096
             assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()
             desktop.locator("#export").click()

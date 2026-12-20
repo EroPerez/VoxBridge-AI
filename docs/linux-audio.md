@@ -67,12 +67,12 @@ No real audio devices or sound server were available to this development environ
 5. Hear the translated phrases through your physical output and view
    the subtitles. Stop the session and restore the player's previous output.
 
-Alternatively, in **Control de sesión → Salida del reproductor**, click
-**Usar como salida predeterminada** and confirm. This routes apps following
+Alternatively, in **Control de sesión → Audio multimedia**, click
+**Salida predeterminada del sistema** and confirm. This routes apps following
 the Linux default (including notifications) through the active profile,
 including authorized cloud processing. Apps pinned to another output may
 need a manual change in the mixer. Restart playback for existing streams.
-The microphone stays off. Use **Restaurar salida anterior** or stop the session.
+The microphone stays off. Turn the switch off or stop the session. Expand **Identificadores técnicos** to copy the virtual device name.
 Studio attempts to restore the previous output only while the session sink
 is still the default. If the device disconnects or Studio crashes, check the
 output in Linux Sound settings. This option is unavailable during calls.
