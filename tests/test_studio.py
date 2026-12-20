@@ -1,4 +1,6 @@
 import json
+import ipaddress
+import os
 import shutil
 import signal
 import subprocess
@@ -9,6 +11,7 @@ import io
 import threading
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -396,6 +399,262 @@ class StudioTest(unittest.TestCase):
     def test_info_reports_the_audio_backend(self):
         with self.request("/api/info") as response:
             self.assertIn("backend", json.load(response))
+
+    def test_server_endpoint_requires_token_and_reports_loopback(self):
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/server", token=False)
+        self.assertEqual(error.exception.code, 403)
+        with self.request("/api/server") as response:
+            body = json.load(response)
+        self.assertTrue(body["origin"].startswith("http://127.0.0.1:"))
+        self.assertEqual(body["scope"], "loopback")
+        self.assertTrue(body["started"])
+        self.assertIsInstance(body["signaling"]["installed"], bool)
+        self.assertFalse(body["signaling"]["running"])
+
+    def test_signaling_start_validates_input_before_spawning(self):
+        with patch("voxbridge.studio.subprocess.Popen") as popen:
+            with patch("voxbridge.studio.signaling_installed", return_value=False):
+                with self.assertRaises(HTTPError) as error:
+                    self.request("/api/signaling-start", {"port": 9443})
+                self.assertIn("señalización", json.loads(error.exception.read())["error"])
+            with patch("voxbridge.studio.signaling_installed", return_value=True):
+                invalid = [{"port": 0}, {"port": "9443"}, {"port": 70000},
+                           {"bind": "192.168.1.10"},
+                           {"bind": "no-es-una-ip"},
+                           {"tlsCert": "/nonexistent/cert.pem"},
+                           {"tlsCert": "/nonexistent/cert.pem", "tlsKey": "/nonexistent/key.pem"},
+                           {"bind": "127.0.0.1", "inference": "desconocido"}]
+                for body in invalid:
+                    with self.subTest(body=body), self.assertRaises(HTTPError) as error:
+                        self.request("/api/signaling-start", body)
+                    self.assertEqual(error.exception.code, 400)
+                with patch("voxbridge.studio.certs_installed", return_value=False):
+                    with self.assertRaises(HTTPError) as error:
+                        self.request("/api/signaling-start",
+                                     {"bind": "192.168.1.10", "expose": True})
+                    self.assertIn("certificados", json.loads(error.exception.read())["error"])
+            popen.assert_not_called()
+
+    def test_signaling_inference_requires_a_local_profile(self):
+        with patch("voxbridge.studio.subprocess.Popen") as popen, \
+                patch("voxbridge.studio.signaling_installed", return_value=True):
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/signaling-start", {"inference": "cloud.example"})
+            self.assertIn("local", json.loads(error.exception.read())["error"])
+            popen.assert_not_called()
+
+    def test_signaling_start_and_stop_manage_the_private_admin_token(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("voxbridge.studio.signaling_installed", return_value=True), \
+                patch("voxbridge.studio.lan_ip", return_value="192.168.1.50"), \
+                patch("voxbridge.studio.subprocess.Popen") as popen:
+            (Path(tmp) / "configs").mkdir()
+            (Path(tmp) / "configs/installed.example.json").write_text('{"profile": "local"}')
+            child = popen.return_value
+            state = {"dead": False}
+            child.poll.side_effect = lambda: 0 if state["dead"] else None
+            child.terminate.side_effect = lambda: state.update(dead=True)
+            child.stderr = io.StringIO("")
+            with self.request("/api/signaling-start",
+                              {"port": 9443, "inference": "installed.example"}) as response:
+                status = json.load(response)
+            self.assertTrue(status["running"])
+            self.assertEqual(status["url"], "http://127.0.0.1:9443/mobile/")
+            self.assertEqual(status["bind"], "127.0.0.1")
+            self.assertEqual(status["lanIp"], "192.168.1.50")
+            command = popen.call_args.args[0]
+            self.assertEqual(command[:3], [sys.executable, "-m", "voxbridge.signaling"])
+            self.assertEqual(command[command.index("--bind") + 1], "127.0.0.1")
+            self.assertEqual(command[command.index("--port") + 1], "9443")
+            self.assertEqual(command[command.index("--inference-config") + 1],
+                             str(Path(tmp) / "configs/installed.example.json"))
+            token_path = Path(tmp) / "signaling-admin.token"
+            self.assertTrue(token_path.is_file())
+            self.assertGreaterEqual(len(token_path.read_text(encoding="utf-8")), 32)
+            if os.name != "nt":
+                self.assertEqual(token_path.stat().st_mode & 0o077, 0)
+            with self.assertRaises(HTTPError):
+                self.request("/api/signaling-start", {"port": 9443})
+            with self.request("/api/signaling-stop", {}) as response:
+                status = json.load(response)
+            self.assertFalse(status["running"])
+            self.assertIsNone(status["error"])
+            child.terminate.assert_called_once()
+            self.assertFalse(token_path.exists())
+
+    def test_signaling_status_surfaces_child_failure_and_cleans_the_token(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("voxbridge.studio.signaling_installed", return_value=True), \
+                patch("voxbridge.studio.lan_ip", return_value=None), \
+                patch("voxbridge.studio.subprocess.Popen") as popen:
+            child = popen.return_value
+            child.stderr = io.StringIO("usage: signaling [-h]\nsignaling: error: Invalid port\n")
+            child.poll.return_value = 2
+            child.returncode = 2
+            with self.request("/api/signaling-start", {}):
+                pass
+            with self.request("/api/server") as response:
+                status = json.load(response)["signaling"]
+            self.assertFalse(status["running"])
+            self.assertIn("Invalid port", status["error"])
+            self.assertFalse((Path(tmp) / "signaling-admin.token").exists())
+
+    def test_signaling_stop_requires_a_running_server(self):
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/signaling-stop", {})
+        self.assertEqual(error.exception.code, 400)
+
+    def test_signaling_room_requires_a_running_server(self):
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/signaling-room", {})
+        self.assertEqual(error.exception.code, 400)
+
+    def test_signaling_room_returns_both_invitations(self):
+        class Response:
+            def __init__(self, payload):
+                self.payload = json.dumps(payload).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return self.payload
+        payload = {"room": "room-1", "expires_in": 1200,
+                   "credentials": {"caller": "c1", "callee": "c2"}}
+        with patch("voxbridge.studio.subprocess.Popen") as popen, \
+                patch("voxbridge.studio.signaling_installed", return_value=True), \
+                patch("voxbridge.studio.lan_ip", return_value=None), \
+                patch("urllib.request.urlopen") as urlopen:
+            popen.return_value.poll.return_value = None
+            popen.return_value.stderr = io.StringIO("")
+            urlopen.return_value = Response(payload)
+            with self.request("/api/signaling-start", {"port": 19443}):
+                pass
+            with self.request("/api/signaling-room", {}) as response:
+                room = json.load(response)
+        self.assertEqual(room, {"room": "room-1", "expires_in": 1200,
+                                "caller": "c1", "callee": "c2"})
+        request = urlopen.call_args.args[0]
+        self.assertTrue(request.headers["Authorization"].startswith("Bearer "))
+        self.assertEqual(request.full_url, "http://127.0.0.1:19443/rooms")
+
+    def test_signaling_install_requires_consent_and_runs_pip(self):
+        with patch("voxbridge.studio.subprocess.run") as run, \
+                patch("voxbridge.studio.signaling_installed", return_value=True):
+            with self.assertRaises(HTTPError):
+                self.request("/api/signaling-install", {})
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch("voxbridge.studio.ROOT", Path(tmp)):
+                with self.assertRaises(HTTPError) as error:
+                    self.request("/api/signaling-install", {"consent": True})
+                self.assertIn("locks/signaling.txt", json.loads(error.exception.read())["error"])
+                (Path(tmp) / "locks").mkdir()
+                (Path(tmp) / "locks/signaling.txt").write_text("aiohttp\n")
+                run.return_value.returncode = 0
+                run.return_value.stdout = "Successfully installed"
+                with self.request("/api/signaling-install", {"consent": True}) as response:
+                    self.assertTrue(json.load(response)["installed"])
+            command = run.call_args.args[0]
+            self.assertEqual(command[:4], [sys.executable, "-m", "pip", "install"])
+            self.assertIn("--require-hashes", command)
+            self.assertEqual(command[command.index("-r") + 1], str(Path(tmp) / "locks/signaling.txt"))
+            run.return_value.returncode = 1
+            run.return_value.stdout = "ERROR: could not find a version"
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/signaling-install", {"consent": True})
+            self.assertIn("could not find a version", json.loads(error.exception.read())["error"])
+
+    def test_signaling_lan_start_generates_a_local_certificate_chain(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("voxbridge.studio.subprocess.Popen") as popen:
+            popen.return_value.poll.return_value = None
+            popen.return_value.stderr = io.StringIO("")
+            with self.request("/api/signaling-start",
+                              {"bind": "192.168.1.10", "expose": True}) as response:
+                status = json.load(response)
+            self.assertTrue(status["running"])
+            self.assertEqual(status["caUrl"], "https://192.168.1.10:9443/ca.crt")
+            command = popen.call_args.args[0]
+            cert = Path(command[command.index("--tls-cert") + 1])
+            key = Path(command[command.index("--tls-key") + 1])
+            ca = Path(command[command.index("--ca-pem") + 1])
+            self.assertTrue(cert.is_file() and key.is_file() and ca.is_file())
+            if os.name != "nt":
+                self.assertEqual(key.stat().st_mode & 0o077, 0)
+                # The CA and leaf are public by definition; keep them unwritable.
+                self.assertEqual(ca.stat().st_mode & 0o022, 0)
+                self.assertEqual(cert.stat().st_mode & 0o022, 0)
+            from cryptography import x509
+            leaf = x509.load_pem_x509_certificate(cert.read_bytes())
+            ca_cert = x509.load_pem_x509_certificate(ca.read_bytes())
+            leaf.verify_directly_issued_by(ca_cert)
+            sans = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            self.assertIn(ipaddress.ip_address("192.168.1.10"),
+                          sans.get_values_for_type(x509.IPAddress))
+            self.assertLess(leaf.not_valid_after_utc - leaf.not_valid_before_utc,
+                            timedelta(days=398))
+            with self.request("/api/signaling-ca") as response:
+                self.assertIn("BEGIN CERTIFICATE", json.load(response)["pem"])
+            with self.request("/api/signaling-stop", {}):
+                pass
+            first = cert.stat().st_mtime_ns
+            with self.request("/api/signaling-start",
+                              {"bind": "192.168.1.10", "expose": True}):
+                pass
+            self.assertEqual(cert.stat().st_mtime_ns, first)  # the leaf is reused
+
+    def test_cert_install_requires_consent_and_installs_the_lock(self):
+        with patch("voxbridge.studio.subprocess.run") as run, \
+                patch("voxbridge.studio.certs_installed", return_value=True):
+            with self.assertRaises(HTTPError):
+                self.request("/api/cert-install", {})
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch("voxbridge.studio.ROOT", Path(tmp)):
+                with self.assertRaises(HTTPError) as error:
+                    self.request("/api/cert-install", {"consent": True})
+                self.assertIn("locks/cert.txt", json.loads(error.exception.read())["error"])
+                (Path(tmp) / "locks").mkdir()
+                (Path(tmp) / "locks/cert.txt").write_text("cryptography\n")
+                run.return_value.returncode = 0
+                run.return_value.stdout = "ok"
+                with self.request("/api/cert-install", {"consent": True}) as response:
+                    self.assertTrue(json.load(response)["installed"])
+            self.assertEqual(run.call_args.args[0][:4],
+                             [sys.executable, "-m", "pip", "install"])
+
+    def test_frozen_package_declines_the_clone_runtime_clearly(self):
+        with patch("voxbridge.studio.frozen", return_value=True):
+            for operation in ("clone-engine", "clone-model", "phoneme-engine", "phoneme-model"):
+                with self.subTest(operation=operation), self.assertRaises(HTTPError) as error:
+                    self.request("/api/manage-models", {"operation": operation, "consent": True})
+                self.assertIn("paquete instalado", json.loads(error.exception.read())["error"])
+
+    def test_info_reports_frozen(self):
+        with self.request("/api/info") as response:
+            self.assertIn("frozen", json.load(response))
+
+    def test_history_enroll_creates_keyring_profile_from_the_ui(self):
+        class Ring:
+            def __init__(self):
+                self.secrets = {}
+            def get_password(self, service, user):
+                return self.secrets.get(user)
+            def set_password(self, service, user, key):
+                self.secrets[user] = key
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.history.default_db", return_value=Path(tmp) / "history.sqlite"), \
+                patch("voxbridge.voice_vault.trusted_keyring", return_value=Ring()):
+            with self.assertRaises(HTTPError):
+                self.request("/api/history-enroll", {"profile": "bad name!"})
+            with self.request("/api/history-enroll", {"profile": "reunion-1"}) as response:
+                self.assertTrue(json.load(response)["ok"])
+            self.assertTrue((Path(tmp) / "history.sqlite").is_file())
+            with self.assertRaises(HTTPError):
+                self.request("/api/history-enroll", {"profile": "reunion-1"})
 
     def test_cloud_key_endpoints_never_echo_the_secret(self):
         class Ring:

@@ -1,0 +1,3 @@
+# Local TLS certificate authority for the mobile-call server (locks/cert.txt).
+# Only needed to serve HTTPS on a non-loopback address; loopback needs nothing.
+cryptography>=51.0.1,<52
