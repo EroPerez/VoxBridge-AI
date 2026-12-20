@@ -433,7 +433,26 @@ class XttsListingTests(unittest.TestCase):
                 delete_clone_profile(root, "clone-nadie")
             self.assertEqual(delete_clone_profile(root, "clone-mi-voz"), {"removed": "clone-mi-voz"})
             self.assertFalse((root / "configs" / "clone-mi-voz.json").exists())
-            self.assertEqual([p["id"] for p in clone_profiles(root)], ["clone-fake"])
+            self.assertEqual(clone_profiles(root), [])
+            self.assertTrue(ref.is_file())
+            self.assertTrue((root / "configs" / "clone-fake.json").exists())
+
+    def test_profile_alias_cannot_remove_another_voice(self):
+        from voxbridge.model_studio import clone_profiles, delete_clone_profile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "configs"
+            folder.mkdir()
+            original = folder / "voice-clone.example.json"
+            original.write_text('{"tts":{"provider":"xtts"}}')
+            try:
+                (folder / "clone-alias.json").symlink_to(original)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            self.assertEqual(clone_profiles(root), [])
+            with self.assertRaises(ValueError):
+                delete_clone_profile(root, "clone-alias")
+            self.assertTrue(original.is_file())
 
     def test_inventory_lists_verified_phoneme_model(self):
         with tempfile.TemporaryDirectory() as directory:

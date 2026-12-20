@@ -152,9 +152,13 @@ def clone_profiles(root):
     """Created clone profiles (config stems) with their reference path."""
     profiles = []
     for path in sorted((root / "configs").glob("clone-*.json")):
+        if path.is_symlink() or not CLONE_PROFILE_RE.fullmatch(path.stem):
+            continue
         try:
             cfg, _ = load_config(path)
         except (OSError, ValueError, TypeError, KeyError):
+            continue
+        if not isinstance(cfg.get("tts"), dict) or cfg["tts"].get("provider") != "xtts":
             continue
         profiles.append({"id": path.stem,
                          "reference": str(cfg.get("tts", {}).get("reference_wav", ""))})
@@ -166,8 +170,8 @@ def delete_clone_profile(root, name):
     if not isinstance(name, str) or not CLONE_PROFILE_RE.fullmatch(name):
         raise ValueError("Perfil de clonación no válido")
     folder = (root / "configs").resolve()
-    path = (folder / (name + ".json")).resolve()
-    if path.parent != folder:
+    path = folder / (name + ".json")
+    if path.is_symlink() or path.parent != folder:
         raise ValueError("Perfil de clonación no válido")
     if not path.is_file():
         raise ValueError("El perfil ya no existe")

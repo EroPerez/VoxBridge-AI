@@ -843,13 +843,37 @@ async function refreshClone(){
   }
   refreshCloneProfiles();
 }
+function populateProfiles(){
+  $("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));
+}
+async function reloadProfiles(removed){
+  const fresh=requireInfoFields(await api("info"));
+  info=fresh;
+  populateProfiles();
+  if(removed){
+    const fallback=info.configs.includes("installed.example")?"installed.example":value("config");
+    for(const use of ["call","listen","file"]){
+      if(prefs[use]===removed)prefs[use]=fallback;
+      for(const suffix of ["Translation","Voice"]){
+        const key=use+suffix;
+        if(prefs[key]===removed)delete prefs[key];
+      }
+    }
+    lastTest=null;
+  }
+  $("config").value=prefs[value("session-mode")]||prefs.call;
+  refreshPractice();
+  renderBundle();
+  renderModels();
+  refreshCloneProfiles();
+}
 function refreshCloneProfiles(){
   const box=$("clone-profiles");
   if(!box)return;
   box.replaceChildren();
   const profiles=Array.isArray(info&&info.cloneProfiles)?info.cloneProfiles:[];
   $("clone-profiles-status").textContent=profiles.length
-    ?"Puedes eliminar un perfil creado en este equipo; tu muestra WAV no se borra."
+    ?"Al eliminar un perfil se conserva la muestra WAV."
     :"No hay perfiles creados todavía.";
   for(const p of profiles){
     const row=document.createElement("div");row.className="clone-profile-row";row.setAttribute("role","listitem");
@@ -857,27 +881,41 @@ function refreshCloneProfiles(){
     const strong=document.createElement("strong");strong.textContent=profileName(p.id);
     const small=document.createElement("small");small.textContent=p.reference||"";
     copy.append(strong,small);
-    const del=document.createElement("button");del.type="button";del.className="secondary";del.textContent="Eliminar";
+    const del=document.createElement("button");
+    del.type="button";del.className="clone-delete";
+    del.title="Eliminar perfil "+p.id;
+    del.setAttribute("aria-label",del.title);
+    del.innerHTML=actionIcon("remove");
     del.disabled=clonePending||jobActive||sessionBusy;
     del.onclick=async()=>{
       if(clonePending||jobActive||sessionBusy)return;
       const ok=await askConfirmation({
         title:"Eliminar perfil de clonación",
-        description:"Se eliminará el archivo de configuración "+p.id+" de este equipo.",
-        summary:[["Perfil",p.id],["Acción","Eliminar config local"]],
+        description:"Se eliminará este perfil del equipo. Si está seleccionado, se usará la configuración base.",
+        summary:[["Perfil",p.id]],
         privacyTitle:"Antes de continuar",
-        privacyText:"Solo se elimina el perfil (config). Tu muestra WAV de referencia permanece intacta en su carpeta.",
+        privacyText:"Se conservarán tu muestra WAV, el modelo XTTS y los demás perfiles.",
         accept:"Eliminar"
       });
-      if(!ok)return;
+      if(!ok||clonePending||jobActive||sessionBusy)return;
+      clonePending=true;
+      lockBundle();
+      let removed=false;
       try{
-        await api("manage-models",{operation:"clone-profile-delete",profile:p.id});
-        const fresh=requireInfoFields(await api("info"));
-        info.models=fresh.models;info.cloneProfiles=fresh.cloneProfiles;info.bundle=fresh.bundle;
-        refreshCloneProfiles();renderModels();
-        $("clone-result").textContent="Perfil "+p.id+" eliminado.";
+        await saving;
+        await api("clone-profile-delete",{profile:p.id,consent:true});
+        removed=true;
+        await reloadProfiles(p.id);
+        const saved=await savePreferences();
+        $("clone-result").textContent="";
+        $("clone-feedback").textContent="Perfil "+p.id+" eliminado. Se conservó la muestra WAV."+
+          (saved?"":" No se pudieron guardar las preferencias.");
       }catch(e){
-        $("clone-profiles-status").textContent="No se pudo eliminar: "+e.message;
+        $("clone-feedback").textContent=(removed?"Perfil eliminado. Recarga para actualizar la lista. ":"No se pudo eliminar el perfil. ")+e.message;
+      }finally{
+        clonePending=false;
+        lockBundle();
+        $("clone-feedback").focus({preventScroll:true});
       }
     };
     row.append(copy,del);box.append(row);
@@ -1117,13 +1155,8 @@ $("clone-create").onclick=async()=>{
   try{
     const r=await api("clone-profile",{name,reference,consent});
     $("clone-result").textContent="Perfil creado: "+r.config+". Ya puedes seleccionarlo en Clonación de voz.";
-    const fresh=requireInfoFields(await api("info"));
-    info.models=fresh.models;info.practiceVoices=fresh.practiceVoices;refreshPractice();info.bundle=fresh.bundle;info.cloneProfiles=fresh.cloneProfiles;refreshCloneProfiles();
-    const sel=$("config"); const prev=sel.value;
-    sel.replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));
-    if(info.configs.includes(r.config)){ sel.value=r.config; const use=value("session-mode"); prefs[use]=r.config; $("config").value=r.config; }
-    else sel.value=prev;
-    renderModels(); savePreferences();
+    $("clone-feedback").textContent="";
+    await reloadProfiles();
   }catch(e){
     $("clone-result").textContent="No se pudo crear: "+e.message;
   }finally{ clonePending=false; refreshClone(); }
@@ -1210,6 +1243,7 @@ function renderBundle(){
  lockBundle();
 }
 function lockBundle(){
+ for(const button of document.querySelectorAll(".clone-delete"))button.disabled=clonePending||sessionBusy||jobActive;
  refreshHex();
  refreshPhoneButtons();
  for(const b of document.querySelectorAll("[data-operation]"))b.disabled=sessionBusy||jobActive||($("strict").checked&&["add","clone-model"].includes(b.dataset.operation));
@@ -1479,4 +1513,4 @@ function initializeProfiles(){
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
  syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
 }
-(async()=>{try{info=requireInfoFields(await api("info"));renderPlatform(info.platform,info.backend);$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}$("config").replaceChildren(...info.configs.filter(x=>info.models.some(m=>m.id===x)).map(x=>{const o=document.createElement("option");o.value=x;o.title=x;o.textContent=profileName(x);return o;}));refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();refreshCloud();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
+(async()=>{try{info=requireInfoFields(await api("info"));renderPlatform(info.platform,info.backend);$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}populateProfiles();refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();refreshCloud();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
