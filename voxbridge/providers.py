@@ -220,6 +220,25 @@ class Flite:
             return speed_audio(proc.stdout,self.rate)
         finally:os.close(fd)
 
+XTTS_PACKAGES = {"torch": "torch", "torchaudio": "torchaudio", "torchcodec": "torchcodec",
+                 "TTS": "coqui-tts", "transformers": "transformers"}
+
+
+def missing_xtts_packages():
+    """Lightweight presence check only. Native imports run in the worker."""
+    import importlib.util
+    importlib.invalidate_caches()
+    missing = []
+    for module, package in XTTS_PACKAGES.items():
+        try:
+            if importlib.util.find_spec(module) is not None:
+                continue
+        except (ImportError, ValueError):
+            pass
+        missing.append(package)
+    return missing
+
+
 class VoiceClone:
     """Explicit local XTTS model and authorized reference WAV; never downloads a model."""
     def speak_stream(self,text,language):
@@ -229,6 +248,17 @@ class VoiceClone:
         if cfg.get("consent")!="own_or_authorized_voice":
             raise ProviderError("Voice profile requires explicit consent")
         self.rate=valid_rate(cfg.get("rate",1.0))
+        missing = missing_xtts_packages()
+        if missing:
+            raise ProviderError("XTTS: falta " + ", ".join(missing) + ". Repara el motor en Model Studio → Clonación.")
+        try:
+            self._load(cfg, base)
+        except ImportError as exc:
+            module = (exc.name or "").split(".")[0]
+            package = XTTS_PACKAGES.get(module, "una dependencia")
+            raise ProviderError(f"XTTS: no se pudo importar {package}. Revisa el motor en Model Studio → Clonación.") from exc
+
+    def _load(self, cfg, base):
         from TTS.api import TTS
         model=local_path(cfg["model"],base,"dir")
         config=local_path(cfg["config"],base)

@@ -1,0 +1,61 @@
+import json
+from pathlib import Path
+import queue
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts import install_clone
+from voxbridge.live import worker
+from voxbridge.model_studio import clone_status, inventory, practice_voices
+from voxbridge.pipeline import Route
+from voxbridge.providers import VoiceClone, ProviderError, missing_xtts_packages
+
+
+class CloneDependenciesTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.cfg = self.root / "clone.json"
+        self.voice = dict(provider="xtts", model=".", config="clone.json",
+                          consent="own_or_authorized_voice", reference_wav="sample.wav")
+        (self.root / "sample.wav").touch()
+        self.cfg.write_text(json.dumps(dict(asr=dict(provider="hex"), tts=self.voice)))
+        self.configs = {"clone": self.cfg.name}
+
+    @patch("importlib.util.find_spec", side_effect=lambda name: None if name == "torchaudio" else object())
+    def test_partial_install_with_complete_voice_files(self, find):
+        status = clone_status(self.root)
+        self.assertFalse(status["engine"])
+        self.assertEqual(status["missing_packages"], ["torchaudio"])
+        model = inventory(self.root, self.configs)[0]
+        self.assertEqual(model["missing"], ["torchaudio"])
+        self.assertEqual(model["missing_packages"], ["torchaudio"])
+        self.assertEqual(practice_voices(self.root, self.configs, "linux")[0]["missing"], ["torchaudio"])
+        with self.assertRaisesRegex(RuntimeError, "torchaudio"):
+            install_clone.verify()
+        with patch("voxbridge.hex_api.Hex"):
+            results = queue.Queue()
+            worker(self.cfg, False, [Route("es", "es", "normalize")]*2, queue.Queue(), results)
+        error, kind, message = results.get_nowait()
+        self.assertEqual((error, kind), ("error", "ProviderError"))
+        self.assertIn("torchaudio", message)
+        self.assertIn("Clonación", message)
+        find.side_effect = None
+        self.assertEqual(missing_xtts_packages(), [])
+
+    @patch("voxbridge.providers.missing_xtts_packages", return_value=[])
+    def test_import_error_does_not_disclose_path(self, _):
+        with patch.object(VoiceClone, "_load", side_effect=ImportError("/home/private/secret", name="torchaudio")):
+            with self.assertRaisesRegex(ProviderError, "torchaudio") as error:
+                VoiceClone(self.voice, self.root)
+        self.assertNotIn("private", str(error.exception))
+
+    def test_voice_not_required_for_captions(self):
+        requests, results = queue.Queue(), queue.Queue()
+        requests.put(None)
+        with patch("voxbridge.hex_api.Hex"), patch("voxbridge.providers.missing_xtts_packages") as probe:
+            worker(self.cfg, False, [Route("en", "en", "captions")]*2, requests, results)
+            probe.assert_not_called()
+        self.assertEqual(results.get_nowait(), ("ready",))
