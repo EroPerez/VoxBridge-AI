@@ -22,6 +22,8 @@ class CloneDependenciesTest(unittest.TestCase):
                           consent="own_or_authorized_voice", reference_wav="sample.wav")
         (self.root / "sample.wav").touch()
         self.cfg.write_text(json.dumps(dict(asr=dict(provider="hex"), tts=self.voice)))
+        (self.root / "model.pth").write_bytes(b"weights")
+        (self.root / "vocab.json").write_text("{}")
         self.configs = {"clone": self.cfg.name}
 
     @patch("importlib.util.find_spec", side_effect=lambda name: None if name == "torchaudio" else object())

@@ -71,6 +71,17 @@ def practice_voices(root, configs, platform):
     return voices
 
 
+def xtts_ready(folder, config):
+    """Require the local config, checkpoint and tokenizer before offering synthesis."""
+    if folder.is_symlink():
+        return False
+    try:
+        return all(path.is_file() and path.stat().st_size > 0
+                   for path in (config, folder / "model.pth", folder / "vocab.json"))
+    except OSError:
+        return False
+
+
 def voice_requirements(voice, base):
     missing = []
     kind = voice.get("provider", "piper")
@@ -82,8 +93,7 @@ def voice_requirements(voice, base):
     elif kind == "xtts":
         if voice.get("consent") != "own_or_authorized_voice":
             missing.append("autorización")
-        if not (base / voice.get("config", "")).is_file() or not (
-                voice.get("model") and (base / voice["model"]).is_dir()):
+        if not voice.get("model") or not xtts_ready(base / voice["model"], base / voice.get("config", "")):
             missing.append("XTTS")
         reference = voice.get("reference_vault") or voice.get("reference_wav")
         if not reference or not (base / reference).is_file():
@@ -263,7 +273,7 @@ def clone_status(root):
     return {
         "engine": not missing, "partial": bool(missing) and len(missing) < len(XTTS_PACKAGES),
         "missing_packages": missing,
-        "model": model.is_dir() and config.is_file(),
+        "model": xtts_ready(model, config),
         "model_dir": str(model),
         "config_path": str(config),
         "license": XTTS_LICENSE,
@@ -390,7 +400,7 @@ def bundle_info(root):
                 size += path.stat().st_size
         items.append(dict(id=component, installed=bool(paths), complete=complete, bytes=size))
     xtts = directory / "xtts"
-    xtts_size, xtts_done = 0, (xtts / "config.json").is_file() and not xtts.is_symlink()
+    xtts_size, xtts_done = 0, xtts_ready(xtts, xtts / "config.json")
     if xtts.is_dir() and not xtts.is_symlink():
         for path in xtts.rglob("*"):
             try:

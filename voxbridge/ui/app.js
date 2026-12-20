@@ -511,19 +511,34 @@ $("log-copy").onclick=async()=>{
  $("copy-status").hidden=false;
 };
 let outputTarget="",outputMic="",outputPending=false,outputTemporary=false,appPending=false;
+let appRequest=0,appLoading=false;
+function syncAppControls(){
+ $("output-switch").disabled=outputPending||appPending||!!currentRouted;
+ const busy=appPending||outputPending||outputTemporary;
+ $("app-select").disabled=busy||appLoading||!!currentRouted;
+ $("app-refresh").disabled=busy||appLoading||!!currentRouted;
+ $("app-apply").disabled=busy||(!currentRouted&&(appLoading||!value("app-select")));
+}
 async function loadApps(){
+ const request=++appRequest;
+ appLoading=true;syncAppControls();
  const select=$("app-select"),previous=select.value;
  try{
   const {apps}=await api("audio-apps");
+  if(request!==appRequest||currentRouted)return;
   select.replaceChildren(...apps.map(a=>{const o=document.createElement("option");o.value=a.name;o.textContent=a.name+" · "+[a.playback?"audio":"",a.capture?"micrófono":""].filter(Boolean).join(" + ");return o;}));
   if(apps.some(a=>a.name===previous))select.value=previous;
-  $("app-apply").disabled=!apps.length;
   $("app-result").textContent=apps.length?"":"No hay aplicaciones con audio abierto. Inicia la llamada y pulsa ↻.";
- }catch(e){$("app-result").textContent="No se pudo leer las aplicaciones. "+e.message;}
+ }catch(e){
+  if(request!==appRequest||currentRouted)return;
+  select.replaceChildren();
+  $("app-result").textContent="No se pudieron leer las aplicaciones. "+e.message;
+ }finally{if(request===appRequest){appLoading=false;syncAppControls();}}
 }
 $("app-refresh").onclick=loadApps;
 $("app-apply").onclick=async()=>{
- if(!outputTarget||!outputMic||appPending)return;
+ if(!outputTarget||!outputMic||appPending||outputPending||outputTemporary)return;
+ const speaker=outputTarget,microphone=outputMic;
  const routed=currentRouted,app=routed||$("app-select").value;
  if(!app)return;
  const enable=!routed;
@@ -535,12 +550,13 @@ $("app-apply").onclick=async()=>{
   privacyText:"El audio de esa aplicación podrá transcribirse o traducirse con el perfil activo, incluso en la nube si la autorizaste. Al detener la sesión se devuelve a sus dispositivos.",
   accept:"Enrutar aplicación"
  }))return;
- appPending=true;$("app-apply").disabled=true;$("app-result").textContent="Aplicando…";
+ if(speaker!==outputTarget||microphone!==outputMic||routed!==currentRouted||outputTemporary)return;
+ appPending=true;syncAppControls();$("app-result").textContent="Aplicando…";
  try{
   render(await api("session-apps",{speaker:outputTarget,microphone:outputMic,app,enable,consent:enable}));
   $("app-result").textContent=enable?"«"+app+"» usa ahora VoxBridge.":"La aplicación volvió a sus dispositivos.";
  }catch(e){$("app-result").textContent="No se pudo enrutar. "+e.message;}
- finally{appPending=false;$("app-apply").disabled=false;await poll();}
+ finally{appPending=false;syncAppControls();await poll();}
 };
 let currentRouted="",routeKey="";
 function renderOutput(state){
@@ -552,20 +568,27 @@ function renderOutput(state){
  const call=active&&so?.available&&so?.input===true&&state.session_mode==="call"&&route.listen_only===false&&!!route.microphone;
  const target=listen||call?route.speaker:"";
  const mic=call?route.microphone:"";
- if(target!==outputTarget)$("output-result").textContent="";
+ const changed=target!==outputTarget;
+ if(changed){
+  ++appRequest;appLoading=false;
+  $("app-select").replaceChildren();
+  $("app-result").textContent="";$("output-result").textContent="";
+ }
  outputTarget=target;outputMic=mic;
  outputTemporary=!!state.temporary_output&&!state.routed_app;
  $("system-output").hidden=!target;
  const appsOn=call&&so.apps===true;
- const routed=state.routed_app||"";currentRouted=routed;
- if(appsOn&&$("app-route").hidden)loadApps();
+ const routed=state.routed_app||"",returned=currentRouted&&!routed;currentRouted=routed;
+ if(appsOn&&(changed||returned||$("app-route").hidden)&&!routed)loadApps();
  $("app-route").hidden=!appsOn;
  $("app-apply").textContent=routed?"Devolver":"Enrutar";
- $("app-select").disabled=!!routed||appPending;
- $("app-refresh").disabled=!!routed||appPending;
- if(routed)$("app-select").value=routed;
+ if(routed){
+  const select=$("app-select");
+  if(!Array.from(select.options).some(o=>o.value===routed))select.add(new Option(routed,routed));
+  select.value=routed;
+ }
+ syncAppControls();
  $("output-switch-label").textContent=mic?"Micrófono y altavoz predeterminados":"Salida predeterminada del sistema";
- $("output-switch").disabled=outputPending||!!state.routed_app;
  $("output-switch").checked=outputTemporary;
  $("output-pill").hidden=!outputTemporary;
  $("output-note").textContent=outputTemporary?
@@ -592,15 +615,14 @@ $("output-switch").onchange=async()=>{
   accept:"Cambiar salida"
  })){$("output-switch").checked=outputTemporary;return;}
  if(speaker!==outputTarget||microphone!==outputMic||currentRouted||enable===outputTemporary)return;
- outputPending=true;
- $("output-switch").disabled=true;
+ outputPending=true;syncAppControls();
  $("output-result").textContent="Aplicando cambio…";
  try{
   const result=await api("session-output",{speaker,...(microphone?{microphone}:{}),enable,consent:enable});
   render(result);
   $("output-result").textContent="";
  }catch(e){$("output-switch").checked=outputTemporary;$("output-result").textContent="No se pudo cambiar. "+e.message;}
- finally{outputPending=false;$("output-switch").disabled=!!currentRouted;await poll();}
+ finally{outputPending=false;syncAppControls();await poll();}
 };
 function render(state){
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
@@ -655,7 +677,7 @@ function render(state){
  displayMetrics(state);renderLogs();
  // Final captions are announced to screen readers through a dedicated status
  // region; the per-second partial previews stay visual-only on purpose.
- if(state.status==="starting"){announcedCaption=null;}
+ if(state.status==="starting"||!captions.length){announcedCaption=null;$("transcript-live").textContent="";}
  else{const newest=captions.at(-1);
  if(newest&&newest.id!==announcedCaption){announcedCaption=newest.id;
  $("transcript-live").textContent=(newest.channel===0?"Tú":listening()?"Contenido":"Interlocutor")+": "+newest.original+(newest.original!==newest.translated?" → "+newest.translated:"");}}
@@ -819,28 +841,40 @@ document.querySelectorAll("[data-stage]").forEach(b=>b.onclick=()=>{stage=b.data
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
  prefs[value("model-use")+"Preset"]=b.dataset.preset;renderModels();savePreferences();
 });
-let clonePending=false,cloneState=null;
+let clonePending=false,cloneState=null,cloneRequest=0;
+function syncCloneButtons(){
+ const busy=clonePending||jobActive||sessionBusy;
+ const offline=$("strict").checked;
+ $("clone-install-engine").disabled=busy||offline;
+ $("clone-install-model").disabled=busy||offline||!cloneState?.engine||cloneState.model;
+ $("clone-create").disabled=busy;
+ $("clone-rec-start").disabled=busy;
+ for(const button of document.querySelectorAll(".clone-delete"))button.disabled=busy;
+}
 async function refreshClone(){
   if(stage!=="clone") { const t=$("clone-tools"); if(t) t.hidden=true; if(typeof stopRecording==="function")stopRecording(); return; }
   $("clone-tools").hidden=false;
+  const request=++cloneRequest;
   try{
-    cloneState = await api("clone-status");
+    const state=await api("clone-status");
+    if(request!==cloneRequest)return;
+    cloneState=state;
     const packages=cloneState.missing_packages||[];
     const eng = cloneState.engine ? "Dependencias detectadas" : packages.length?"Falta instalar "+packages.join(", "):"Motor de clonación no instalado";
     const model = cloneState.model ? "modelo XTTS listo" : "modelo XTTS no descargado";
     $("clone-status").textContent = eng + " · " + model + ".";
     $("clone-license").textContent = "Modelo: " + (cloneState.repo||"XTTS") + " · Licencia: " + (cloneState.license||"revisa la licencia antes de usar") + ". La descarga es explícita y se guarda solo en este equipo.";
     $("clone-install-engine").textContent=cloneState.engine||cloneState.model||cloneState.partial?"Reparar motor XTTS":"Instalar motor de clonación";
-    $("clone-install-engine").disabled = clonePending || jobActive || sessionBusy;
-    $("clone-install-model").disabled = clonePending || jobActive || sessionBusy || cloneState.model || !cloneState.engine;
     $("clone-install-model").title = cloneState.engine ? "" : "Instala primero el motor de clonación";
     if(!cloneState.engine) $("clone-status").textContent += " Instala las dependencias para usar esta voz.";
     else if(!cloneState.model) $("clone-status").textContent += " Ahora descarga el modelo (puede pesar varios GB).";
-    $("clone-create").disabled = clonePending || jobActive || sessionBusy;
-    $("clone-rec-start").disabled = sessionBusy;
+
   }catch(e){
+    if(request!==cloneRequest)return;
+    cloneState=null;
     $("clone-status").textContent = "No se pudo consultar el estado de clonación.";
   }
+  syncCloneButtons();
   refreshCloneProfiles();
 }
 function populateProfiles(){
@@ -963,17 +997,17 @@ async function runPhonemeJob(operation,title,description,privacyText){
 }
 function renderCloneJob(result){
   if(["phoneme-engine","phoneme-model"].includes(result.operation)){renderPhonemeJob(result);return;}
-  const isClone=["clone-engine","clone-model"].includes(result.operation);
+  const isClone=["clone-engine","clone-model","clone-remove"].includes(result.operation);
   const box=$("clone-job");
   box.hidden=!isClone||result.state==="idle";
   if(box.hidden){ if(stage==="clone")refreshClone(); return; }
   const running=result.state==="running";
   $("clone-job-bar").hidden=!running;
-  const label=result.operation==="clone-model"?"Modelo XTTS":"Motor de clonación";
+  const label=result.operation==="clone-remove"?"Eliminar XTTS":result.operation==="clone-model"?"Modelo XTTS":"Motor de clonación";
   $("clone-job-text").textContent=
     result.state==="error"?label+": "+(result.message||"falló la operación. Inténtalo de nuevo.")
     :running?label+": "+(result.message||"Preparando…")
-    :label+": listo.";
+    :result.operation==="clone-remove"?"Modelo XTTS eliminado. Se conservaron los perfiles.":label+": listo.";
   $("clone-job-text").classList.toggle("path-error",result.state==="error");
   if(stage==="clone")refreshClone();
 }
@@ -1092,12 +1126,12 @@ async function runCloneJob(operation,title,description){
       : "Se instalará el paquete de clonación (Coqui TTS) en el entorno de VoxBridge. Puede tardar y descargar dependencias. No se sube tu muestra de voz.",
     accept:"Continuar"
   });
-  if(!ok) return;
-  clonePending=true; refreshClone();
+  if(!ok||sessionBusy||jobActive||clonePending)return;
+  clonePending=true; syncCloneButtons();
   $("clone-result").textContent = "Iniciando…";
   try{
     await api("manage-models",{operation, consent:true, strict:$("strict").checked});
-    trackJob();
+    await trackJob();
     $("clone-result").textContent = "";
   }catch(e){
     $("clone-result").textContent = "No se pudo iniciar: "+e.message;
@@ -1227,7 +1261,7 @@ function renderBundle(){
   name.textContent=packageLabels[item.id];
   size.textContent=item.installed?(item.complete?(item.bytes/1048576).toFixed(1)+" MiB":"Incompleto"):"Sin instalar";
   row.append(name,size);
-  const operations=item.external?(item.installed?["clone-remove"]:["clone-model"]):item.installed?["remove"]:["add","import"];
+  const operations=item.external?(item.complete?["clone-remove"]:item.installed?["clone-model","clone-remove"]:["clone-model"]):item.installed?["remove"]:["add","import"];
   for(const operation of operations){
    const b=document.createElement("button");
    b.className="secondary";b.dataset.operation=operation;b.dataset.component=item.id;
@@ -1243,7 +1277,7 @@ function renderBundle(){
  lockBundle();
 }
 function lockBundle(){
- for(const button of document.querySelectorAll(".clone-delete"))button.disabled=clonePending||sessionBusy||jobActive;
+ syncCloneButtons();
  refreshHex();
  refreshPhoneButtons();
  for(const b of document.querySelectorAll("[data-operation]"))b.disabled=sessionBusy||jobActive||($("strict").checked&&["add","clone-model"].includes(b.dataset.operation));
