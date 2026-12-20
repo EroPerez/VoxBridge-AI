@@ -78,7 +78,7 @@ jobs:
         with:
           python-version: '3.12'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1 dpkg-dev rpm
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1 dpkg-dev rpm xvfb libegl1 libgl1 libnss3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1
       - name: Start a user PulseAudio server for the adapter contract tests
         if: runner.os == 'Linux'
         run: |
@@ -113,10 +113,15 @@ jobs:
       - if: runner.os == 'Linux'
         run: python -m unittest discover -s tests -v
       - run: python scripts/build_executable.py
-      - if: runner.os != 'Windows'
+      - if: runner.os == 'macOS'
+        run: python scripts/frozen_smoke.py --window dist/VoxBridge/VoxBridge
+      # Linux ARM builds ship without Qt and open the browser.
+      - if: runner.os == 'Linux' && matrix.arch == 'x64'
+        run: xvfb-run -a python scripts/frozen_smoke.py --window dist/VoxBridge/VoxBridge
+      - if: runner.os == 'Linux' && matrix.arch != 'x64'
         run: python scripts/frozen_smoke.py dist/VoxBridge/VoxBridge
       - if: runner.os == 'Windows'
-        run: python scripts/frozen_smoke.py dist/VoxBridge/VoxBridge.exe
+        run: python scripts/frozen_smoke.py --window dist/VoxBridge/VoxBridge.exe
       # Windows only: a single-file executable published as the portable .exe.
       - if: runner.os == 'Windows'
         run: python scripts/build_executable.py --onefile --dist dist-portable

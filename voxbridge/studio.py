@@ -29,6 +29,7 @@ from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, 
 from .history import HistoryStore, default_db, unlock_passphrase
 
 from .runtime import command as child_command, data_root
+from . import desktop_window
 from . import system_output
 
 ROOT = data_root()
@@ -1055,20 +1056,47 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
 
+def open_interface(server, url, browser=False):
+    """Show Studio in its own window, or in the browser when that is not possible.
+
+    Closing the window stops the server; returns the window process, if any.
+    """
+    if browser or not desktop_window.available():
+        webbrowser.open(url)
+        return None
+    window = subprocess.Popen(child_command("voxbridge.desktop_window"), stdin=subprocess.PIPE, text=True)
+
+    def follow():
+        try:
+            window.stdin.write(url + "\n")
+            window.stdin.close()
+        except OSError:
+            pass  # it already exited; the status below decides
+        if window.wait() == 0:
+            server.shutdown()
+        else:
+            webbrowser.open(url)
+
+    threading.Thread(target=follow, daemon=True).start()
+    return window
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--browser", action="store_true", help="use the web browser instead of a window")
+    parser.add_argument("--no-browser", action="store_true", help="serve only, open nothing")
     args = parser.parse_args()
     server = Server()
     url = f"{server.origin}/#{server.token}"
     print(f"VoxBridge Studio: {url}", flush=True)
-    if not args.no_browser:
-        webbrowser.open(url)
+    window = None if args.no_browser else open_interface(server, url, args.browser)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if window and window.poll() is None:
+            window.terminate()
         server.session.stop()
         with server.session.lock:
             child = server.session.child

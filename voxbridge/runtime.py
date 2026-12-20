@@ -6,7 +6,7 @@ import sys
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 MODULES = frozenset({
-    "voxbridge", "voxbridge.studio", "voxbridge.path_picker", "voxbridge.windows_devices",
+    "voxbridge", "voxbridge.studio", "voxbridge.desktop_window", "voxbridge.path_picker", "voxbridge.windows_devices",
     "voxbridge.pronunciation", "voxbridge.speech_preview", "voxbridge.offline",
     "voxbridge.signaling", "voxbridge.voice_vault", "voxbridge.history", "voxbridge.mcp",
     "adapters.linux.bridge", "adapters.macos.bridge", "adapters.windows.bridge",
