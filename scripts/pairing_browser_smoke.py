@@ -121,7 +121,9 @@ def main():
                 phone.click("#pc-yes")
                 pc.wait_for_timeout(2400)
                 stop.assert_called_once()
-            pc.click(".paired-device .secondary")
+            # The linked device card has two secondary buttons: "Renovar acceso"
+            # (btn-ico) and "Revocar acceso". Target the revoke one explicitly.
+            pc.click(".paired-device .secondary:not(.btn-ico)")
             phone.wait_for_selector("#pc-form")
             assert not phone.input_value("#key")
             assert not phone.text_content("#pc-lines")
