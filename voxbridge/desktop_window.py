@@ -14,6 +14,13 @@ from .runtime import resources
 CREATE_NO_WINDOW = 0x08000000
 
 
+def chromium_flags():
+    """QtWebEngine's GPU path blanks the native window on some drivers (its
+    Vulkan compositor returns null textures); software rendering keeps the
+    window usable. An explicit user setting wins."""
+    return os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+
+
 def available():
     return importlib.util.find_spec("webview") is not None
 
@@ -49,6 +56,7 @@ def main():
     url = sys.stdin.readline().strip()
     if not url.startswith("http://127.0.0.1:"):
         parser.error("expected the local Studio URL on standard input")
+    chromium_flags()
     import webview
     webview.settings["ALLOW_DOWNLOADS"] = True
     window = webview.create_window("VoxBridge", url, width=1200, height=820, min_size=(480, 600),

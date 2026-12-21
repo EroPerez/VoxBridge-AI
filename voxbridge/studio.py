@@ -75,6 +75,14 @@ def certs_installed() -> bool:
     return importlib.util.find_spec("cryptography") is not None
 
 
+def clone_runtime_available() -> bool:
+    """True when the XTTS stack is importable here: source .venv with --clone
+    or the clone installer variant, which bundles it. Plain frozen builds and
+    plain source installs do not have it."""
+    return (importlib.util.find_spec("TTS") is not None
+            and importlib.util.find_spec("torch") is not None)
+
+
 def _write_private(path, data):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as handle:
@@ -848,6 +856,9 @@ class Server(ThreadingHTTPServer):
             cmd = child_command("scripts.install_models", "--verify")
         elif action == "clone-engine":
             if frozen():
+                if clone_runtime_available():
+                    raise ValueError("El instalador ya incluye el motor de clonación (Coqui XTTS); "
+                                     "solo falta descargar el modelo XTTS abajo.")
                 raise ValueError("El paquete instalado no incluye el runtime de clonación (Coqui XTTS). "
                                  "Sigue la instalación desde código fuente en docs/user-guide.md; "
                                  "el resto de modelos y voces sí funcionan aquí.")
@@ -858,23 +869,18 @@ class Server(ThreadingHTTPServer):
                 raise ValueError("Falta locks/clone.txt")
             cmd = child_command("scripts.install_clone")
         elif action == "clone-model":
-            if frozen():
+            if frozen() and not clone_runtime_available():
                 raise ValueError("El modelo XTTS necesita el runtime de clonación, que el paquete "
                                  "instalado no incluye. Sigue la instalación desde código fuente "
                                  "en docs/user-guide.md.")
             if data.get("consent") is not True:
                 raise ValueError("Confirma la descarga del modelo XTTS y su licencia")
-            from .model_studio import XTTS_MODEL, XTTS_REVISION
             target = ROOT / "models" / "xtts"
             target.parent.mkdir(parents=True, exist_ok=True)
             # Explicit, user-initiated download into a local dir (no runtime auto-download).
-            code = (
-                "from huggingface_hub import snapshot_download;"
-                f"snapshot_download(repo_id={XTTS_MODEL!r}, revision={XTTS_REVISION!r},"
-                f" local_dir={str(target)!r});"
-                "print('Downloading XTTS model: listo')"
-            )
-            cmd = [sys.executable, "-c", code]
+            # A child module keeps working inside the frozen executable, which has
+            # no interpreter for `python -c`.
+            cmd = child_command("voxbridge.clone_download", "--target", str(target))
         elif action == "clone-remove":
             target = ROOT / "models" / "xtts"
             if target.is_symlink() or not target.is_dir():
@@ -1239,7 +1245,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"pem": ca_path.read_text(encoding="utf-8")})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":

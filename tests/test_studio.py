@@ -627,7 +627,8 @@ class StudioTest(unittest.TestCase):
                              [sys.executable, "-m", "pip", "install"])
 
     def test_frozen_package_declines_the_clone_runtime_clearly(self):
-        with patch("voxbridge.studio.frozen", return_value=True):
+        with patch("voxbridge.studio.frozen", return_value=True), \
+                patch("voxbridge.studio.clone_runtime_available", return_value=False):
             for operation in ("clone-engine", "clone-model", "phoneme-engine", "phoneme-model"):
                 with self.subTest(operation=operation), self.assertRaises(HTTPError) as error:
                     self.request("/api/manage-models", {"operation": operation, "consent": True})
@@ -635,7 +636,37 @@ class StudioTest(unittest.TestCase):
 
     def test_info_reports_frozen(self):
         with self.request("/api/info") as response:
-            self.assertIn("frozen", json.load(response))
+            info = json.load(response)
+        self.assertIn("frozen", info)
+        self.assertIn("cloneRuntime", info)
+
+    def test_clone_variant_declines_engine_install_but_allows_model_consent(self):
+        with patch("voxbridge.studio.frozen", return_value=True), \
+                patch("voxbridge.studio.clone_runtime_available", return_value=True):
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/manage-models", {"operation": "clone-engine", "consent": True})
+            self.assertIn("ya incluye", json.loads(error.exception.read())["error"])
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/manage-models", {"operation": "clone-model"})
+            self.assertIn("licencia", json.loads(error.exception.read())["error"])
+
+    def test_clone_model_download_runs_through_a_child_module(self):
+        with patch("voxbridge.studio.subprocess.Popen") as popen:
+            with tempfile.TemporaryDirectory() as tmp, patch("voxbridge.studio.ROOT", Path(tmp)):
+                process = popen.return_value.__enter__.return_value
+                process.stdout = iter([])
+                process.wait.return_value = 0
+                with self.request("/api/manage-models",
+                                  {"operation": "clone-model", "consent": True}):
+                    pass
+                deadline = time.monotonic() + 5
+                while self.server.model_job["state"] == "running" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            self.assertEqual(self.server.model_job["state"], "done")
+            command = popen.call_args.args[0]
+            self.assertEqual(command[1:3], ["-m", "voxbridge.clone_download"])
+            self.assertEqual(command[command.index("--target") + 1],
+                             str(Path(tmp) / "models/xtts"))
 
     def test_history_enroll_creates_keyring_profile_from_the_ui(self):
         class Ring:

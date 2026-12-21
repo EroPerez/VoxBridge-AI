@@ -13,6 +13,8 @@ from scripts.package_desktop import version_ok
 class ReleaseRuntimeTests(unittest.TestCase):
     def test_source_command_and_allowlist(self):
         self.assertIn("-m", runtime.command("voxbridge", "process"))
+        self.assertEqual(runtime.command("voxbridge.clone_download")[1:3],
+                         ["-m", "voxbridge.clone_download"])
         self.assertTrue(runtime.command("adapters.linux.bridge", "devices")[1].endswith("adapters/linux/bridge.py"))
         with self.assertRaises(ValueError):
             runtime.command("os")
