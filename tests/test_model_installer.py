@@ -55,6 +55,18 @@ class ModelInstallerTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
                     installer.download_archive("en-es", url, "0" * 64, archive)
 
+    def test_download_verifies_tls_with_bundled_cas(self):
+        data = b"model weights"
+        url = installer.OPUS_MODELS["en-es"][0]
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "translation.zip"
+            with patch.object(installer.urllib.request, "urlopen", return_value=Response(data)) as opened:
+                installer.download_archive("en-es", url, hashlib.sha256(data).hexdigest(), archive)
+        context = opened.call_args.kwargs["context"]
+        self.assertIsInstance(context, installer.ssl.SSLContext)
+        self.assertEqual(context.verify_mode, installer.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
     def test_http_error_identifies_model_and_url(self):
         url = installer.OPUS_MODELS["es-en"][0]
         error = HTTPError(url, 404, "Not Found", None, None)
