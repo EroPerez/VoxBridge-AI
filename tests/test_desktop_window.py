@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -35,6 +36,16 @@ class OpenInterfaceTest(unittest.TestCase):
                 patch.object(studio.webbrowser, "open") as browser:
             self.assertIsNone(studio.open_interface(MagicMock(), URL))
         browser.assert_called_once_with(URL)
+
+
+class ChromiumFlagsTest(unittest.TestCase):
+    def test_software_rendering_default_and_user_override(self):
+        without = {key: value for key, value in os.environ.items()
+                   if key != "QTWEBENGINE_CHROMIUM_FLAGS"}
+        with patch.dict(os.environ, without, clear=True):
+            self.assertEqual(desktop_window.chromium_flags(), "--disable-gpu")
+        with patch.dict(os.environ, {"QTWEBENGINE_CHROMIUM_FLAGS": "--use-gl=egl"}, clear=True):
+            self.assertEqual(desktop_window.chromium_flags(), "--use-gl=egl")
 
 
 class DetachConsoleTest(unittest.TestCase):
