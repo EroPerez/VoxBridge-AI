@@ -58,6 +58,11 @@ weights are still downloaded on demand. Tag-triggered releases never include the
 variant. The Linux native window forces software rendering by default
 (`QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu`): QtWebEngine's GPU/Vulkan path
 blanked the window on some drivers; set the variable yourself to override.
+The clone variant collects Coqui's full transitive runtime closure
+(`CLONE_COLLECTIONS`): rc.9 shipped partial directories for several
+dependencies, which the import system read as namespace packages and broke
+XTTS at runtime. `scripts/frozen_smoke.py --clone` imports the whole stack
+through the frozen binary so packaging gaps fail CI, not user machines.
 `.rpm` requires `pulseaudio-utils` and recommends `ffmpeg` (on Fedora-family
 systems FFmpeg comes from RPM Fusion). The macOS `.zip` keeps the ad-hoc signature
 and is the file a Homebrew cask or updater would consume.

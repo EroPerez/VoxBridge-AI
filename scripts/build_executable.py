@@ -13,7 +13,19 @@ from voxbridge.runtime import MODULES
 
 # The clone stack (torch/Coqui) stays out of normal builds; the optional
 # installer variant bundles it, so only the analysis exclusions change.
-CLONE_COLLECTIONS = ("torch", "torchaudio", "torchcodec", "TTS")
+# Coqui's transitive pure-Python dependencies only reach PyInstaller's
+# analysis through the clone stack; without explicit collection several of
+# them land in _internal as partial directories (no __init__.py), which the
+# import system then treats as namespace packages (verified: rc.9 clone
+# failed on packaging, numpy, certifi, monotonic_alignment_search, regex).
+CLONE_COLLECTIONS = ("torch", "torchaudio", "torchcodec", "TTS", "coqui-tts-trainer",
+                     "numpy", "scipy", "packaging", "typing-extensions", "tqdm", "anyascii",
+                     "coqpit-config", "einops", "fsspec", "inflect", "ko-speech-tools",
+                     "monotonic-alignment-search", "num2words", "pysbd", "certifi", "regex",
+                     "soundfile", "audioread", "dateutil", "decorator", "joblib", "lazy_loader",
+                     "sympy", "mpmath", "networkx", "filelock", "jinja2", "markupsafe",
+                     "platformdirs", "pyparsing", "pooch", "threadpoolctl", "more_itertools",
+                     "safetensors", "tokenizers", "transformers", "torchgen")
 CLONE_METADATA = ("torch", "torchaudio", "torchcodec", "coqui-tts", "transformers")
 
 

@@ -174,7 +174,7 @@ jobs:
       - run: make shared
       - run: python -m unittest tests.test_release_runtime -q
       - run: python scripts/build_executable.py --clone-runtime
-      - run: xvfb-run -a python scripts/frozen_smoke.py --window dist/VoxBridge/VoxBridge
+      - run: xvfb-run -a python scripts/frozen_smoke.py --window --clone dist/VoxBridge/VoxBridge
       - run: python scripts/package_desktop.py --version "$VERSION" --asset-suffix=-clone
       - uses: actions/upload-artifact@v7
         with:
