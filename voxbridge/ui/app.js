@@ -247,6 +247,11 @@ async function refreshDevices(){
  if(discovering)return;discovering=true;$("refresh").disabled=true;$("device-status").textContent="Detectando dispositivos de audio…";
  try{
   const devices=await api("devices");available=devices;
+  const cable=$("meeting-output"),selected=cable.value;
+  cable.replaceChildren(new Option("Selecciona un cable instalado",""));
+  for(const d of devices.sinks)if(/blackhole|vb.audio|cable input|voicemeeter|loopback|virtual cable/i.test(d.name)){
+   const opt=new Option(d.name,String(d.id));opt.selected=String(d.id)===selected;cable.add(opt);
+  }
   populate("mic",devices.sources,true);populate("headphones",devices.sinks,true);
   populate("call-speaker",info?.platform==="darwin"?devices.sources:devices.sinks);populate("send",devices.sinks);
   $("device-status").textContent=devices.sources.length+" entradas · "+devices.sinks.length+" salidas disponibles";
@@ -1463,9 +1468,13 @@ function hideInvite(){
  $("pair-card").hidden=true;
  $("pair-qr").removeAttribute("src");
 }
-function drawDevices({devices,active,invited}){
+function drawDevices({devices,active,invited,canCaption}){
  if(pairUntil&&!invited&&devices.some(d=>!d.scopes.length))hideInvite();
- const version=JSON.stringify([active,pairMic,devices.map(d=>[d.id,d.scopes])]);
+ const version=JSON.stringify([active,canCaption,pairMic,devices.map(d=>[d.id,d.scopes])]);
+ for(const entry of devices){
+  const remaining=document.getElementById("remaining-"+entry.id);
+  if(remaining)remaining.textContent=entry.scopes.length?Math.ceil(entry.seconds/60)+" min restantes":entry.seconds+" s";
+ }
  if(version===pairVersion)return;
  pairVersion=version;
  const list=$("pair-list");
@@ -1473,11 +1482,23 @@ function drawDevices({devices,active,invited}){
  for(const device of devices){
   const card=document.createElement("section"),title=document.createElement("strong");
   const pending=!device.scopes.length;
-  card.className="paired-device";
+  card.className=pending?"paired-device":"paired-device linked";
   title.textContent=(pending?"¿Coincide el código? ":"Móvil · ")+device.code;
-  card.append(title);
+  const remaining=document.createElement("small");
+  remaining.id="remaining-"+device.id;
+  remaining.textContent=pending?device.seconds+" s":Math.ceil(device.seconds/60)+" min restantes";
+  const head=document.createElement("div");
+  head.className="device-head";
+  head.append(title,remaining);
+  card.append(head);
+  if(pending&&active&&!canCaption){
+   const note=document.createElement("small");
+   note.textContent="Los subtítulos están desactivados en esta sesión.";
+   card.append(note);
+  }
   const scopes=new Set();
   for(const [key,label] of Object.entries(permissions)){
+   if(pending&&key==="captions"&&!canCaption)continue;
    if(pending?((key==="mic"&&!pairMic)||(["captions","stop"].includes(key)&&!active)):!device.scopes.includes(key))continue;
    const line=document.createElement("label");
    line.className="check";
@@ -1538,7 +1559,9 @@ setInterval(()=>{
  pairAction({op:"sync"});
 },1200);
 function renderPasses(sig){
- $("mobile-mic-option").hidden=!info?.platform?.startsWith("linux");
+ $("mobile-mic-option").hidden=!info?.live;
+ $("mobile-mic").onchange=()=>{$("meeting-cable").hidden=!$("mobile-mic").checked||!["darwin","win32"].includes(info?.platform);};
+ $("mobile-mic").onchange();
  $("mobile-access").hidden=!(sig.running&&sig.mobileAccess);
  pairEnabled=!$("mobile-access").hidden;pairMic=!!sig.meetingMic;
  if(!pairEnabled){hideInvite();pairVersion="";$("pair-list").replaceChildren();}
@@ -1588,6 +1611,10 @@ function signalingUi(sig){
  $("signaling-form").hidden=!sig.installed||!!sig.running;
  $("signaling-running").hidden=!sig.running;
  if(!sig.running)$("room-result").hidden=true;
+ $("pair-address").hidden=!(sig.running&&sig.origin?.startsWith("https://"));
+ $("pair-origin").textContent=sig.origin||"";
+ $("pair-trust").hidden=!sig.caUrl;
+ $("signaling-ca-status").textContent="";
  $("signaling-url").textContent=sig.running?(sig.url||""):"";
  if(sig.running&&!$("signaling-bind").value.trim()&&sig.lanIp)$("signaling-bind").value=sig.lanIp;
  showSignalingError(sig.error||"");
@@ -1599,6 +1626,10 @@ async function signalingAction(action,body){
  catch(e){showSignalingError(e.message);}
  finally{$("signaling-start").disabled=false;}
 }
+$("pair-origin-copy").onclick=async()=>{
+ try{await navigator.clipboard.writeText($("pair-origin").textContent);$("pair-address-status").textContent="Dirección copiada.";}
+ catch{$("pair-address-status").textContent="Selecciona la dirección para copiarla.";}
+};
 function populateSignalingProfiles(){
  const select=$("signaling-inference");
  const previous=select.value;
@@ -1608,6 +1639,15 @@ function populateSignalingProfiles(){
   select.append(new Option(profileName(id),id));
  }
  if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
+ const extra=$("pair-extra");
+ select.onchange=()=>{
+  const current=extra.value;
+  extra.replaceChildren(new Option("Solo el perfil principal",""));
+  for(const opt of select.options)if(opt.value&&opt.value!==select.value)extra.add(new Option(opt.text,opt.value));
+  if([...extra.options].some(o=>o.value===current))extra.value=current;
+  extra.disabled=!select.value;
+ };
+ select.onchange();
 }
 async function refreshServer(){
  try{
@@ -1631,9 +1671,9 @@ $("server-copy").onclick=async()=>{
 $("signaling-expose").onchange=()=>{$("signaling-tls").hidden=!$("signaling-expose").checked;};
 $("signaling-start").onclick=()=>{
  const expose=$("signaling-expose").checked;
- const body={discover:$("pair-discover").checked,meetingMic:$("mobile-mic").checked,port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
+ const body={meetingOutput:$("meeting-output").value,meetingLabel:$("meeting-output").selectedOptions[0]?.text,discover:$("pair-discover").checked,meetingMic:$("mobile-mic").checked,port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
  if(expose){
-  body.expose=true;body.bind=value("signaling-bind").trim();
+  body.expose=true;body.extraProfile=value("pair-extra");body.bind=value("signaling-bind").trim();
   if(!body.bind){showSignalingError("Completa la dirección IPv4 del equipo.");return;}
  }
  signalingAction("signaling-start",body);

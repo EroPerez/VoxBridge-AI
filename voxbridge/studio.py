@@ -418,6 +418,7 @@ class Session:
         self.events = deque(maxlen=500)
         self.sequence = 0
         self.mobile_id = ""
+        self.mobile_route = {}
         self.call_routes = None
         self.previous_output = None
         self.previous_input = None
@@ -497,6 +498,9 @@ class Session:
             if action == "start" and data.get("record"):
                 self.prepare_recording(data)
             self.mobile_id = secrets.token_urlsafe(16)
+            self.mobile_route = dict(enabled=data.get("captions") is True,
+                                     mine=data.get("mine"), theirs=data.get("theirs"),
+                                     listen=data.get("sessionMode") == "listen")
             self.events.clear()
             self.call_routes = None
             self.levels = None
@@ -839,6 +843,7 @@ class Server(ThreadingHTTPServer):
         self.pair_view = {}
         self.shared_session = ""
         self.mobile_profile = ""
+        self.mobile_profiles = []
         self.signaling_admin = ""
         self.signaling_errors = deque(maxlen=8)
         self.signaling_error = ""
@@ -1070,14 +1075,32 @@ class Server(ThreadingHTTPServer):
                 cert, key, ca = (str(path) for path in local_certificates(address))
         inference = data.get("inference") or ""
         microphone = data.get("meetingMic") is True
-        if microphone and (not sys.platform.startswith("linux") or not inference or address.is_loopback):
-            raise ValueError("El micrófono móvil requiere Linux, acceso por red local y un perfil local")
-        if inference:
-            if inference not in CONFIGS:
+        cable = None
+        if microphone and (not inference or address.is_loopback):
+            raise ValueError("El micrófono móvil requiere acceso por red local y un perfil local")
+        if microphone and sys.platform in ("win32", "darwin"):
+            cable = next((d for d in list_devices()["sinks"] if str(d["id"]) == data.get("meetingOutput")
+                          and d["name"] == data.get("meetingLabel")
+                          and re.search(r"blackhole|vb.audio|cable input|voicemeeter|loopback|virtual cable",
+                                        d["name"], re.I)), None)
+            if not cable:
+                raise ValueError("Selecciona una salida de cable virtual disponible y vuelve a intentarlo")
+        extra = data.get("extraProfile") or ""
+        if extra and (not inference or extra == inference or address.is_loopback):
+            raise ValueError("Selecciona dos perfiles locales distintos y activa la red local")
+        profiles = []
+        for name in (inference, extra):
+            if not name:
+                continue
+            if name not in CONFIGS:
                 raise ValueError("Selecciona un perfil conocido")
-            cfg, _ = load_config(ROOT / CONFIGS[inference])
-            if cfg.get("profile") == "hybrid":
+            cfg, _ = load_config(ROOT / CONFIGS[name])
+            if cfg.get("profile", "local") != "local":
                 raise ValueError("El procesamiento privado requiere un perfil local, no híbrido")
+            tts = cfg.get("tts") or {}
+            voices = [f"{lang.upper()} · {Path(value).stem}" for lang, value in
+                      (tts.get("voices") or {}).items() if isinstance(value, str) and lang in ("en","es")]
+            profiles.append(" · ".join([name, str(tts.get("provider", "")), *voices]))
         with self.signaling_lock:
             if self.signaling_child is not None and self.signaling_child.poll() is None:
                 raise ValueError("El servidor de llamadas ya está en ejecución")
@@ -1085,12 +1108,8 @@ class Server(ThreadingHTTPServer):
             self.pair_worker = None
             self.pair_view = {}
             self.shared_session = ""
-            self.mobile_profile = inference
-            if inference:
-                tts = cfg.get("tts") or {}
-                voices = [f"{lang.upper()} · {Path(value).stem}" for lang, value in
-                          (tts.get("voices") or {}).items() if isinstance(value, str) and lang in ("en","es")]
-                self.mobile_profile = " · ".join([inference, str(tts.get("provider", "")), *voices])
+            self.mobile_profiles = profiles
+            self.mobile_profile = profiles[0] if profiles else ""
             self._remove_signaling_token()
             token_path = ROOT / SIGNALING_TOKEN
             token = secrets.token_urlsafe(48)
@@ -1106,10 +1125,14 @@ class Server(ThreadingHTTPServer):
                 cmd += ["--ca-pem", ca]
             if inference:
                 cmd += ["--inference-config", str(ROOT / CONFIGS[inference])]
+            if extra:
+                cmd += ["--extra-profile", str(ROOT / CONFIGS[extra])]
             if inference and data.get("discover") is True and not address.is_loopback:
                 cmd.append("--discover")
             if microphone:
                 cmd.append("--meeting-mic")
+                if cable:
+                    cmd += ["--meeting-output", str(cable["id"]), cable["name"]]
             self.signaling_errors.clear()
             self.signaling_error = ""
             child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.DEVNULL,
@@ -1199,16 +1222,33 @@ class Server(ThreadingHTTPServer):
                         raise ValueError(self.pair_view["error"])
                     return self.pair_view or {"devices": [], "active": "", "invited": False}
             profile = self.mobile_profile
+            profiles = self.mobile_profiles or [profile]
             share = self.shared_session
         with self.session.lock:
             session = self.session.mobile_id if self.session.status == "active" else ""
             if op == "approve" and data.get("session") != session:
                 raise ValueError("La sesión ha cambiado. Revisa los permisos de nuevo.")
+            route = self.session.mobile_route
+            if op == "approve" and "captions" in (data.get("scopes") or []) and not route.get("enabled"):
+                raise ValueError("Activa los subtítulos al iniciar la sesión")
             payload = dict(id=data.get("id", ""), scopes=data.get("scopes"), profile=profile,
-                           sequence=self.session.sequence, session=session, captions=[])
-            if op == "sync" and session and session == share:
-                payload["captions"] = [{k:e[k] for k in ("id","original","translated","channel")}
-                                       for e in self.session.events if e["kind"] == "caption"][-8:]
+                           profiles=profiles, route=route, sequence=self.session.sequence,
+                           session=session, captions=[])
+            if op == "sync" and session and session == share and route.get("enabled"):
+                latest = {}
+                lines = []
+                for event in self.session.events:
+                    if event["kind"] not in ("caption", "partial"):
+                        continue
+                    channel = event["channel"]
+                    latest[channel] = event
+                    if event["kind"] == "caption":
+                        lines.append(event)
+                lines = lines[-8:] + [e for e in latest.values() if e["kind"] == "partial"]
+                for e in sorted(lines, key=lambda row: row["id"]):
+                    payload["captions"].append(dict(id=e["id"], channel=e["channel"], time=e["time"],
+                        partial=e["kind"] == "partial", original=e.get("original", e.get("text", "")),
+                        translated=e.get("translated", "")))
         ca = ROOT / "certs/local-ca.pem" if meta.get("caUrl") else None
         try:
             context = ssl.create_default_context(cafile=str(ca) if ca else None)
@@ -1317,9 +1357,10 @@ class Server(ThreadingHTTPServer):
         # The child needs a few seconds to import and bind after start.
         deadline = time.monotonic() + 10
         raw = None
+        tls = ssl.create_default_context(cafile=str(ROOT / "certs/local-ca.pem")) if meta.get("caUrl") else None
         while raw is None:
             try:
-                with urllib.request.urlopen(request, timeout=10) as response:
+                with urllib.request.urlopen(request, timeout=10, context=tls) as response:
                     raw = response.read(16384)
             except urllib.error.HTTPError as exc:
                 raise ValueError("El servidor de llamadas rechazó la creación de la sala (HTTP %s)." % exc.code) from exc

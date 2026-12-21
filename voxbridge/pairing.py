@@ -99,7 +99,8 @@ class Pairing:
                 if device.stopping and device.session == data["session"]:
                     stop = True
                 device.stopping = False
-            return reply(dict(devices=devices, invited=bool(self.invite), active=data["session"], stop=stop,
+            return reply(dict(devices=devices, invited=bool(self.invite),
+                              canCaption=data.get("route", {}).get("enabled", False), active=data["session"], stop=stop,
                               share=any("captions" in d.scopes and d.session == data["session"]
                                         for d in self.devices.values())))
 
@@ -130,7 +131,11 @@ class Pairing:
             captions = []
             if live and "captions" in device.scopes:
                 captions = [c for c in state["captions"] if c["id"] > device.after]
-            return reply(dict(profile=state["profile"], scopes=device.scopes, live=live,
+            audio = "listener" in device.scopes or "mic" in device.scopes
+            return reply(dict(profile=state["profile"] if audio else "",
+                              profiles=state.get("profiles", [state["profile"]]) if audio else [],
+                              route=state.get("route", {}) if live and "captions" in device.scopes else {},
+                              scopes=device.scopes, live=live,
                               captions=captions, seconds=int(device.expires - now)))
         if not state or action not in device.scopes:
             return denied()
@@ -138,17 +143,22 @@ class Pairing:
             device.stopping = True
             return reply({"queued": True})
         if action in ("listener", "mic"):
+            profile = request.query.get("profile", "0")
+            if profile not in ("0", "1") or (profile == "1" and server.extra is None):
+                return denied()
             async with server.lock:
                 if self.devices.get(key) is not device or device.expires <= server.clock():
                     return denied()
-                room_id = device.rooms.get(action)
+                slot = action + profile
+                room_id = device.rooms.get(slot)
                 room = server.rooms.get(room_id)
                 if room is None:
                     result = server.issue((action,), device.expires)
                     if not result:
                         return reply({"error": "Servidor ocupado"}, 503)
-                    room_id = device.rooms[action] = result["room"]
+                    room_id = device.rooms[slot] = result["room"]
                     room = server.rooms[room_id]
+                    room.extra = profile == "1"
                 return reply({"pass": room_id + "." + room.tokens[action]})
         return denied()
 

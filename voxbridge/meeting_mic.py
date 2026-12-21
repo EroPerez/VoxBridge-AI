@@ -9,6 +9,60 @@ from aiohttp import web, WSMsgType
 from .mobile_inference import MAX_REQUEST, parse_phrase
 
 
+class CableOutput:
+    """A user-selected, already installed virtual cable. No default-device fallback."""
+
+    def __init__(self, identifier, label):
+        self.identifier = identifier
+        self.label = label
+        self.stream = None
+
+    def open(self):
+        if sys.platform == "win32":
+            from .runtime import resources
+            self.binary = resources() / "build" / "voxbridge-wasapi.exe"
+            if not self.binary.is_file() or not self.identifier:
+                raise RuntimeError("Missing Windows audio adapter or output")
+        elif sys.platform == "darwin":
+            import sounddevice as sd
+            index = int(self.identifier)
+            info = sd.query_devices(index, "output")
+            if index < 0 or info["name"] != self.label or sd.query_hostapis(info["hostapi"])["name"] != "Core Audio":
+                raise RuntimeError("CoreAudio cable changed")
+            self.stream = sd.RawOutputStream(device=index, samplerate=16000, channels=1, dtype="int16")
+        else:
+            raise RuntimeError("Unsupported cable platform")
+
+    async def play(self, pcm):
+        if self.stream is not None:
+            stream = self.stream
+            try:
+                await asyncio.to_thread(stream.start)
+                for pos in range(0, len(pcm), 640):
+                    await asyncio.to_thread(stream.write, pcm[pos:pos+640])
+                await asyncio.to_thread(stream.stop)
+            except BaseException:
+                await asyncio.to_thread(stream.abort)
+                raise
+            return
+        proc = await asyncio.create_subprocess_exec(str(self.binary), "meeting-output", self.identifier,
+                                                    stdin=asyncio.subprocess.PIPE)
+        try:
+            await asyncio.wait_for(proc.communicate(pcm), len(pcm)/32000 + 4)
+            if proc.returncode:
+                raise RuntimeError("Selected WASAPI output unavailable")
+        finally:
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
+
+    def close(self):
+        if self.stream is not None:
+            self.stream.close()
+            self.stream = None
+
+
 class MeetingMic:
     """Expose a remapped source so clients that hide sink monitors can find it."""
     def __init__(self):
@@ -70,11 +124,11 @@ class MeetingMic:
             self.pulse.close()
 
 
-async def _phrase(service, ws, message, expires):
+async def _phrase(service, ws, message, expires, extra=False):
     route, pcm = parse_phrase(json.loads(message))
     if route.mode not in ("translate", "normalize"):
         raise ValueError("Only synthesized speech is permitted")
-    job = asyncio.create_task(service.inference.run(route, pcm))
+    job = asyncio.create_task((service.extra if extra else service.inference).run(route, pcm))
     try:
         result = await asyncio.shield(job)
     except asyncio.CancelledError:
@@ -119,7 +173,7 @@ async def connect_mic(service, request):
                 break
             async def process(data):
                 try:
-                    await _phrase(service, ws, data, room.expires)
+                    await _phrase(service, ws, data, room.expires, room.extra)
                 except Exception:
                     await ws.close(code=1011, message=b"Meeting audio unavailable")
             task = asyncio.create_task(process(message.data))

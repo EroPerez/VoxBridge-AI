@@ -95,3 +95,53 @@ class PairingTest(AioHTTPTestCase):
         await self.post("leave", token)
         self.assertFalse(self.service.rooms)
         await self.post("status", token, 403)
+
+    async def test_optional_profile_is_scoped_to_its_own_room(self):
+        import base64
+        from unittest.mock import AsyncMock
+        token = await self.claim()
+        await self.post("approve", id=self.device, scopes=["listener"])
+        await self.post("listener?profile=1", token, 403)
+        self.service.extra = Mock(run=AsyncMock(return_value={"translated": "Hola"}))
+        await self.post("listener?profile=2", token, 403)
+        first = await self.post("listener", token)
+        second = await self.post("listener?profile=1", token)
+        self.assertNotEqual(first, second)
+        room, key = second["pass"].split(".")
+        response = await self.client.post(f"/rooms/{room}/listener/infer",
+            headers={"Authorization":"Bearer "+key, "X-Voice-Consent":"yes"},
+            json=dict(mode="translate",source="en",target="es",
+                      pcm=base64.b64encode(bytes(320*16)).decode()))
+        self.assertEqual(await response.json(), {"translated":"Hola"})
+        self.service.extra.run.assert_awaited_once()
+        self.service.inference.run.assert_not_called()
+        await self.post("revoke", id=self.device)
+        self.assertFalse(self.service.rooms)
+
+    async def test_cable_outputs_never_use_the_system_default(self):
+        from unittest.mock import AsyncMock, patch
+        from voxbridge.meeting_mic import CableOutput
+        import sys
+        audio = Mock()
+        audio.query_devices.return_value = {"name":"BlackHole 2ch", "hostapi":0}
+        audio.query_hostapis.return_value = {"name":"Core Audio"}
+        with patch.dict(sys.modules, {"sounddevice":audio}), patch.object(sys, "platform", "darwin"):
+            with self.assertRaises(RuntimeError):
+                CableOutput("4","Removed cable").open()
+            audio.RawOutputStream.assert_not_called()
+            cable = CableOutput("4","BlackHole 2ch")
+            cable.open()
+            await cable.play(bytes(640))
+            cable.close()
+            self.assertEqual(audio.RawOutputStream.call_args.kwargs["device"],4)
+            audio.RawOutputStream.return_value.write.assert_called_once_with(bytes(640))
+            audio.RawOutputStream.return_value.close.assert_called_once()
+        with patch.object(sys,"platform","win32"), patch("pathlib.Path.is_file",return_value=True), \
+                patch("asyncio.create_subprocess_exec",new_callable=AsyncMock) as run:
+            proc = Mock(returncode=0,communicate=AsyncMock())
+            run.return_value = proc
+            cable = CableOutput("endpoint-id","CABLE Input")
+            cable.open()
+            await cable.play(bytes(640))
+            self.assertEqual(run.call_args.args[1:], ("meeting-output","endpoint-id"))
+            proc.communicate.assert_awaited_once_with(bytes(640))

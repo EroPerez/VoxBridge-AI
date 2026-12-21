@@ -643,3 +643,13 @@ footer{margin-top:9px}
 #pair-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:10px}
 #pair-list .check{margin:0;line-height:1.5}
 #pair-list strong{font-variant-numeric:tabular-nums}
+#pair-address{padding:14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--sunken-alt);margin:12px 0}
+#pair-origin{overflow-wrap:anywhere}
+#pair-address summary{margin-top:10px}
+.device-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.device-head small{color:var(--muted);font-variant-numeric:tabular-nums}
+.linked .device-head strong::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:8px}
+#pair-list .linked{flex-flow:row wrap;align-items:center}
+.linked .device-head{flex:1 0 100%}
+#pair-list .linked .check{padding:5px 9px;border-radius:8px;border:1px solid var(--line);font-size:var(--fs-caption)}
+#pair-list .linked .server-actions{margin:0 0 0 auto}

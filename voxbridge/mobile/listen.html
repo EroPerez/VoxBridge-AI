@@ -18,27 +18,39 @@
 <h1 id="title">Escuchar y traducir</h1>
 <p id="intro">Reproduce el contenido en otro dispositivo y acerca el móvil al altavoz.</p>
 <section id="device" hidden>
-  <div class="panel">
-    <strong id="pc-host"></strong>
-    <p id="pc-status" role="status">Abre Studio en tu PC y elige Vincular móvil por QR.</p>
+  <div class="panel" id="pc-card">
+    <div class="pc-row">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>
+      <div><strong>Mi PC</strong><p id="pc-status" role="status">Abre Studio en tu PC y elige Vincular móvil por QR.</p></div>
+      <button id="pc-more" aria-label="Detalles de conexión" aria-expanded="true" aria-controls="pc-info">•••</button>
+    </div>
+    <div id="pc-info">
+     <strong id="pc-host"></strong>
+     <button class="secondary" id="pc-leave" hidden>Cancelar solicitud</button>
+    </div>
     <div id="pc-form">
       <div class="field"><input id="pc-link" aria-label="Enlace del PC" type="password" placeholder="Pega el enlace de vinculación" autocomplete="off"></div>
       <button class="primary" id="pc-join">Solicitar acceso</button>
     </div>
     <strong id="pc-code"></strong>
-    <div id="pc-tools" hidden>
+  </div>
+  <div id="pc-feed" hidden>
+    <div class="pc-row"><h2>Subtítulos en vivo</h2><span id="pc-lang"></span></div>
+    <section id="pc-lines"></section>
+    <span class="sr-only" id="pc-announcement" role="status"></span>
+  </div>
+  <div id="pc-tools" hidden>
+      <label id="pc-choice" hidden>Perfil de voz y traducción<select id="pc-select"></select></label>
       <p id="pc-profile"></p>
       <button class="primary" id="pc-listener">Escuchar y traducir</button>
       <button class="primary" id="pc-mic">Hablar en la reunión</button>
-      <button class="secondary" id="pc-stop">Detener sesión del PC</button>
+      <button class="secondary" id="pc-stop">Detener traducción del PC</button>
       <div id="pc-confirm" hidden>¿Detener la traducción en el PC?
         <button class="danger" id="pc-yes">Sí, detener</button>
         <button class="secondary" id="pc-no">Cancelar</button>
       </div>
     </div>
-    <button class="secondary" id="pc-leave" hidden>Desvincular</button>
-  </div>
-  <section id="pc-lines" aria-live="polite" hidden></section>
+  <button class="secondary" id="pc-back" hidden>Volver a Mi PC</button>
 </section>
 <section class="panel" id="setup">
   <div id="meeting-routing" hidden>
@@ -48,7 +60,7 @@
       <option value="meeting">Hablar en una reunión del PC</option>
     </select></div>
     <div id="meeting-guide" hidden>
-      <label for="platform">Aplicación en Linux</label>
+      <label for="platform">Aplicación en el PC</label>
       <div class="field"><select id="platform"><option>Google Meet</option><option>Microsoft Teams</option><option>Zoom</option></select></div>
       <p id="steps"></p>
     </div>

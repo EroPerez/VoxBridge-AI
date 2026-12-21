@@ -35,6 +35,10 @@ no confiado" or "No se pudo conectar") that explains the cause and offers
 silent. **Olvidar servidor** removes the saved address. Room IDs and peer
 tokens do not belong in this field.
 
+- **Mi PC** connects to Studio with a one-use invitation. Both launchers
+  normalize the exact /mobile/ path to the HTTPS origin. See the
+  [pairing guide](mobile-pairing.md) for captions, voice profiles and
+  meeting output on Linux, Windows and macOS.
 - **Llamada VoxBridge** opens the room form on the displayed server. On
   first use, **Guardar y conectar** sets the address and opens that form.
 - **Asistir a una reunión** opens the live bilingual transcript for a
