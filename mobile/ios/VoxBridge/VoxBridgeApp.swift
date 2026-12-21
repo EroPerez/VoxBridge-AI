@@ -258,7 +258,14 @@ struct CallWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            decisionHandler(allowed(navigationAction.request.url) ? .allow : .cancel)
+            let ok = allowed(navigationAction.request.url)
+            decisionHandler(ok ? .allow : .cancel)
+            // A blocked web navigation must not leave a silent dark screen.
+            let scheme = navigationAction.request.url?.scheme
+            if !ok && (scheme == "https" || scheme == "http") &&
+                (navigationAction.targetFrame == nil || navigationAction.targetFrame?.isMainFrame == true) {
+                onFailure?(false)
+            }
         }
         // A failed load must never leave a silent dark screen: report the cause.
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
