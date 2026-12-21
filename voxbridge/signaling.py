@@ -12,7 +12,8 @@ import stat
 import re
 import time
 from aiohttp import web,WSMsgType
-from .meeting_mic import MeetingMic, connect_mic
+from .pairing import Pairing, advertise
+from .meeting_mic import MeetingMic, CableOutput, connect_mic
 from .mobile_inference import MobileInference, parse_phrase, MAX_REQUEST
 
 MAX_ROOMS=100
@@ -46,6 +47,7 @@ class Room:
     tokens:dict
     expires:float
     sockets:dict=field(default_factory=dict)
+    extra:bool=False
     state:str="waiting"
     consents:dict=field(default_factory=dict)
     infer_busy:set=field(default_factory=set)
@@ -55,11 +57,13 @@ class Signaling:
     def __init__(self,admin,clock=time.monotonic,inference=None,ice_servers=None,ca_path=None,meeting_mic=None):
         if not isinstance(admin,str) or len(admin)<32:raise ValueError("Admin token must have 32+ characters")
         self.meeting_mic=meeting_mic
+        self.pairing=Pairing(self)
         self.mic_active=False
         self.admin=admin
         self.clock=clock
         self.rooms={}
         self.lock=asyncio.Lock()
+        self.extra = None
         self.inference=inference
         self.ca_path=Path(ca_path) if ca_path else None
         self.ice_servers=validate_ice_servers(ice_servers or [])
@@ -91,20 +95,37 @@ class Signaling:
         if (listener or mic) and self.inference is None:
             return self.reply({"error":"Private inference not enabled"},503)
         async with self.lock:
-            if len(self.rooms)>=MAX_ROOMS:return self.reply({"error":"Room capacity reached"},503)
-            room_id=secrets.token_urlsafe(24)
             roles = ("mic",) if mic else ("listener",) if listener else ("caller","callee")
-            tokens={role:secrets.token_urlsafe(32) for role in roles}
-            self.rooms[room_id]=Room(tokens,self.clock()+ROOM_TTL)
-        return self.reply({"room":room_id,"credentials":tokens,"expires_in":ROOM_TTL},201)
+            result = self.issue(roles, self.clock()+ROOM_TTL)
+        if not result:return self.reply({"error":"Room capacity reached"},503)
+        return self.reply(result,201)
 
-    async def remove(self,room_id):
+    def issue(self, roles, expires):
+        if len(self.rooms) >= MAX_ROOMS:
+            return None
+        room_id = secrets.token_urlsafe(24)
+        tokens = {role: secrets.token_urlsafe(32) for role in roles}
+        self.rooms[room_id] = Room(tokens, expires)
+        return {"room": room_id, "credentials": tokens, "expires_in": ROOM_TTL}
+
+    def detach_rooms(self, room_ids):
+        """Caller holds self.lock. Invalidate all credentials before any I/O."""
+        sockets = []
+        for room_id in room_ids:
+            room = self.rooms.pop(room_id, None)
+            if room:
+                sockets.extend(room.sockets.values())
+        return sockets
+
+    @staticmethod
+    async def close_sockets(sockets):
+        await asyncio.gather(*(socket.close(code=1000, message=b"Room ended")
+                               for socket in sockets))
+
+    async def remove(self, room_id):
         async with self.lock:
-            room=self.rooms.pop(room_id,None)
-            sockets=list(room.sockets.values()) if room else []
-        for socket in sockets:
-            # Close outside the lock to allow handler finalization.
-            await socket.close(code=1000,message=b"Room ended")
+            sockets = self.detach_rooms((room_id,))
+        await self.close_sockets(sockets)
 
     async def delete(self,request):
         if not self.authorized(request,self.admin):return self.reply({"error":"Forbidden"},403)
@@ -191,7 +212,7 @@ class Signaling:
         try:
             try:route,pcm=parse_phrase(await request.json())
             except (ValueError,TypeError,KeyError):return self.reply({"error":"Invalid phrase"},400)
-            try:result=await self.inference.run(route,pcm)
+            try:result=await (self.extra if room.extra else self.inference).run(route,pcm)
             except Exception:return self.reply({"error":"Private inference failed or exceeded its deadline"},503)
             async with self.lock:
                 if self.rooms.get(room_id) is not room or room.expires<=self.clock():
@@ -202,14 +223,14 @@ class Signaling:
 
     async def mobile_asset(self,request):
         name=request.match_info.get("asset","index.html") or "index.html"
-        assets={"listen.html":"text/html","listen.css":"text/css","listen.js":"text/javascript","index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
+        assets={"pair.js":"text/javascript","listen.html":"text/html","listen.css":"text/css","listen.js":"text/javascript","index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
         if name not in assets:return self.reply({"error":"Not found"},404)
         path=Path(__file__).parent/"mobile"/name
         authority=request.host
         if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,255}",authority):return self.reply({"error":"Invalid host"},400)
         return web.Response(body=path.read_bytes(),content_type=assets[name],headers={
             "Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-            "Content-Security-Policy":f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://{authority} ws://{authority}; media-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "Content-Security-Policy":f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://{authority} ws://{authority}; img-src data:; media-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             "Permissions-Policy":"microphone=(self), camera=()"
         })
 
@@ -230,11 +251,13 @@ class Signaling:
                 await asyncio.to_thread(self.meeting_mic.open)
             except Exception:
                 await asyncio.to_thread(self.meeting_mic.close)
+                if self.extra is not None:self.extra.close()
                 if self.inference is not None:self.inference.close()
                 raise
         async def sweep():
             while True:
                 await asyncio.sleep(5)
+                await self.pairing.expire()
                 for room_id,room in list(self.rooms.items()):
                     if room.expires<=self.clock():await self.remove(room_id)
         task=asyncio.create_task(sweep())
@@ -244,12 +267,13 @@ class Signaling:
         except asyncio.CancelledError:pass
         for room_id in list(self.rooms):await self.remove(room_id)
         if self.inference is not None:self.inference.close()
+        if self.extra is not None:self.extra.close()
         if self.meeting_mic:await asyncio.to_thread(self.meeting_mic.close)
 
     def app(self):
         app=web.Application(client_max_size=MAX_REQUEST)
         app.cleanup_ctx.append(self.cleanup)
-        app.add_routes([web.post("/meeting-mics", self.create),web.get("/meeting-mics/{room}",self.microphone),
+        app.add_routes([web.post("/pair/{action}", self.pairing.handle),web.post("/meeting-mics", self.create),web.get("/meeting-mics/{room}",self.microphone),
                         web.post("/listeners",self.create),web.post("/rooms",self.create),web.delete("/rooms/{room}",self.delete),
                         web.get("/rooms/{room}/{role}",self.connect),web.post("/rooms/{room}/{role}/infer",self.infer),
                         web.head("/rooms/{room}/{role}/infer",self.infer),
@@ -268,6 +292,9 @@ def main():
     parser.add_argument("--inference-config",help="Explicit local-only model profile for private mobile processing")
     parser.add_argument("--meeting-mic",action="store_true",help="Expose a translated microphone on this Linux desktop")
     parser.add_argument("--ca-pem",help="Optional public CA certificate served at /ca.crt for phone trust")
+    parser.add_argument("--discover",action="store_true")
+    parser.add_argument("--extra-profile")
+    parser.add_argument("--meeting-output", nargs=2)
     args=parser.parse_args()
     if args.meeting_mic and not args.inference_config:
         parser.error("--meeting-mic requires --inference-config")
@@ -287,7 +314,9 @@ def main():
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version=ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.tls_cert,args.tls_key)
-    meeting_mic=MeetingMic() if args.meeting_mic else None
+    meeting_mic = None
+    if args.meeting_mic:
+        meeting_mic = CableOutput(*args.meeting_output) if args.meeting_output else MeetingMic()
     inference=MobileInference(args.inference_config) if args.inference_config else None
     ca_path=None
     if args.ca_pem:
@@ -298,5 +327,15 @@ def main():
         ice_path=Path(args.ice_config)
         if ice_path.stat().st_size>16384:parser.error("ICE configuration too large")
         ice_servers=validate_ice_servers(json.loads(ice_path.read_text(encoding="utf-8")))
-    web.run_app(Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path,meeting_mic=meeting_mic).app(),host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
+    service=Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path,meeting_mic=meeting_mic)
+    if args.extra_profile:
+        try:
+            service.extra = MobileInference(args.extra_profile)
+        except Exception:
+            if inference:inference.close()
+            raise
+    app=service.app()
+    if args.discover and inference and address.version == 4 and address.is_private and not address.is_loopback:
+        app.cleanup_ctx.append(lambda app: advertise(str(address), args.port, app))
+    web.run_app(app,host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)
 if __name__=="__main__":main()

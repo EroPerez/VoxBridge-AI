@@ -10,6 +10,7 @@ struct VoxBridgeApp: App {
 }
 
 struct LauncherView: View {
+    @StateObject private var discovery = PCDiscovery()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("serverOrigin") private var saved = ""
     @State private var configuring = false
@@ -37,14 +38,16 @@ struct LauncherView: View {
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
               (1...65535).contains(components.port ?? 443),
-              components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/",
-              let url = components.url else {
+              ["", "/", "/mobile/"].contains(components.percentEncodedPath) else {
             message = "Usa una dirección HTTPS sin credenciales, rutas ni parámetros."
             editing = true
             UIAccessibility.post(notification: .announcement, argument: message)
             return
         }
         message = ""
+        var base = components
+        base.path = ""
+        guard let url = base.url else { return }
         saved = url.absoluteString
         configuring = false
         if joining { origin = url }
@@ -89,6 +92,8 @@ struct LauncherView: View {
                 .background(Color(red: 8/255, green: 24/255, blue: 46/255), in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(message.isEmpty ? (editing ? cyan : Color(red: 69/255, green: 105/255, blue: 143/255)) : warning))
                 .padding(.top, 7)
+            Button(discovery.label) { discovery.search { address = $0 } }
+                .tint(cyan).frame(minHeight: 44).onDisappear { discovery.stop() }
             if !message.isEmpty {
                 Text(message).font(.footnote).foregroundStyle(warning).padding(.top, 6)
             }
@@ -136,6 +141,9 @@ struct LauncherView: View {
             }
             option("Escuchar y traducir", "Audio externo · Texto y voz", "headphones") {
                 launch("listen.html")
+            }
+            option("Mi PC", "Vinculación · Subtítulos y control", "desktopcomputer") {
+                launch("listen.html#pair")
             }
             Button("Configuración") { settings(join: false) }.frame(minHeight: 48).tint(cyan)
         }
@@ -246,5 +254,60 @@ struct CallWebView: UIViewRepresentable {
         uiView.navigationDelegate = nil
         uiView.uiDelegate = nil
         uiView.loadHTMLString("", baseURL: nil)
+    }
+}
+
+final class PCDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    @Published var label = "Buscar PC en la red"
+    private var browser: NetServiceBrowser?
+    private var services: [NetService] = []
+    private var found: ((String) -> Void)?
+
+    func stop() {
+        browser?.stop()
+        browser = nil
+        services.forEach { $0.stop() }
+        services.removeAll()
+        found = nil
+        label = "Buscar PC en la red"
+    }
+
+    func search(_ result: @escaping (String) -> Void) {
+        stop()
+        found = result
+        label = "Buscando…"
+        let current = NetServiceBrowser()
+        browser = current
+        current.delegate = self
+        current.searchForServices(ofType: "_voxbridge._tcp.", inDomain: "local.")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.browser === current else { return }
+            self.stop()
+            self.label = "Sin resultados · Reintentar"
+        }
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        guard browser === self.browser else { return }
+        services.append(service)
+        service.delegate = self
+        service.resolve(withTimeout: 5)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard services.contains(sender), sender.port > 0 else { return }
+        for data in sender.addresses ?? [] {
+            guard data.count == MemoryLayout<sockaddr_in>.size else { continue }
+            var addr = sockaddr_in()
+            _ = withUnsafeMutableBytes(of: &addr) { data.copyBytes(to: $0) }
+            guard addr.sin_family == AF_INET else { continue }
+            let ip = UInt32(bigEndian: addr.sin_addr.s_addr)
+            guard ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8 else { continue }
+            let host = String(cString: inet_ntoa(addr.sin_addr))
+            found?("https://\(host):\(sender.port)")
+            stop()
+            label = "Comprueba la dirección con tu PC"
+            return
+        }
     }
 }

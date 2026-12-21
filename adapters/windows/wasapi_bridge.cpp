@@ -8,6 +8,10 @@
 #include <propvarutil.h>
 
 #include "pcm_router.hpp"
+#include <algorithm>
+#include <array>
+#include <vector>
+#include <cstring>
 #include <atomic>
 #include <chrono>
 #include <iostream>
@@ -122,6 +126,42 @@ public:
             check(render_client_->ReleaseBuffer(capacity_,AUDCLNT_BUFFERFLAGS_SILENT),"Initial silence");
         }
         check(client_->Start(),"Start audio stream"); started_=true;
+    }
+    // A mobile phrase is mono S16LE at 16 kHz. Never open a capture endpoint.
+    void play_phrase() {
+        std::array<BYTE, 32768> chunk{};
+        const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+        if (GetFileType(input) != FILE_TYPE_PIPE) throw std::runtime_error("Expected audio pipe");
+        std::vector<BYTE> pcm;
+        for (;;) {
+            DWORD amount = 0;
+            if (!ReadFile(input, chunk.data(), static_cast<DWORD>(chunk.size()), &amount, nullptr)) {
+                if (GetLastError() == ERROR_BROKEN_PIPE) break;
+                throw std::runtime_error("Audio pipe failed");
+            }
+            if (!amount) break;
+            if (pcm.size() + amount > 800000) throw std::runtime_error("Phrase too long");
+            pcm.insert(pcm.end(), chunk.data(), chunk.data() + amount);
+        }
+        if (pcm.empty() || pcm.size() % 2 != 0) throw std::runtime_error("Invalid PCM");
+        start();
+        std::size_t offset = 0;
+        while (true) {
+            UINT32 padding = 0;
+            check(client_->GetCurrentPadding(&padding), "Phrase padding");
+            if (padding > capacity_) throw std::runtime_error("Invalid padding");
+            if (offset == pcm.size() && !padding) break;
+            const auto remaining = static_cast<UINT32>((pcm.size() - offset) / 2);
+            const UINT32 frames = std::min(capacity_ - padding, remaining);
+            if (frames) {
+                BYTE* data = nullptr;
+                check(render_client_->GetBuffer(frames, &data), "Phrase buffer");
+                std::memcpy(data, pcm.data() + offset, frames * 2u);
+                check(render_client_->ReleaseBuffer(frames, 0), "Phrase playback");
+                offset += frames * 2u;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
     }
     bool capture(vox::PcmRouter& router,vb_channel ch) {
         bool received=false;
@@ -304,6 +344,10 @@ int wmain(int argc,wchar_t** argv) {
                               IID_PPV_ARGS(enumerator.GetAddressOf())),"MMDeviceEnumerator");
         if(argc==2 && std::wstring(argv[1])==L"devices") {
             list(*enumerator.Get(),eCapture);list(*enumerator.Get(),eRender);
+        } else if(argc==3 && std::wstring(argv[1])==L"meeting-output") {
+            const auto endpoint = select(*enumerator.Get(),argv[2],eRender);
+            AudioStream stream(endpoint,false,false);
+            stream.play_phrase();
         } else if(std::wstring(argv[1])==L"start") run(*enumerator.Get(),argc,argv);
         else {usage();return 2;}
         return 0;

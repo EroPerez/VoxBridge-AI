@@ -1,7 +1,8 @@
 import {toBase64, decodePCM} from "./audio.js";
 
 const el = id => document.getElementById(id);
-const meeting = location.hash === "#meeting";
+const paired = location.hash === "#pair" || location.hash.startsWith("#pair=");
+const meeting = paired || location.hash === "#meeting";
 if (meeting) el("title").textContent = "Asistir a una reunión";
 if (navigator.mediaDevices?.getDisplayMedia) {
   el("source").add(new Option("Pestaña con audio", "tab"));
@@ -12,7 +13,7 @@ const permission = el("permission").textContent;
 function guide() {
   const menu = ["Configuración → Audio", "Configuración → Dispositivos", "Configuración → Audio"][el("platform").selectedIndex];
   el("steps").textContent = "En " + el("platform").value + ", abre " + menu +
-    " y elige VoxBridge_Translated como micrófono. Usa auriculares. Comprueba la entrada antes de quitar el silencio.";
+    " y elige como micrófono VoxBridge_Translated en Linux o la entrada del cable virtual seleccionado en Studio en Windows y macOS. Usa auriculares. Comprueba la entrada antes de quitar el silencio.";
 }
 el("platform").onchange = guide;
 el("output").onchange = () => {
@@ -236,9 +237,23 @@ el("start").onclick = async () => {
     session.timer = setTimeout(() => { if (session === current) stop("Terminó la sesión de escucha."); },1200000);
     el("intro").textContent = [el("direction").selectedOptions[0].textContent,
       el("source").selectedOptions[0].textContent, session.voice ? "Texto y voz" : "Subtítulos"].join(" · ");
-    if (send) el("intro").textContent = el("direction").selectedOptions[0].textContent + " · Micrófono del móvil → VoxBridge_Translated";
+    if (send) el("intro").textContent = el("direction").selectedOptions[0].textContent + " · Micrófono del móvil → Entrada de la reunión";
     state(send ? "Emitiendo" : "Escuchando",true);
   } catch (error) {
     if (session === current) stop(error.name === "NotAllowedError" ? "No se autorizó el audio." : "No se pudo iniciar el audio. Comprueba los permisos y la fuente.");
   }
 };
+
+if (paired) {
+  const invitation = location.hash.slice(6);
+  history.replaceState(null, "", location.pathname);
+  el("setup").hidden = el("start").hidden = true;
+  import("./pair.js").then(({connect}) => connect(invitation, leave, () => !!current))
+    .catch(() => { el("notice").textContent = "No se pudo abrir la conexión al PC."; });
+}
+
+// A second QR opened in this tab changes only the fragment. Reinitialize
+// the page so the old grant is released and the new invitation is claimed.
+window.addEventListener("hashchange", () => {
+  if (/^#pair=[\w-]{43}$/.test(location.hash)) location.reload();
+});

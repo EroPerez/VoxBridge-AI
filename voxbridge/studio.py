@@ -17,6 +17,7 @@ import shutil
 import re
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -55,7 +56,7 @@ SIGNALING_TOKEN = "signaling-admin.token"
 
 def signaling_installed() -> bool:
     """The optional mobile-call server needs aiohttp (locks/signaling.txt)."""
-    return importlib.util.find_spec("aiohttp") is not None
+    return all(importlib.util.find_spec(name) is not None for name in ("aiohttp","segno","zeroconf"))
 
 
 def lan_ip():
@@ -416,6 +417,8 @@ class Session:
         self.started = None
         self.events = deque(maxlen=500)
         self.sequence = 0
+        self.mobile_id = ""
+        self.mobile_route = {}
         self.call_routes = None
         self.previous_output = None
         self.previous_input = None
@@ -494,6 +497,10 @@ class Session:
                 raise ValueError("Stop the current operation first")
             if action == "start" and data.get("record"):
                 self.prepare_recording(data)
+            self.mobile_id = secrets.token_urlsafe(16)
+            self.mobile_route = dict(enabled=data.get("captions") is True,
+                                     mine=data.get("mine"), theirs=data.get("theirs"),
+                                     listen=data.get("sessionMode") == "listen")
             self.events.clear()
             self.call_routes = None
             self.levels = None
@@ -831,6 +838,12 @@ class Server(ThreadingHTTPServer):
         self.signaling_child = None
         self.signaling_thread = None
         self.signaling_meta = {}
+        self.mobile_passes = {}
+        self.pair_worker = None
+        self.pair_view = {}
+        self.shared_session = ""
+        self.mobile_profile = ""
+        self.mobile_profiles = []
         self.signaling_admin = ""
         self.signaling_errors = deque(maxlen=8)
         self.signaling_error = ""
@@ -1023,6 +1036,10 @@ class Server(ThreadingHTTPServer):
                       "error": None if running else (self.signaling_error or None),
                       "lanIp": lan_ip()}
             result.update(self.signaling_meta)
+            self.mobile_passes = {k:v for k,v in self.mobile_passes.items()
+                                  if running and v["until"] > time.monotonic()}
+            result["passes"] = [{"id":k,"kind":v["kind"],"expires":v["expires"]}
+                                for k,v in self.mobile_passes.items()]
         return result
 
     def start_signaling(self, data):
@@ -1057,15 +1074,42 @@ class Server(ThreadingHTTPServer):
                                      "Instálala desde la tarjeta de Servidor local (locks/cert.txt).")
                 cert, key, ca = (str(path) for path in local_certificates(address))
         inference = data.get("inference") or ""
-        if inference:
-            if inference not in CONFIGS:
+        microphone = data.get("meetingMic") is True
+        cable = None
+        if microphone and (not inference or address.is_loopback):
+            raise ValueError("El micrófono móvil requiere acceso por red local y un perfil local")
+        if microphone and sys.platform in ("win32", "darwin"):
+            cable = next((d for d in list_devices()["sinks"] if str(d["id"]) == data.get("meetingOutput")
+                          and d["name"] == data.get("meetingLabel")
+                          and re.search(r"blackhole|vb.audio|cable input|voicemeeter|loopback|virtual cable",
+                                        d["name"], re.I)), None)
+            if not cable:
+                raise ValueError("Selecciona una salida de cable virtual disponible y vuelve a intentarlo")
+        extra = data.get("extraProfile") or ""
+        if extra and (not inference or extra == inference or address.is_loopback):
+            raise ValueError("Selecciona dos perfiles locales distintos y activa la red local")
+        profiles = []
+        for name in (inference, extra):
+            if not name:
+                continue
+            if name not in CONFIGS:
                 raise ValueError("Selecciona un perfil conocido")
-            cfg, _ = load_config(ROOT / CONFIGS[inference])
-            if cfg.get("profile") == "hybrid":
+            cfg, _ = load_config(ROOT / CONFIGS[name])
+            if cfg.get("profile", "local") != "local":
                 raise ValueError("El procesamiento privado requiere un perfil local, no híbrido")
+            tts = cfg.get("tts") or {}
+            voices = [f"{lang.upper()} · {Path(value).stem}" for lang, value in
+                      (tts.get("voices") or {}).items() if isinstance(value, str) and lang in ("en","es")]
+            profiles.append(" · ".join([name, str(tts.get("provider", "")), *voices]))
         with self.signaling_lock:
             if self.signaling_child is not None and self.signaling_child.poll() is None:
                 raise ValueError("El servidor de llamadas ya está en ejecución")
+            self.mobile_passes.clear()
+            self.pair_worker = None
+            self.pair_view = {}
+            self.shared_session = ""
+            self.mobile_profiles = profiles
+            self.mobile_profile = profiles[0] if profiles else ""
             self._remove_signaling_token()
             token_path = ROOT / SIGNALING_TOKEN
             token = secrets.token_urlsafe(48)
@@ -1081,6 +1125,14 @@ class Server(ThreadingHTTPServer):
                 cmd += ["--ca-pem", ca]
             if inference:
                 cmd += ["--inference-config", str(ROOT / CONFIGS[inference])]
+            if extra:
+                cmd += ["--extra-profile", str(ROOT / CONFIGS[extra])]
+            if inference and data.get("discover") is True and not address.is_loopback:
+                cmd.append("--discover")
+            if microphone:
+                cmd.append("--meeting-mic")
+                if cable:
+                    cmd += ["--meeting-output", str(cable["id"]), cable["name"]]
             self.signaling_errors.clear()
             self.signaling_error = ""
             child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.DEVNULL,
@@ -1090,9 +1142,11 @@ class Server(ThreadingHTTPServer):
             self.signaling_thread.start()
             self.signaling_child = child
             self.signaling_admin = token
-            scheme = "http" if address.is_loopback else "https"
+            scheme = "https" if cert else "http"
             origin = f"{scheme}://{address}:{port}"
             self.signaling_meta = {"port": port, "bind": str(address), "origin": origin,
+                                   "meetingMic": microphone, "inference": inference,
+                                   "mobileAccess": bool(inference and not address.is_loopback),
                                    "caUrl": origin + "/ca.crt" if ca else None,
                                    "url": f"{origin}/mobile/"}
         return self.signaling_status()
@@ -1132,6 +1186,162 @@ class Server(ThreadingHTTPServer):
             except subprocess.TimeoutExpired:
                 child.kill()
 
+    def _sync_devices(self):
+        # The Studio WebView may throttle timers while a meeting is in front.
+        # Keep this worker separate from the desktop audio watchdog.
+        while not self.closed_event.wait(0.8):
+            with self.signaling_lock:
+                if self.pair_worker is not threading.current_thread() or not self.signaling_admin:
+                    return
+            try:
+                view = self.pair({"op": "sync"}, background=True)
+            except ValueError:
+                view = {"error": "No se pudo actualizar la lista de móviles."}
+            with self.signaling_lock:
+                if self.pair_worker is not threading.current_thread():
+                    return
+                self.pair_view = view
+                if not view.get("error") and not view.get("invited") and not view.get("devices"):
+                    self.pair_worker = None
+                    return
+
+    def pair(self, data, background=False):
+        op = data.get("op")
+        if op not in ("sync", "invite", "approve", "cancel", "revoke"):
+            raise ValueError("Operación de vinculación desconocida")
+        with self.signaling_lock:
+            self._reap_signaling()
+            meta, admin = self.signaling_meta, self.signaling_admin
+            if not admin or not meta.get("mobileAccess"):
+                raise ValueError("Activa un perfil local y el acceso por red")
+            if op == "sync":
+                if background and self.pair_worker is not threading.current_thread():
+                    raise ValueError("El servidor ha cambiado")
+                if not background:
+                    if self.pair_view.get("error"):
+                        raise ValueError(self.pair_view["error"])
+                    return self.pair_view or {"devices": [], "active": "", "invited": False}
+            profile = self.mobile_profile
+            profiles = self.mobile_profiles or [profile]
+            share = self.shared_session
+        with self.session.lock:
+            session = self.session.mobile_id if self.session.status == "active" else ""
+            if op == "approve" and data.get("session") != session:
+                raise ValueError("La sesión ha cambiado. Revisa los permisos de nuevo.")
+            route = self.session.mobile_route
+            if op == "approve" and "captions" in (data.get("scopes") or []) and not route.get("enabled"):
+                raise ValueError("Activa los subtítulos al iniciar la sesión")
+            payload = dict(id=data.get("id", ""), scopes=data.get("scopes"), profile=profile,
+                           profiles=profiles, route=route, sequence=self.session.sequence,
+                           session=session, captions=[])
+            if op == "sync" and session and session == share and route.get("enabled"):
+                latest = {}
+                lines = []
+                for event in self.session.events:
+                    if event["kind"] not in ("caption", "partial"):
+                        continue
+                    channel = event["channel"]
+                    latest[channel] = event
+                    if event["kind"] == "caption":
+                        lines.append(event)
+                lines = lines[-8:] + [e for e in latest.values() if e["kind"] == "partial"]
+                for e in sorted(lines, key=lambda row: row["id"]):
+                    payload["captions"].append(dict(id=e["id"], channel=e["channel"], time=e["time"],
+                        partial=e["kind"] == "partial", original=e.get("original", e.get("text", "")),
+                        translated=e.get("translated", "")))
+        ca = ROOT / "certs/local-ca.pem" if meta.get("caUrl") else None
+        try:
+            context = ssl.create_default_context(cafile=str(ca) if ca else None)
+            conn = http.client.HTTPSConnection(meta["bind"], meta["port"], timeout=4, context=context)
+            try:
+                conn.request("POST", "/pair/" + op, json.dumps(payload, ensure_ascii=False).encode(),
+                             {"Authorization":"Bearer " + admin, "Content-Type":"application/json"})
+                response = conn.getresponse()
+                if response.status != 200:
+                    raise ValueError("Solicitud caducada o permisos no disponibles")
+                result = json.loads(response.read(16384))
+            finally:
+                conn.close()
+        except (OSError, http.client.HTTPException, json.JSONDecodeError):
+            raise ValueError("No se pudo contactar con el servidor móvil por HTTPS") from None
+        with self.signaling_lock:
+            if admin != self.signaling_admin:
+                raise ValueError("El servidor ha cambiado")
+            if op == "invite":
+                # Replace a worker that may be publishing a final empty snapshot.
+                self.pair_worker = threading.Thread(target=self._sync_devices, daemon=True)
+                self.pair_worker.start()
+            if op == "sync":
+                if self.pair_worker is not threading.current_thread():
+                    raise ValueError("El servidor ha cambiado")
+                self.shared_session = session if result.get("share") else ""
+        if op == "invite":
+            try:
+                import segno
+            except ImportError:
+                raise ValueError("Actualiza las dependencias de locks/signaling.txt") from None
+            url = meta["origin"] + "/mobile/listen.html#pair=" + result["token"]
+            return dict(url=url, qr=segno.make_qr(url).png_data_uri(scale=5))
+        if op == "sync" and session and result.get("stop"):
+            with self.session.lock:
+                if session == self.session.mobile_id and self.session.status == "active":
+                    self.session.stop()
+        return result
+
+    def mobile_pass(self, data, revoke=False):
+        """Exchange a Studio action for a scoped pass. Never return the admin token."""
+        if not isinstance(data, dict) or data.get("consent") is not True:
+            raise ValueError("Confirma la operación del pase")
+        with self.signaling_lock:
+            self._reap_signaling()
+            meta = self.signaling_meta
+            admin = self.signaling_admin
+            if not admin or not meta.get("mobileAccess"):
+                raise ValueError("Inicia el servidor en la red local con un perfil de traducción")
+            if revoke:
+                identifier = data.get("id")
+                if not isinstance(identifier, str) or identifier not in self.mobile_passes:
+                    raise ValueError("Pase desconocido o caducado")
+                path = "/rooms/" + identifier
+            else:
+                kind = data.get("kind")
+                if kind not in ("listener","mic") or (kind == "mic" and not meta.get("meetingMic")):
+                    raise ValueError("El servidor no admite este tipo de pase")
+                path = "/listeners" if kind == "listener" else "/meeting-mics"
+            ca = ROOT / "certs/local-ca.pem" if meta.get("caUrl") else None
+            try:
+                context = ssl.create_default_context(cafile=str(ca) if ca else None)
+                conn = http.client.HTTPSConnection(meta["bind"], meta["port"], timeout=8, context=context)
+                try:
+                    conn.request("DELETE" if revoke else "POST", path,
+                                 headers={"Authorization":"Bearer " + admin})
+                    response = conn.getresponse()
+                    if response.status != (200 if revoke else 201):
+                        raise ValueError("El servidor rechazó la operación del pase")
+                    result = json.loads(response.read(16384))
+                finally:
+                    conn.close()
+            except (OSError, http.client.HTTPException, json.JSONDecodeError):
+                raise ValueError("Comprueba que el servidor esté listo y su certificado sea válido") from None
+            if not isinstance(result, dict):
+                raise ValueError("Respuesta de pase no válida")
+            if revoke:
+                if result.get("closed") is not True:
+                    raise ValueError("No se pudo confirmar la revocación")
+                self.mobile_passes.pop(identifier)
+                return {"revoked": True}
+            identifier = result.get("room")
+            credentials = result.get("credentials")
+            secret = credentials.get(kind) if isinstance(credentials, dict) else None
+            ttl = result.get("expires_in")
+            if (not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{32}", identifier)
+                    or not isinstance(secret, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{43}",secret)
+                    or type(ttl) is not int or not 1 <= ttl <= 1200):
+                raise ValueError("Respuesta de pase no válida")
+            expires = int(time.time()) + ttl
+            self.mobile_passes[identifier] = dict(kind=kind, until=time.monotonic()+ttl, expires=expires)
+            return {"id":identifier,"pass":identifier+"."+secret,"expires":expires}
+
     def create_room(self):
         """Create a call room on the running signaling server (UI-only flow)."""
         with self.signaling_lock:
@@ -1147,9 +1357,10 @@ class Server(ThreadingHTTPServer):
         # The child needs a few seconds to import and bind after start.
         deadline = time.monotonic() + 10
         raw = None
+        tls = ssl.create_default_context(cafile=str(ROOT / "certs/local-ca.pem")) if meta.get("caUrl") else None
         while raw is None:
             try:
-                with urllib.request.urlopen(request, timeout=10) as response:
+                with urllib.request.urlopen(request, timeout=10, context=tls) as response:
                     raw = response.read(16384)
             except urllib.error.HTTPError as exc:
                 raise ValueError("El servidor de llamadas rechazó la creación de la sala (HTTP %s)." % exc.code) from exc
@@ -1212,7 +1423,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(content)
         except (BrokenPipeError, ConnectionResetError):
@@ -1361,6 +1572,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.server.start_signaling(data))
             if action == "signaling-stop":
                 return self.reply(200, self.server.stop_signaling())
+            if action == "pair":
+                return self.reply(200, self.server.pair(data))
+            if action in ("mobile-pass","mobile-revoke"):
+                return self.reply(200, self.server.mobile_pass(data, revoke=action == "mobile-revoke"))
             if action == "signaling-room":
                 return self.reply(200, self.server.create_room())
             if action == "signaling-install":

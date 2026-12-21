@@ -247,6 +247,11 @@ async function refreshDevices(){
  if(discovering)return;discovering=true;$("refresh").disabled=true;$("device-status").textContent="Detectando dispositivos de audio…";
  try{
   const devices=await api("devices");available=devices;
+  const cable=$("meeting-output"),selected=cable.value;
+  cable.replaceChildren(new Option("Selecciona un cable instalado",""));
+  for(const d of devices.sinks)if(/blackhole|vb.audio|cable input|voicemeeter|loopback|virtual cable/i.test(d.name)){
+   const opt=new Option(d.name,String(d.id));opt.selected=String(d.id)===selected;cable.add(opt);
+  }
   populate("mic",devices.sources,true);populate("headphones",devices.sinks,true);
   populate("call-speaker",info?.platform==="darwin"?devices.sources:devices.sinks);populate("send",devices.sinks);
   $("device-status").textContent=devices.sources.length+" entradas · "+devices.sinks.length+" salidas disponibles";
@@ -1440,12 +1445,190 @@ function showSignalingError(message){
  box.textContent=message||"";
  box.hidden=!message;
 }
+let passTimer, passBusy=false;
+function clearPass(){
+ clearTimeout(passTimer);
+ $("mobile-secret").textContent="";
+ $("mobile-ticket").hidden=true;
+}
+$("mobile-hide").onclick=clearPass;
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearPass();});
+$("mobile-copy").onclick=async()=>{
+ try{
+  await navigator.clipboard.writeText($("mobile-secret").textContent);
+  clearPass();
+  $("mobile-feedback").textContent="Pase copiado. Compártelo solo con tu dispositivo.";
+ }catch{$("mobile-feedback").textContent="Selecciona el pase y cópialo manualmente.";}
+};
+// Dispositivos autorizados
+let pairUrl="",pairUntil=0,pairBusy=false,pairEnabled=false,pairMic=false,pairVersion="";
+const permissions={listener:"Traducir con el perfil y las voces del PC",mic:"Enviar voz al micrófono virtual",captions:"Ver nuevos subtítulos de esta sesión",stop:"Detener esta sesión"};
+function hideInvite(){
+ pairUrl="";pairUntil=0;
+ $("pair-card").hidden=true;
+ $("pair-qr").removeAttribute("src");
+}
+function drawDevices({devices,active,invited,canCaption}){
+ if(pairUntil&&!invited&&devices.some(d=>!d.scopes.length))hideInvite();
+ const version=JSON.stringify([active,canCaption,pairMic,devices.map(d=>[d.id,d.scopes])]);
+ for(const entry of devices){
+  const remaining=document.getElementById("remaining-"+entry.id);
+  if(remaining)remaining.textContent=entry.scopes.length?Math.ceil(entry.seconds/60)+" min restantes":entry.seconds+" s";
+ }
+ if(version===pairVersion)return;
+ pairVersion=version;
+ const list=$("pair-list");
+ list.replaceChildren();
+ for(const device of devices){
+  const card=document.createElement("section"),title=document.createElement("strong");
+  const pending=!device.scopes.length;
+  card.className=pending?"paired-device":"paired-device linked";
+  title.textContent=(pending?"¿Coincide el código? ":"Móvil · ")+device.code;
+  const remaining=document.createElement("small");
+  remaining.id="remaining-"+device.id;
+  remaining.textContent=pending?device.seconds+" s":Math.ceil(device.seconds/60)+" min restantes";
+  const head=document.createElement("div");
+  head.className="device-head";
+  head.append(title,remaining);
+  card.append(head);
+  if(pending&&active&&!canCaption){
+   const note=document.createElement("small");
+   note.textContent="Los subtítulos están desactivados en esta sesión.";
+   card.append(note);
+  }
+  const scopes=new Set();
+  for(const [key,label] of Object.entries(permissions)){
+   if(pending&&key==="captions"&&!canCaption)continue;
+   if(pending?((key==="mic"&&!pairMic)||(["captions","stop"].includes(key)&&!active)):!device.scopes.includes(key))continue;
+   const line=document.createElement("label");
+   line.className="check";
+   if(pending){
+    const box=document.createElement("input");box.type="checkbox";
+    box.onchange=()=>box.checked?scopes.add(key):scopes.delete(key);
+    line.append(box);
+   }
+   line.append(label);card.append(line);
+  }
+  const actions=document.createElement("div");actions.className="server-actions";
+  if(pending){
+   const approve=document.createElement("button");approve.className="primary";approve.type="button";approve.textContent="Coincide, autorizar";
+   approve.onclick=()=>{
+    if(!scopes.size){$("pair-feedback").textContent="Selecciona al menos un permiso.";return;}
+    pairAction({op:"approve",id:device.id,session:active,scopes:[...scopes]});
+   };
+   actions.append(approve);
+  }
+  const remove=document.createElement("button");remove.className="secondary";remove.type="button";
+  remove.textContent=pending?"Rechazar":"Revocar acceso";
+  remove.onclick=()=>pairAction({op:"revoke",id:device.id});
+  actions.append(remove);card.append(actions);list.append(card);
+ }
+}
+let inviteBusy=false;
+async function pairAction(body){
+ if(!pairEnabled)return;
+ const changingInvite=body.op==="invite"||body.op==="cancel";
+ if(changingInvite){
+  if(inviteBusy)return;
+  inviteBusy=true;
+  $("pair-create").disabled=$("pair-cancel").disabled=true;
+  if(body.op==="invite")hideInvite();
+ }
+ if(body.op==="sync"&&pairBusy)return;
+ if(body.op==="sync")pairBusy=true;
+ try{
+  const currentUrl=pairUrl;
+  const result=await api("pair",body);
+  if(!pairEnabled)return;
+  if(body.op==="sync"){if(currentUrl===pairUrl)drawDevices(result);return;}
+  if(body.op==="invite"&&!document.hidden){
+   pairUrl=result.url;pairUntil=Date.now()+90000;
+   $("pair-qr").src=result.qr;$("pair-card").hidden=false;
+   $("pair-time").textContent="Un solo uso · 90 s";
+  }else if(body.op==="cancel"||body.op==="approve")hideInvite();
+  $("pair-feedback").textContent=body.op==="approve"?"Móvil autorizado.":body.op==="revoke"?"Acceso retirado.":"";
+ }catch(e){$("pair-feedback").textContent=e.message;}
+ finally{
+  if(body.op==="sync")pairBusy=false;
+  if(changingInvite){
+   inviteBusy=false;
+   $("pair-create").disabled=$("pair-cancel").disabled=false;
+  }
+ }
+}
+$("pair-create").onclick=()=>pairAction({op:"invite"});
+$("pair-cancel").onclick=()=>pairAction({op:"cancel"});
+$("pair-copy").onclick=async()=>{
+ try{await navigator.clipboard.writeText(pairUrl);$("pair-feedback").textContent="Enlace copiado. Úsalo solo en tu móvil.";}
+ catch{$("pair-feedback").textContent="No se pudo copiar. Escanea el código QR.";}
+};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)hideInvite();});
+setInterval(()=>{
+ if(!pairEnabled)return;
+ if(pairUntil){
+  const seconds=Math.ceil((pairUntil-Date.now())/1000);
+  if(seconds<=0)hideInvite();
+  else $("pair-time").textContent="Un solo uso · "+seconds+" s";
+ }
+ pairAction({op:"sync"});
+},1200);
+function renderPasses(sig){
+ $("mobile-mic-option").hidden=!info?.live;
+ $("mobile-mic").onchange=()=>{$("meeting-cable").hidden=!$("mobile-mic").checked||!["darwin","win32"].includes(info?.platform);};
+ $("mobile-mic").onchange();
+ $("mobile-access").hidden=!(sig.running&&sig.mobileAccess);
+ pairEnabled=!$("mobile-access").hidden;pairMic=!!sig.meetingMic;
+ if(!pairEnabled){hideInvite();pairVersion="";$("pair-list").replaceChildren();}
+ $("mobile-send").hidden=!sig.meetingMic;
+ if($("mobile-access").hidden)clearPass();
+ const list=$("mobile-passes");
+ list.replaceChildren();
+ for(const entry of sig.passes||[]){
+  const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");
+  const kind=entry.kind==="mic"?"Micrófono":"Escucha";
+  row.className="server-actions";
+  name.textContent=kind+" · "+entry.id.slice(0,6)+" · Caduca a las "+new Date(entry.expires*1000).toLocaleTimeString();
+  button.type="button";button.className="secondary";button.textContent="Revocar";
+  button.setAttribute("aria-label","Revocar "+kind+" "+entry.id.slice(0,6));
+  button.onclick=()=>changePass(entry.kind,entry.id);
+  row.append(name,button);list.append(row);
+ }
+}
+async function changePass(kind,id){
+ if(passBusy)return;
+ const mic=kind==="mic";
+ const ok=await askConfirmation({
+  title:id?"¿Revocar el pase "+id.slice(0,6)+"?":mic?"¿Permitir el envío de voz al PC?":"¿Permitir la escucha desde el móvil?",
+  description:id?"El pase dejará de funcionar y se cerrará su conexión.":mic?"Quien tenga este pase podrá enviar voz traducida al micrófono virtual del PC durante 20 minutos.":"El pase permite traducir audio con los modelos de este equipo durante 20 minutos.",
+  accept:id?"Revocar":"Crear pase"
+ });
+ if(!ok||passBusy)return;
+ passBusy=true;clearPass();
+ try{
+  const result=await api(id?"mobile-revoke":"mobile-pass",id?{id,consent:true}:{kind,consent:true});
+  await refreshServer();
+  if(!id&&!document.hidden&&!$("mobile-access").hidden){
+   $("mobile-secret").textContent=result.pass;
+   $("mobile-ticket").hidden=false;
+   passTimer=setTimeout(clearPass,60000);
+  }
+  $("mobile-feedback").textContent=id?"Pase revocado.":"Pase creado.";
+ }catch(e){$("mobile-feedback").textContent=e.message;}
+ finally{passBusy=false;}
+}
+$("mobile-listener").onclick=()=>changePass("listener");
+$("mobile-send").onclick=()=>changePass("mic");
 function signalingUi(sig){
+ renderPasses(sig);
  $("signaling-tag").textContent=sig.installed?(sig.running?"En ejecución":"Detenido"):"No instalado";
  $("signaling-install").hidden=!!sig.installed;
  $("signaling-form").hidden=!sig.installed||!!sig.running;
  $("signaling-running").hidden=!sig.running;
  if(!sig.running)$("room-result").hidden=true;
+ $("pair-address").hidden=!(sig.running&&sig.origin?.startsWith("https://"));
+ $("pair-origin").textContent=sig.origin||"";
+ $("pair-trust").hidden=!sig.caUrl;
+ $("signaling-ca-status").textContent="";
  $("signaling-url").textContent=sig.running?(sig.url||""):"";
  if(sig.running&&!$("signaling-bind").value.trim()&&sig.lanIp)$("signaling-bind").value=sig.lanIp;
  showSignalingError(sig.error||"");
@@ -1457,6 +1640,10 @@ async function signalingAction(action,body){
  catch(e){showSignalingError(e.message);}
  finally{$("signaling-start").disabled=false;}
 }
+$("pair-origin-copy").onclick=async()=>{
+ try{await navigator.clipboard.writeText($("pair-origin").textContent);$("pair-address-status").textContent="Dirección copiada.";}
+ catch{$("pair-address-status").textContent="Selecciona la dirección para copiarla.";}
+};
 function populateSignalingProfiles(){
  const select=$("signaling-inference");
  const previous=select.value;
@@ -1466,6 +1653,15 @@ function populateSignalingProfiles(){
   select.append(new Option(profileName(id),id));
  }
  if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
+ const extra=$("pair-extra");
+ select.onchange=()=>{
+  const current=extra.value;
+  extra.replaceChildren(new Option("Solo el perfil principal",""));
+  for(const opt of select.options)if(opt.value&&opt.value!==select.value)extra.add(new Option(opt.text,opt.value));
+  if([...extra.options].some(o=>o.value===current))extra.value=current;
+  extra.disabled=!select.value;
+ };
+ select.onchange();
 }
 async function refreshServer(){
  try{
@@ -1489,14 +1685,14 @@ $("server-copy").onclick=async()=>{
 $("signaling-expose").onchange=()=>{$("signaling-tls").hidden=!$("signaling-expose").checked;};
 $("signaling-start").onclick=()=>{
  const expose=$("signaling-expose").checked;
- const body={port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
+ const body={meetingOutput:$("meeting-output").value,meetingLabel:$("meeting-output").selectedOptions[0]?.text,discover:$("pair-discover").checked,meetingMic:$("mobile-mic").checked,port:Number(value("signaling-port")),inference:value("signaling-inference")||undefined};
  if(expose){
-  body.expose=true;body.bind=value("signaling-bind").trim();
+  body.expose=true;body.extraProfile=value("pair-extra");body.bind=value("signaling-bind").trim();
   if(!body.bind){showSignalingError("Completa la dirección IPv4 del equipo.");return;}
  }
  signalingAction("signaling-start",body);
 };
-$("signaling-stop").onclick=()=>signalingAction("signaling-stop",{});
+$("signaling-stop").onclick=()=>{clearPass();$("mobile-mic").checked=false;signalingAction("signaling-stop",{});};
 $("signaling-install-run").onclick=async()=>{
  const status=$("signaling-install-status");
  status.textContent="Instalando…";

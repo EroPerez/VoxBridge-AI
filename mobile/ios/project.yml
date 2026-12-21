@@ -7,6 +7,12 @@ targets:
     type: application
     platform: iOS
     sources: [VoxBridge]
+    info:
+      path: Generated/Info.plist
+      properties:
+        NSBonjourServices: ["_voxbridge._tcp"]
+        NSLocalNetworkUsageDescription: Busca tu PC de VoxBridge en la red local.
+        NSMicrophoneUsageDescription: VoxBridge necesita el micrófono para la llamada autorizada.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.voxbridge.mobile
