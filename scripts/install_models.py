@@ -10,6 +10,7 @@ import sys
 import sysconfig
 import tempfile
 import shutil
+import ssl
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -70,6 +71,24 @@ def license_records(stage):
     return records
 
 
+def tls_context():
+    """HTTPS context for urllib: certifi's CA bundle plus the system store.
+
+    urllib alone trusts only certificates already present in the OS store.
+    On Windows that store is filled lazily, so a valid server chain can fail
+    with CERTIFICATE_VERIFY_FAILED. Hugging Face downloads already use certifi
+    through requests; the OPUS download now does too. Verification stays on,
+    and corporate proxy CAs installed in the system store are still trusted.
+    """
+    try:
+        import certifi
+        context = ssl.create_default_context(cafile=certifi.where())
+        context.load_default_certs()
+        return context
+    except (ImportError, OSError):
+        return ssl.create_default_context()
+
+
 def download_archive(pair, url, expected, archive):
     print(f"Downloading translation {pair}: {url}", flush=True)
     if archive.is_symlink():
@@ -79,7 +98,7 @@ def download_archive(pair, url, expected, archive):
         return
     request = urllib.request.Request(url, headers={"Range": f"bytes={offset}-"}) if offset else url
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=60, context=tls_context()) as response:
             final = urllib.parse.urlparse(response.geturl())
             if final.scheme != "https" or final.hostname != "object.pouta.csc.fi":
                 raise RuntimeError("Unexpected OPUS download destination")
