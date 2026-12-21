@@ -79,10 +79,22 @@ class ReleaseRuntimeTests(unittest.TestCase):
         self.assertEqual(freeze_exclusions(True), ["tensorflow"])
         flags = clone_flags(True)
         self.assertEqual(clone_flags(False), [])
-        for package in ("torch", "torchaudio", "torchcodec", "TTS"):
+        # The rc.9 clone bundle shipped partial directories for Coqui's
+        # transitive dependencies (namespace packages at runtime); the whole
+        # runtime closure must be collected explicitly.
+        for package in ("torch", "torchaudio", "torchcodec", "TTS", "numpy", "packaging",
+                        "typing-extensions", "transformers", "certifi", "regex", "soundfile",
+                        "monotonic-alignment-search", "coqui-tts-trainer", "torchgen"):
             self.assertIn(package, flags)
         self.assertIn("--collect-all", flags)
         self.assertIn("coqui-tts", flags)
+
+    def test_clone_stack_check_is_dispatchable(self):
+        self.assertIn("scripts.check_clone_stack", runtime.MODULES)
+        self.assertTrue(runtime.command("scripts.check_clone_stack")[1].endswith("scripts/check_clone_stack.py"))
+        with patch.object(runtime.sys, "frozen", True, create=True):
+            self.assertEqual(runtime.command("scripts.check_clone_stack"),
+                             [runtime.sys.executable, "--vb-run", "scripts.check_clone_stack"])
 
     def test_version_validation(self):
         for version in ("0.3.0", "1.0.0-rc.2"):
