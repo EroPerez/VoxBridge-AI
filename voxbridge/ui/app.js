@@ -1527,6 +1527,14 @@ $("history-enroll").onclick=async()=>{
   status.textContent="Perfil creado. La clave vive en el almacén seguro del sistema.";
  }catch(e){status.textContent="No se pudo crear: "+e.message;}
 };
+$("models-reveal").onclick=async()=>{
+ const status=$("models-reveal-status");
+ status.textContent="Abriendo…";
+ try{
+  await api("reveal-models",{});
+  status.textContent="Carpeta abierta en el explorador de archivos.";
+ }catch(e){status.textContent="No se pudo abrir: "+e.message;}
+};
 $("signaling-ca-copy").onclick=async()=>{
  const status=$("signaling-ca-status");
  try{

@@ -668,6 +668,14 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(command[command.index("--target") + 1],
                              str(Path(tmp) / "models/xtts"))
 
+    def test_reveal_models_opens_the_models_folder(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("voxbridge.studio.reveal_folder") as reveal:
+            with self.request("/api/reveal-models", {}):
+                pass
+        reveal.assert_called_once_with(Path(tmp) / "models")
+
     def test_history_enroll_creates_keyring_profile_from_the_ui(self):
         class Ring:
             def __init__(self):
