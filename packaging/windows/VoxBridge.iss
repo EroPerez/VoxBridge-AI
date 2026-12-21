@@ -1,6 +1,9 @@
 #ifndef AppVersion
   #define AppVersion "0.3.0"
 #endif
+#ifndef AppSuffix
+  #define AppSuffix ""
+#endif
 #ifndef AppArch
   #define AppArch "x64"
 #endif
@@ -19,7 +22,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 OutputDir=..\..\release-assets
-OutputBaseFilename=voxbridge-setup-{#AppVersion}-windows-{#AppArch}
+OutputBaseFilename=voxbridge-setup-{#AppVersion}-windows-{#AppArch}{#AppSuffix}
 SetupIconFile=..\icons\voxbridge.ico
 Compression=lzma2
 SolidCompression=yes
