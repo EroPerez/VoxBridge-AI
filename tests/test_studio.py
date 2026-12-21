@@ -627,7 +627,8 @@ class StudioTest(unittest.TestCase):
                              [sys.executable, "-m", "pip", "install"])
 
     def test_frozen_package_declines_the_clone_runtime_clearly(self):
-        with patch("voxbridge.studio.frozen", return_value=True):
+        with patch("voxbridge.studio.frozen", return_value=True), \
+                patch("voxbridge.studio.clone_runtime_available", return_value=False):
             for operation in ("clone-engine", "clone-model", "phoneme-engine", "phoneme-model"):
                 with self.subTest(operation=operation), self.assertRaises(HTTPError) as error:
                     self.request("/api/manage-models", {"operation": operation, "consent": True})
@@ -635,7 +636,19 @@ class StudioTest(unittest.TestCase):
 
     def test_info_reports_frozen(self):
         with self.request("/api/info") as response:
-            self.assertIn("frozen", json.load(response))
+            info = json.load(response)
+        self.assertIn("frozen", info)
+        self.assertIn("cloneRuntime", info)
+
+    def test_clone_variant_declines_engine_install_but_allows_model_consent(self):
+        with patch("voxbridge.studio.frozen", return_value=True), \
+                patch("voxbridge.studio.clone_runtime_available", return_value=True):
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/manage-models", {"operation": "clone-engine", "consent": True})
+            self.assertIn("ya incluye", json.loads(error.exception.read())["error"])
+            with self.assertRaises(HTTPError) as error:
+                self.request("/api/manage-models", {"operation": "clone-model"})
+            self.assertIn("licencia", json.loads(error.exception.read())["error"])
 
     def test_history_enroll_creates_keyring_profile_from_the_ui(self):
         class Ring:
