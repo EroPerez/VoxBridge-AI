@@ -875,17 +875,12 @@ class Server(ThreadingHTTPServer):
                                  "en docs/user-guide.md.")
             if data.get("consent") is not True:
                 raise ValueError("Confirma la descarga del modelo XTTS y su licencia")
-            from .model_studio import XTTS_MODEL, XTTS_REVISION
             target = ROOT / "models" / "xtts"
             target.parent.mkdir(parents=True, exist_ok=True)
             # Explicit, user-initiated download into a local dir (no runtime auto-download).
-            code = (
-                "from huggingface_hub import snapshot_download;"
-                f"snapshot_download(repo_id={XTTS_MODEL!r}, revision={XTTS_REVISION!r},"
-                f" local_dir={str(target)!r});"
-                "print('Downloading XTTS model: listo')"
-            )
-            cmd = [sys.executable, "-c", code]
+            # A child module keeps working inside the frozen executable, which has
+            # no interpreter for `python -c`.
+            cmd = child_command("voxbridge.clone_download", "--target", str(target))
         elif action == "clone-remove":
             target = ROOT / "models" / "xtts"
             if target.is_symlink() or not target.is_dir():

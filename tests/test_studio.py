@@ -650,6 +650,24 @@ class StudioTest(unittest.TestCase):
                 self.request("/api/manage-models", {"operation": "clone-model"})
             self.assertIn("licencia", json.loads(error.exception.read())["error"])
 
+    def test_clone_model_download_runs_through_a_child_module(self):
+        with patch("voxbridge.studio.subprocess.Popen") as popen:
+            with tempfile.TemporaryDirectory() as tmp, patch("voxbridge.studio.ROOT", Path(tmp)):
+                process = popen.return_value.__enter__.return_value
+                process.stdout = iter([])
+                process.wait.return_value = 0
+                with self.request("/api/manage-models",
+                                  {"operation": "clone-model", "consent": True}):
+                    pass
+                deadline = time.monotonic() + 5
+                while self.server.model_job["state"] == "running" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            self.assertEqual(self.server.model_job["state"], "done")
+            command = popen.call_args.args[0]
+            self.assertEqual(command[1:3], ["-m", "voxbridge.clone_download"])
+            self.assertEqual(command[command.index("--target") + 1],
+                             str(Path(tmp) / "models/xtts"))
+
     def test_history_enroll_creates_keyring_profile_from_the_ui(self):
         class Ring:
             def __init__(self):
