@@ -70,6 +70,17 @@ def lan_ip():
         return None
 
 
+def reveal_folder(path):
+    """Open a folder in the desktop file manager. User-initiated only; no shell."""
+    if sys.platform == "darwin":
+        cmd = ["open", str(path)]
+    elif sys.platform == "win32":
+        cmd = ["explorer", str(path)]
+    else:
+        cmd = ["xdg-open", str(path)]
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def certs_installed() -> bool:
     """Local TLS certificate generation needs cryptography (locks/cert.txt)."""
     return importlib.util.find_spec("cryptography") is not None
@@ -1245,7 +1256,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"pem": ca_path.read_text(encoding="utf-8")})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":
@@ -1356,6 +1367,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.server.install_signaling(data))
             if action == "cert-install":
                 return self.reply(200, self.server.install_cert_library(data))
+            if action == "reveal-models":
+                reveal_folder(ROOT / "models")
+                return self.reply(200, {"ok": True})
             if action == "history-enroll":
                 profile = data.get("profile")
                 if not isinstance(profile, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", profile):
