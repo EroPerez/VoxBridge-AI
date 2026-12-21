@@ -26,7 +26,13 @@ No sample transcript is shown inside a real call.
 ## Mobile home and server settings
 
 The Android and iOS launchers open on the home screen without network or
-microphone access. Choose **Configuración** to save a trusted HTTPS origin
+microphone access. The browser client has the same home: opening
+https://your-host:9443/mobile/ lists the four modes (**Llamada VoxBridge**,
+**Asistir a una reunión**, **Escuchar y traducir**, **Mi PC**) with the same
+navy launcher design, plus a **Configuración del servidor** card that shows
+the current address, copies it and offers the public certificate when the
+server uses the local authority. Nothing is stored on the phone. Choose
+**Configuración** in the native hosts to save a trusted HTTPS origin
 in application preferences. Saving does not test connectivity. If the first
 load fails — an untrusted local CA certificate, a stopped server or a wrong
 address — the host replaces the WebView with a clear error card ("Certificado
@@ -143,9 +149,10 @@ python scripts/create_mobile_room.py --server https://your-host:9443 \
 
 Share caller.json with the caller and callee.json with the callee by a
 trusted channel. Do not share the admin token. Open
-https://your-host:9443/mobile/ on each phone or use an app host. Enter the
-room ID, role and corresponding token, choose audio modes, grant the
-microphone and (if needed) both enable the private-processing consent.
+https://your-host:9443/mobile/ on each phone or use an app host, choose
+**Llamada VoxBridge** and enter the room ID, role and corresponding token,
+choose audio modes, grant the microphone and (if needed) both enable the
+private-processing consent.
 Room lifetime is 20 minutes including setup; no reconnect and no hidden
 recording. Leaving the room invalidates both credentials.
 

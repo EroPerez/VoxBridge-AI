@@ -45,6 +45,15 @@ class SignalingTest(AioHTTPTestCase):
         await a.send_json({"type":"audio","pcm":"data"})
         self.assertIn((await b.receive(timeout=3)).type,(WSMsgType.CLOSE,WSMsgType.CLOSED))
         await a.close();await b.close()
+    async def test_mobile_assets_serve_the_home_and_call_pages(self):
+        home=await self.client.get("/mobile/")
+        self.assertEqual(home.status,200)
+        body=await home.read()
+        self.assertIn(b"Llamada VoxBridge",body)
+        self.assertIn(b"listen.html#pair",body)
+        self.assertEqual((await self.client.get("/mobile/call.html")).status,200)
+        self.assertEqual((await self.client.get("/mobile/home.js")).status,200)
+        self.assertEqual((await self.client.get("/mobile/no-such-file")).status,404)
     async def test_ca_route_serves_only_the_public_certificate(self):
         self.assertEqual((await self.client.get("/ca.crt")).status,404)
         import tempfile

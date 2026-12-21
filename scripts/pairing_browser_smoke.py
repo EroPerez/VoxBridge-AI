@@ -43,7 +43,7 @@ def main():
         threading.Thread(target=loop.run_forever, daemon=True).start()
         port = asyncio.run_coroutine_threadsafe(start(), loop).result(10)
         origin = f"https://127.0.0.1:{port}"
-        server.signaling_meta = dict(bind="127.0.0.1", port=port, mobileAccess=True,
+        server.signaling_meta = dict(bind="127.0.0.1", port=port, mobileAccess=True, ready=True,
                                      origin=origin, caUrl=origin+"/ca.crt", url=origin+"/mobile/")
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:

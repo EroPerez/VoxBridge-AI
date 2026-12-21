@@ -223,7 +223,7 @@ class Signaling:
 
     async def mobile_asset(self,request):
         name=request.match_info.get("asset","index.html") or "index.html"
-        assets={"pair.js":"text/javascript","listen.html":"text/html","listen.css":"text/css","listen.js":"text/javascript","index.html":"text/html","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
+        assets={"pair.js":"text/javascript","listen.html":"text/html","listen.css":"text/css","listen.js":"text/javascript","index.html":"text/html","call.html":"text/html","home.js":"text/javascript","app.js":"text/javascript","audio.js":"text/javascript","capture.js":"text/javascript","style.css":"text/css"}
         if name not in assets:return self.reply({"error":"Not found"},404)
         path=Path(__file__).parent/"mobile"/name
         authority=request.host

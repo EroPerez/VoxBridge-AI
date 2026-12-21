@@ -91,7 +91,8 @@ and a VoxBridge host reachable over trusted TLS (see
    (`scripts/create_mobile_room.py`), start `voxbridge.signaling` with a
    certificate trusted by both devices.
 2. `gradle -p mobile/android assembleDebug` → install the debug APK via adb.
-3. Open `https://host:9443/mobile/` in the app host; enter room, role,
+3. In the app host choose **Llamada VoxBridge** (or open
+   `https://host:9443/mobile/call.html`); enter room, role,
    invitation token; grant microphone only for the chosen origin.
 4. Acceptance (F6-01): native permissions prompt once per chosen server and
    in-app duplex audio works (two devices, two-party call); background

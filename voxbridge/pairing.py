@@ -5,16 +5,22 @@ from dataclasses import dataclass, field
 from aiohttp import web
 
 
+# Grants approved as "hasta revocar" keep their transport rooms on a long
+# horizon; revoking the device detaches them in one critical section.
+UNLIMITED_HORIZON = 30 * 24 * 3600
+
+
 @dataclass
 class Device:
     token: str
     code: str
-    expires: float
+    expires: float | None
     scopes: list = field(default_factory=list)
     rooms: dict = field(default_factory=dict)
     session: str = ""
     after: int = 0
     stopping: bool = False
+    ttl: int | None = None
 
 
 class Pairing:
@@ -39,7 +45,7 @@ class Pairing:
         if self.invite and self.server.clock() >= self.invite[1]:
             self.invite = None
         for key, device in list(self.devices.items()):
-            if self.server.clock() >= device.expires:
+            if device.expires is not None and self.server.clock() >= device.expires:
                 await self.revoke(key)
         if self.server.clock() - self.updated > 5:
             self.snapshot = {}
@@ -51,7 +57,7 @@ class Pairing:
         if server.inference is None:
             return denied()
         action = request.match_info["action"]
-        admin = action in ("invite", "approve", "sync", "revoke", "cancel")
+        admin = action in ("invite", "approve", "sync", "revoke", "cancel", "renew")
         if admin and not server.authorized(request, server.admin):
             return denied()
         if admin:
@@ -77,12 +83,23 @@ class Pairing:
             if action == "revoke":
                 await self.revoke(key)
                 return reply({})
+            if action == "renew":
+                device = self.devices.get(key)
+                # Renewing only makes sense while the grant has a TTL; an
+                # "until revoked" grant never expires on its own.
+                if device is None or not device.scopes or device.ttl is None:
+                    return denied()
+                device.expires = now + device.ttl
+                return reply({})
             if action == "approve":
                 device = self.devices.get(key)
                 scopes = data.get("scopes")
                 allowed = ["listener", "captions", "stop"]
                 if server.meeting_mic is not None:
                     allowed.append("mic")
+                ttl = data.get("ttl", 1200)
+                if ttl is not None and (isinstance(ttl, bool) or ttl not in (1200, 3600)):
+                    return denied()
                 if (not device or device.scopes or not isinstance(scopes, list)
                         or not scopes or any(s not in allowed for s in scopes)):
                     return denied()
@@ -91,15 +108,17 @@ class Pairing:
                     return denied()
                 device.after = data["sequence"]
                 device.scopes = scopes
-                device.expires = now + 1200
+                device.ttl = ttl
+                device.expires = now + ttl if ttl is not None else None
                 return reply({})
             self.snapshot = data
             self.updated = now
             devices = []
             stop = False
             for key, device in self.devices.items():
-                devices.append(dict(id=key, code=device.code, scopes=device.scopes,
-                                    seconds=int(device.expires - now)))
+                devices.append(dict(id=key, code=device.code, scopes=device.scopes, ttl=device.ttl,
+                                    seconds=None if device.expires is None
+                                    else int(device.expires - now)))
                 if device.stopping and device.session == data["session"]:
                     stop = True
                 # A lost sync reply must not consume the request. Studio
@@ -145,7 +164,9 @@ class Pairing:
                               profiles=state.get("profiles", [state["profile"]]) if audio else [],
                               route=state.get("route", {}) if live and "captions" in device.scopes else {},
                               scopes=device.scopes, live=live,
-                              captions=captions, seconds=int(device.expires - now)))
+                              captions=captions, ttl=device.ttl,
+                              seconds=None if device.expires is None
+                              else int(device.expires - now)))
         if not state or action not in device.scopes:
             return denied()
         if action == "stop" and live:
@@ -156,13 +177,16 @@ class Pairing:
             if profile not in ("0", "1") or (profile == "1" and server.extra is None):
                 return denied()
             async with server.lock:
-                if self.devices.get(key) is not device or device.expires <= server.clock():
+                if (self.devices.get(key) is not device
+                        or (device.expires is not None and device.expires <= server.clock())):
                     return denied()
                 slot = action + profile
                 room_id = device.rooms.get(slot)
                 room = server.rooms.get(room_id)
                 if room is None:
-                    result = server.issue((action,), device.expires)
+                    horizon = device.expires if device.expires is not None \
+                        else server.clock() + UNLIMITED_HORIZON
+                    result = server.issue((action,), horizon)
                     if not result:
                         return reply({"error": "Servidor ocupado"}, 503)
                     room_id = device.rooms[slot] = result["room"]

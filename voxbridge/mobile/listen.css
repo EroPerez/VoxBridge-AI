@@ -69,7 +69,7 @@ summary {color:#66d5ff;cursor:pointer}
  #device :is(#pc-lines article strong,#pc-host,.pc-speaker,.pc-row>svg){color:#174a97}
  #device :is(#pc-stop,#pc-leave){color:#ad2541}
  body:has(#device:not([hidden])) :is(#state,#intro,#notice){color:#174a70}
- body:has(#device:not([hidden])) #setup{color:white}
+ body:has(#device:not([hidden])) #setup{color:#122342}
 }
 #device #pc-more{margin-left:auto}
 #pc-code:empty{display:none}
@@ -84,4 +84,20 @@ summary {color:#66d5ff;cursor:pointer}
  body:has(#device:not([hidden])) #state[data-state=idle]{background:white;color:#31486a}
  #device #pc-lang{background:#e2eafa;color:#123e76}
  #device #pc-tools{background:#f3f6fc}
+}
+
+/* Light theme for the rest of the listening page (form, results, guides). */
+@media(prefers-color-scheme:light){
+  #intro{color:#435675}
+  #setup label{color:#122342}
+  #setup .consent{border-top-color:#cddaea;color:#435675}
+  #key,#pc-link{color:#122342}
+  details,#phones{color:#52647e}
+  summary{color:#0987ff}
+  #notice{color:#8c1f2f}
+  #steps{background:#eef3fa;border-left-color:#0987ff;color:#435675}
+  #lines article{color:#435675}
+  #lines strong{color:#122342}
+  #state[data-state=active]{color:#026246}
+  #pc-lines{color:#435675}
 }

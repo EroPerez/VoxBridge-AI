@@ -131,7 +131,7 @@ async def main(screenshots=None):
             # A separate page captures setup without room credentials.
             if screenshots:
                 preview=await context.new_page()
-                await preview.goto(host+"/mobile/")
+                await preview.goto(host+"/mobile/call.html")
                 await preview.locator("#out").select_option("translate")
                 await preview.locator("#in").select_option("captions")
                 for width in (320,390,430):
@@ -140,7 +140,7 @@ async def main(screenshots=None):
                 await preview.close()
             a=await context.new_page();b=await context.new_page()
             for page,role,lang,other in ((a,"caller","en","en"),(b,"callee","en","en")):
-                await page.goto(host+"/mobile/")
+                await page.goto(host+"/mobile/call.html")
                 assert await page.locator("#hero").is_visible()
                 assert await page.locator("#session").is_hidden()
                 for width in (320,390,430):
