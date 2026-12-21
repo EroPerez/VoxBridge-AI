@@ -51,11 +51,19 @@ The desktop bundles are built `--onedir` (a folder with the runtime) and every
 package except the portable `.exe` is generated from it. The portable `.exe` is a
 separate PyInstaller `--onefile` build: it is one file, but it unpacks itself to a
 temporary folder on each launch, so it starts more slowly than the installed app.
-Manual runs also accept `clone_runtime`: an opt-in job builds a Linux x64 variant
-installer (`voxbridge-<version>-linux-x64-clone.rpm/.deb/.tar.gz`, artifact
-`release-linux-x64-clone`) bundling the optional Coqui XTTS clone stack; model
-weights are still downloaded on demand. Tag-triggered releases never include the
-variant. The Linux native window forces software rendering by default
+Every tag release also builds the XTTS clone variants, and manual runs build them
+when `clone_runtime` is set: separate installers bundling the optional Coqui XTTS
+clone stack for Linux x64 (`voxbridge-<version>-linux-x64-clone.rpm/.deb/.tar.gz`),
+Windows x64 (`voxbridge-setup-<version>-windows-x64-clone.exe` and
+`voxbridge-<version>-windows-x64-clone.zip`; there is no portable `-clone` .exe)
+and macOS Apple Silicon (`voxbridge-<version>-macos-arm64-clone.dmg/.zip`). The
+artifacts are `release-<platform>-clone`. Model weights are still downloaded on
+demand. macOS Intel has no clone variant because current torch publishes no
+wheels for it. These legs are best-effort: a failed leg drops only its own
+`-clone` files and the release job warns about it. GitHub rejects release assets
+of 2 GiB or more, so an oversized clone file is left out of the release with a
+warning and stays in the workflow artifacts.
+The Linux native window forces software rendering by default
 (`QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu`): QtWebEngine's GPU/Vulkan path
 blanked the window on some drivers; set the variable yourself to override.
 The clone variant collects Coqui's full transitive runtime closure
@@ -108,8 +116,8 @@ Default config and model storage: Linux ~/.local/share/voxbridge (or
 XDG_DATA_HOME), Windows %LOCALAPPDATA%/VoxBridge, macOS
 ~/Library/Application Support/VoxBridge. Upgrades never overwrite existing
 profiles or models. The optional Coqui XTTS voice cloning runtime is not
-included in this frozen distribution; use the documented source installation
-for that provider. No private audio or model weights are embedded.
+included in the standard packages; use the `-clone` variant of your platform or the
+documented source installation for that provider. No private audio or model weights are embedded.
 
 ## Mobile signing secrets
 
