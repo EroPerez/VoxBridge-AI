@@ -444,6 +444,71 @@ class StudioTest(unittest.TestCase):
             self.assertIn("local", json.loads(error.exception.read())["error"])
             popen.assert_not_called()
 
+    def test_signaling_inference_rejects_incomplete_profiles_before_spawning(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("voxbridge.studio.CONFIGS", {"glossary.example": "configs/glossary.example.json",
+                                                   "partial.example": "configs/partial.example.json"}), \
+                patch("voxbridge.studio.signaling_installed", return_value=True), \
+                patch("voxbridge.studio.subprocess.Popen") as popen:
+            (Path(tmp) / "configs").mkdir()
+            # Not a provider config at all: only a glossary mapping.
+            (Path(tmp) / "configs/glossary.example.json").write_text('{"en-es": {}}')
+            (Path(tmp) / "configs/partial.example.json").write_text(
+                '{"profile": "local", "asr": {"model": "../models/whisper-base"}}')
+            (Path(tmp) / "models/whisper-base").mkdir(parents=True)
+            for name in ("model.bin", "config.json", "tokenizer.json"):
+                (Path(tmp) / "models/whisper-base" / name).write_bytes(b"x")
+            for name, expected in (("glossary.example", "transcripción"),
+                                   ("partial.example", "traducción")):
+                with self.subTest(name=name), self.assertRaises(HTTPError) as error:
+                    self.request("/api/signaling-start", {"inference": name})
+                self.assertIn(expected, json.loads(error.exception.read())["error"])
+            popen.assert_not_called()
+            self.assertFalse((Path(tmp) / "signaling-admin.token").exists())
+
+    def test_info_lists_only_mobile_ready_configs(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("voxbridge.studio.ROOT", Path(tmp)), \
+                patch("voxbridge.studio.CONFIGS", {"ready.example": "configs/ready.example.json",
+                                                   "broken.example": "configs/broken.example.json",
+                                                   "cloud.example": "configs/cloud.example.json"}):
+            (Path(tmp) / "configs").mkdir()
+            (Path(tmp) / "configs/ready.example.json").write_text(json.dumps({
+                "profile": "local",
+                "asr": {"model": "../models/whisper-base"},
+                "translation": {"en-es": {"model": "../models/en-es/ct2"}},
+                "tts": {"provider": "piper", "voices": {"en": "../models/en.onnx"}}}))
+            (Path(tmp) / "configs/broken.example.json").write_text('{"profile": "local"}')
+            (Path(tmp) / "configs/cloud.example.json").write_text('{"profile": "hybrid"}')
+            (Path(tmp) / "models/whisper-base").mkdir(parents=True)
+            for name in ("model.bin", "config.json", "tokenizer.json"):
+                (Path(tmp) / "models/whisper-base" / name).write_bytes(b"x")
+            (Path(tmp) / "models/en-es/ct2").mkdir(parents=True)
+            (Path(tmp) / "models/en-es/ct2/model.bin").write_bytes(b"x")
+            (Path(tmp) / "models/en.onnx").write_bytes(b"x")
+            with self.request("/api/info") as response:
+                info = json.load(response)
+            self.assertEqual(info["mobile_configs"], ["ready.example"])
+
+    def test_mobile_actions_wait_until_the_server_is_ready(self):
+        # The child process needs minutes to load big profiles before the
+        # socket exists; pairing and passes must refuse with a clear message.
+        self.server.signaling_admin = "a" * 32
+        self.server.signaling_meta = dict(bind="192.168.1.5", port=9443, mobileAccess=True,
+                                          origin="https://192.168.1.5:9443", ready=False)
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/pair", {"op": "invite"})
+        self.assertIn("iniciando", json.loads(error.exception.read())["error"])
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/mobile-pass", {"kind": "listener", "consent": True})
+        self.assertIn("iniciando", json.loads(error.exception.read())["error"])
+        with self.request("/api/pair", {"op": "sync"}) as response:
+            self.assertEqual(json.load(response), {"devices": [], "active": "", "invited": False})
+        self.server.signaling_meta["ready"] = True
+        with self.request("/api/pair", {"op": "sync"}) as response:
+            self.assertEqual(json.load(response), {"devices": [], "active": "", "invited": False})
+
     def test_signaling_start_and_stop_manage_the_private_admin_token(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch("voxbridge.studio.ROOT", Path(tmp)), \
@@ -451,7 +516,18 @@ class StudioTest(unittest.TestCase):
                 patch("voxbridge.studio.lan_ip", return_value="192.168.1.50"), \
                 patch("voxbridge.studio.subprocess.Popen") as popen:
             (Path(tmp) / "configs").mkdir()
-            (Path(tmp) / "configs/installed.example.json").write_text('{"profile": "local"}')
+            (Path(tmp) / "configs/installed.example.json").write_text(json.dumps({
+                "profile": "local",
+                "asr": {"model": "../models/whisper-base"},
+                "translation": {"en-es": {"model": "../models/en-es/ct2"}},
+                "tts": {"provider": "piper", "voices": {"en": "../models/en.onnx"}}}))
+            models = Path(tmp) / "models"
+            (models / "whisper-base").mkdir(parents=True)
+            for name in ("model.bin", "config.json", "tokenizer.json"):
+                (models / "whisper-base" / name).write_bytes(b"x")
+            (models / "en-es" / "ct2").mkdir(parents=True)
+            (models / "en-es" / "ct2" / "model.bin").write_bytes(b"x")
+            (models / "en.onnx").write_bytes(b"x")
             child = popen.return_value
             state = {"dead": False}
             child.poll.side_effect = lambda: 0 if state["dead"] else None
@@ -511,7 +587,7 @@ class StudioTest(unittest.TestCase):
         admin = "z"*64
         identifier, secret = "a"*32, "b"*43
         self.server.signaling_admin = admin
-        self.server.signaling_meta = dict(mobileAccess=True, bind="192.168.1.5", port=9443)
+        self.server.signaling_meta = dict(mobileAccess=True, bind="192.168.1.5", port=9443, ready=True)
         with patch("voxbridge.studio.http.client.HTTPSConnection") as https:
             response = https.return_value.getresponse.return_value
             response.status = 201
@@ -566,6 +642,7 @@ class StudioTest(unittest.TestCase):
             urlopen.return_value = Response(payload)
             with self.request("/api/signaling-start", {"port": 19443}):
                 pass
+            self.server.signaling_meta["ready"] = True
             with self.request("/api/signaling-room", {}) as response:
                 room = json.load(response)
         self.assertEqual(room, {"room": "room-1", "expires_in": 1200,

@@ -1468,12 +1468,32 @@ function hideInvite(){
  $("pair-card").hidden=true;
  $("pair-qr").removeAttribute("src");
 }
+const SIG_SVG={
+ phone:'<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+ clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+ mic:'<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+ captions:'<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>',
+ globe:'<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+ stop:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+ headphones:'<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
+ refresh:'<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'};
+function remainingText(device){
+ if(device.seconds==null)return "Hasta revocar";
+ return device.scopes.length?Math.ceil(device.seconds/60)+" min restantes":device.seconds+" s";
+}
+const SCOPE_ICON={listener:"globe",mic:"mic",captions:"captions",stop:"stop"};
+function sigIco(key){
+ const s=document.createElement("span");
+ s.className="chip-ico";
+ s.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+(SIG_SVG[key]||"")+"</svg>";
+ return s;
+}
 function drawDevices({devices,active,invited,canCaption}){
  if(pairUntil&&!invited&&devices.some(d=>!d.scopes.length))hideInvite();
  const version=JSON.stringify([active,canCaption,pairMic,devices.map(d=>[d.id,d.scopes])]);
  for(const entry of devices){
   const remaining=document.getElementById("remaining-"+entry.id);
-  if(remaining)remaining.textContent=entry.scopes.length?Math.ceil(entry.seconds/60)+" min restantes":entry.seconds+" s";
+  if(remaining)remaining.lastChild.textContent=remainingText(entry);
  }
  if(version===pairVersion)return;
  pairVersion=version;
@@ -1486,10 +1506,12 @@ function drawDevices({devices,active,invited,canCaption}){
   title.textContent=(pending?"¿Coincide el código? ":"Móvil · ")+device.code;
   const remaining=document.createElement("small");
   remaining.id="remaining-"+device.id;
-  remaining.textContent=pending?device.seconds+" s":Math.ceil(device.seconds/60)+" min restantes";
+  remaining.className="dev-time";
+  remaining.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+SIG_SVG.clock+'</svg><span></span>';
+  remaining.lastChild.textContent=remainingText(device);
   const head=document.createElement("div");
   head.className="device-head";
-  head.append(title,remaining);
+  head.append(sigIco("phone"),title,remaining);
   card.append(head);
   if(pending&&active&&!canCaption){
    const note=document.createElement("small");
@@ -1507,16 +1529,24 @@ function drawDevices({devices,active,invited,canCaption}){
     box.onchange=()=>box.checked?scopes.add(key):scopes.delete(key);
     line.append(box);
    }
-   line.append(label);card.append(line);
+   line.append(sigIco(SCOPE_ICON[key]),label);card.append(line);
   }
   const actions=document.createElement("div");actions.className="server-actions";
   if(pending){
    const approve=document.createElement("button");approve.className="primary";approve.type="button";approve.textContent="Coincide, autorizar";
    approve.onclick=()=>{
     if(!scopes.size){$("pair-feedback").textContent="Selecciona al menos un permiso.";return;}
-    pairAction({op:"approve",id:device.id,session:active,scopes:[...scopes]});
+    const ttl=$("pair-ttl").value;
+    pairAction({op:"approve",id:device.id,session:active,scopes:[...scopes],
+                ttl:ttl==="0"?null:Number(ttl)});
    };
    actions.append(approve);
+  }
+  if(!pending&&device.ttl){
+   const renew=document.createElement("button");renew.className="secondary btn-ico";renew.type="button";
+   renew.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+SIG_SVG.refresh+'</svg>Renovar acceso';
+   renew.onclick=()=>pairAction({op:"renew",id:device.id});
+   actions.append(renew);
   }
   const remove=document.createElement("button");remove.className="secondary";remove.type="button";
   remove.textContent=pending?"Rechazar":"Revocar acceso";
@@ -1546,7 +1576,8 @@ async function pairAction(body){
    $("pair-qr").src=result.qr;$("pair-card").hidden=false;
    $("pair-time").textContent="Un solo uso · 90 s";
   }else if(body.op==="cancel"||body.op==="approve")hideInvite();
-  $("pair-feedback").textContent=body.op==="approve"?"Móvil autorizado.":body.op==="revoke"?"Acceso retirado.":"";
+  $("pair-feedback").textContent=body.op==="approve"?"Móvil autorizado.":body.op==="revoke"?"Acceso retirado.":
+   body.op==="renew"?"Acceso renovado.":"";
  }catch(e){$("pair-feedback").textContent=e.message;}
  finally{
   if(body.op==="sync")pairBusy=false;
@@ -1558,6 +1589,7 @@ async function pairAction(body){
 }
 $("pair-create").onclick=()=>pairAction({op:"invite"});
 $("pair-cancel").onclick=()=>pairAction({op:"cancel"});
+$("pair-ttl").onchange=()=>{$("pair-ttl-warning").hidden=$("pair-ttl").value!=="0";};
 $("pair-copy").onclick=async()=>{
  try{await navigator.clipboard.writeText(pairUrl);$("pair-feedback").textContent="Enlace copiado. Úsalo solo en tu móvil.";}
  catch{$("pair-feedback").textContent="No se pudo copiar. Escanea el código QR.";}
@@ -1591,7 +1623,7 @@ function renderPasses(sig){
   button.type="button";button.className="secondary";button.textContent="Revocar";
   button.setAttribute("aria-label","Revocar "+kind+" "+entry.id.slice(0,6));
   button.onclick=()=>changePass(entry.kind,entry.id);
-  row.append(name,button);list.append(row);
+  row.append(sigIco(kind==="mic"?"mic":"headphones"),name,button);list.append(row);
  }
 }
 async function changePass(kind,id){
@@ -1618,15 +1650,28 @@ async function changePass(kind,id){
 }
 $("mobile-listener").onclick=()=>changePass("listener");
 $("mobile-send").onclick=()=>changePass("mic");
+let startingTimer=0;
 function signalingUi(sig){
  renderPasses(sig);
- $("signaling-tag").textContent=sig.installed?(sig.running?"En ejecución":"Detenido"):"No instalado";
+ const starting=!!(sig.running&&!sig.ready);
+ $("signaling-tag").textContent=sig.installed?(starting?"Iniciando…":sig.running?"En ejecución":"Detenido"):"No instalado";
  $("signaling-install").hidden=!!sig.installed;
  $("signaling-form").hidden=!sig.installed||!!sig.running;
  $("signaling-running").hidden=!sig.running;
  if(!sig.running)$("room-result").hidden=true;
+ // The child process loads local models before the socket exists; keep the
+ // UI honest and polling until the probe confirms the server answers.
+ const startingNote=$("signaling-starting");
+ startingNote.hidden=!starting;
+ startingNote.textContent="Cargando los modelos del perfil local en el servidor… Con un perfil de clonación puede tardar un par de minutos. La vinculación, las salas y los pases se habilitarán cuando el servidor responda.";
+ for(const id of ["pair-create","room-create","mobile-listener","mobile-send"])$(id).disabled=starting;
+ clearTimeout(startingTimer);
+ if(starting)startingTimer=setTimeout(refreshServer,1500);
  $("pair-address").hidden=!(sig.running&&sig.origin?.startsWith("https://"));
  $("pair-origin").textContent=sig.origin||"";
+ const note=$("signaling-mobile-note");
+ note.hidden=!(sig.running&&!sig.mobileAccess&&sig.origin?.startsWith("https://"));
+ note.textContent="Este servidor no tiene procesamiento privado: los móviles solo harán llamadas con audio original. Para vincular el móvil, compartir subtítulos y usar el micrófono traducido, detén el servidor y elige un perfil local en Procesamiento privado.";
  $("pair-trust").hidden=!sig.caUrl;
  $("signaling-ca-status").textContent="";
  $("signaling-url").textContent=sig.running?(sig.url||""):"";
@@ -1648,10 +1693,10 @@ function populateSignalingProfiles(){
  const select=$("signaling-inference");
  const previous=select.value;
  select.replaceChildren(new Option("Solo audio original (sin traducción)",""));
- if(info)for(const id of info.configs){
-  if(info.cloud_configs?.includes(id))continue;
-  select.append(new Option(profileName(id),id));
- }
+ // mobile_configs lists only the profiles the private engine can actually
+ // load; older Studio processes fall back to the unfiltered list.
+ const ready=info?(info.mobile_configs||info.configs.filter(id=>!info.cloud_configs?.includes(id))):[];
+ for(const id of ready)select.append(new Option(profileName(id),id));
  if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
  const extra=$("pair-extra");
  select.onchange=()=>{

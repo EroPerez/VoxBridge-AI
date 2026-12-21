@@ -310,7 +310,7 @@
   <div class="server-actions"><button id="server-copy" class="secondary" type="button">Copiar enlace de acceso</button><span id="server-copy-status" role="status"></span></div>
   <p class="server-note">Studio escucha únicamente en este equipo y no expone nada a la red. Si cierras la ventana, vuelve a abrir VoxBridge como siempre, con el mismo lanzador o icono de antes. El enlace de acceso incluye una clave local: no lo compartas.</p>
   <details class="server-signaling" id="signaling-details">
-   <summary>Servidor de llamadas móviles <span class="tag" id="signaling-tag"></span></summary>
+   <summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>Servidor de llamadas móviles <span class="tag" id="signaling-tag"></span></summary>
    <p>Opcional: sirve las llamadas WebRTC entre dos teléfonos desde este equipo, con traducción solo si la autorizas.</p>
    <div id="signaling-install" hidden>
     <p>Para usarlo falta instalar su paquete opcional de señalización. Pulsa instalar: se descarga desde PyPI con verificación de hashes y Studio lo deja listo.</p>
@@ -347,60 +347,85 @@
     </label>
     <button id="signaling-start" class="primary" type="button">Iniciar servidor de llamadas</button>
    </div>
-   <div id="signaling-running" hidden>
-    <div id="pair-address" hidden>
-     <strong>Mi PC · Dirección para la app</strong>
-     <div class="server-actions"><code id="pair-origin"></code><button class="secondary" type="button" id="pair-origin-copy">Copiar dirección</button></div>
-     <p class="server-note" id="pair-address-status" role="status">En el móvil abre Configuración y comprueba la dirección antes de guardar.</p>
-     <details id="pair-trust" class="help"><summary>Configurar el certificado en el móvil</summary>
-      <ol class="trust-steps">
-       <li>Copia el certificado público desde este PC. Guárdalo como archivo .crt y transfiérelo por un canal de confianza, por ejemplo por USB.</li>
-       <li>Comprueba el origen antes de instalarlo. La app Android solo admite autoridades del sistema. Para una CA local, abre el QR en un navegador que confíe en el certificado verificado. En iOS instala el perfil y activa su confianza en General → Información → Ajustes de confianza del certificado.</li>
-       <li>Si aparece una advertencia de seguridad, detente y revisa la dirección y el certificado.</li>
-      </ol>
-      <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado público</button><span id="signaling-ca-status" role="status"></span></div>
-     </details>
-    </div>
-    <p>Salas en el navegador · <code id="signaling-url"></code></p>
-    <button id="room-create" class="secondary" type="button">Crear sala de llamada</button>
-    <div id="room-result" hidden>
-     <p class="server-note">Comparte cada invitación solo con su participante; caduca en 20 minutos.</p>
-     <p class="copy-row"><strong>Sala</strong><code id="room-id"></code><button class="icon-btn" data-copy="room-id" type="button">Copiar</button></p>
-     <p class="copy-row"><strong>Llamante</strong><code id="room-caller"></code><button class="icon-btn" data-copy="room-caller" type="button">Copiar</button></p>
-     <p class="copy-row"><strong>Invitado</strong><code id="room-callee"></code><button class="icon-btn" data-copy="room-callee" type="button">Copiar</button></p>
-    </div>
-    <section id="mobile-access" hidden aria-labelledby="mobile-heading">
-     <h4 id="mobile-heading">Mi PC · Dispositivos vinculados</h4>
-     <div class="server-actions">
-      <button type="button" class="primary" id="pair-create">Vincular móvil por QR</button>
-      <span class="server-note">Acceso temporal · 20 min</span>
+    <div id="signaling-running" hidden>
+     <p id="signaling-starting" class="server-note" role="status" hidden></p>
+     <p id="signaling-mobile-note" class="server-note" role="status" hidden></p>
+     <div class="sig-grid">
+      <section id="pair-address" class="sig-block" hidden>
+       <header class="sig-head">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <h4>Mi PC · Dirección para la app</h4>
+       </header>
+       <div class="server-actions sig-origin"><code id="pair-origin"></code><button class="secondary btn-ico" type="button" id="pair-origin-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Copiar dirección</button></div>
+       <p class="server-note" id="pair-address-status" role="status">En el móvil abre Configuración y comprueba la dirección antes de guardar.</p>
+       <details id="pair-trust" class="help"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Configurar el certificado en el móvil</summary>
+        <ol class="trust-steps">
+         <li>Copia el certificado público desde este PC. Guárdalo como archivo .crt y transfiérelo por un canal de confianza, por ejemplo por USB.</li>
+         <li>Comprueba el origen antes de instalarlo. La app Android solo admite autoridades del sistema. Para una CA local, abre el QR en un navegador que confíe en el certificado verificado. En iOS instala el perfil y activa su confianza en General → Información → Ajustes de confianza del certificado.</li>
+         <li>Si aparece una advertencia de seguridad, detente y revisa la dirección y el certificado.</li>
+        </ol>
+        <div class="server-actions"><button id="signaling-ca-copy" class="secondary btn-ico" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Copiar certificado público</button><span id="signaling-ca-status" role="status"></span></div>
+       </details>
+      </section>
+      <section class="sig-block">
+       <header class="sig-head">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.756-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+        <h4>Salas en el navegador</h4>
+       </header>
+       <p class="sig-line"><code id="signaling-url"></code></p>
+       <div class="server-actions"><button id="room-create" class="secondary btn-ico" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Crear sala de llamada</button></div>
+       <div id="room-result" hidden>
+        <p class="server-note">Comparte cada invitación solo con su participante; caduca en 20 minutos.</p>
+        <p class="copy-row"><strong>Sala</strong><code id="room-id"></code><button class="icon-btn" data-copy="room-id" type="button">Copiar</button></p>
+        <p class="copy-row"><strong>Llamante</strong><code id="room-caller"></code><button class="icon-btn" data-copy="room-caller" type="button">Copiar</button></p>
+        <p class="copy-row"><strong>Invitado</strong><code id="room-callee"></code><button class="icon-btn" data-copy="room-callee" type="button">Copiar</button></p>
+       </div>
+      </section>
      </div>
-     <div id="pair-card" hidden>
-      <img id="pair-qr" width="184" height="184" alt="Invitación privada para vincular el móvil">
-      <div><strong>Escanea con la cámara del móvil</strong>
-       <p class="server-note">Comprueba la dirección HTTPS y compara los seis dígitos antes de autorizar. En la app puedes pegar el enlace en Mi PC.</p>
-       <div class="server-actions"><button type="button" class="secondary" id="pair-copy">Copiar enlace</button>
-        <button type="button" class="secondary" id="pair-cancel">Cancelar</button></div>
-       <p class="server-note" id="pair-time"></p>
+     <section id="mobile-access" class="sig-block sig-block-wide" hidden aria-labelledby="mobile-heading">
+      <header class="sig-head">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="13" x="3" y="8" rx="2"/><rect width="8" height="13" x="13" y="3" rx="2"/><path d="M7 18h.01"/><path d="M17 13h.01"/></svg>
+       <h4 id="mobile-heading">Mi PC · Dispositivos vinculados</h4>
+       <div class="sig-head-end">
+        <label class="sig-ttl" for="pair-ttl">Duración del acceso<select id="pair-ttl">
+         <option value="1200" selected>20 min</option>
+         <option value="3600">1 h</option>
+         <option value="0">Hasta revocar</option>
+        </select></label>
+        <button type="button" class="primary btn-ico" id="pair-create"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>Vincular móvil por QR</button>
+       </div>
+      </header>
+      <p id="pair-ttl-warning" class="server-warning" hidden>Con «hasta revocar» el acceso no caducará nunca solo: retíralo desde este PC cuando dejes de usar el móvil.</p>
+      <div id="pair-card" hidden>
+       <img id="pair-qr" width="184" height="184" alt="Invitación privada para vincular el móvil">
+       <div><strong>Escanea con la cámara del móvil</strong>
+        <p class="server-note">Comprueba la dirección HTTPS y compara los seis dígitos antes de autorizar. En la app puedes pegar el enlace en Mi PC.</p>
+        <div class="server-actions"><button type="button" class="secondary btn-ico" id="pair-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Copiar enlace</button>
+         <button type="button" class="secondary" id="pair-cancel">Cancelar</button></div>
+        <p class="server-note" id="pair-time"></p>
+       </div>
       </div>
-     </div>
-     <div id="pair-list"></div>
-     <p class="server-note" role="status" id="pair-feedback"></p>
-     <p class="server-note">También puedes usar un pase limitado a una sola función.</p>
-     <div class="server-actions">
-      <button type="button" class="secondary" id="mobile-listener">Crear pase de escucha</button>
-      <button type="button" class="secondary" id="mobile-send" hidden>Crear pase de micrófono</button>
-     </div>
-     <div id="mobile-ticket" hidden>
-      <p class="server-note">Pega este pase en el móvil. Se ocultará aquí en un minuto.</p>
-      <p class="copy-row"><code id="mobile-secret"></code><button class="secondary" type="button" id="mobile-copy">Copiar</button><button type="button" class="secondary" id="mobile-hide">Ocultar</button></p>
-     </div>
-     <div id="mobile-passes"></div>
-     <p id="mobile-feedback" role="status" class="server-note"></p>
-    </section>
-    <button id="signaling-stop" class="secondary" type="button">Detener servidor de llamadas</button>
-   </div>
-   <p id="signaling-error" class="error" role="alert" hidden></p>
+      <div id="pair-list"></div>
+      <p class="server-note" role="status" id="pair-feedback"></p>
+      <div class="sig-subhead">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
+       <h5>Pases limitados a una sola función</h5>
+       <div class="server-actions sig-subhead-actions">
+        <button type="button" class="secondary btn-ico" id="mobile-listener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>Crear pase de escucha</button>
+        <button type="button" class="secondary btn-ico" id="mobile-send" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>Crear pase de micrófono</button>
+       </div>
+      </div>
+      <div id="mobile-ticket" hidden>
+       <p class="server-note">Pega este pase en el móvil. Se ocultará aquí en un minuto.</p>
+       <p class="copy-row"><code id="mobile-secret"></code><button class="secondary btn-ico" type="button" id="mobile-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Copiar</button><button type="button" class="secondary" id="mobile-hide">Ocultar</button></p>
+      </div>
+      <div id="mobile-passes"></div>
+      <p id="mobile-feedback" role="status" class="server-note"></p>
+     </section>
+     <footer class="sig-foot">
+      <button id="signaling-stop" class="secondary btn-ico" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>Detener servidor de llamadas</button>
+     </footer>
+    </div>   <p id="signaling-error" class="error" role="alert" hidden></p>
   </details>
  </article>
 </section>

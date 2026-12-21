@@ -248,7 +248,7 @@ public final class MainActivity extends Activity {
         if (!settings) {
             tagline.setPadding(0, 0, 0, dp(16));
             option(layout, "Llamada VoxBridge", saved.isEmpty() ? "Configura tu servidor para entrar" : saved,
-                    android.R.drawable.ic_menu_call, () -> launch("/mobile/"));
+                    android.R.drawable.ic_menu_call, () -> launch("/mobile/call.html"));
             option(layout, "Asistir a una reunión", "Subtítulos · En persona o con otro dispositivo",
                     android.R.drawable.ic_btn_speak_now, () -> launch("/mobile/listen.html#meeting"));
             option(layout, "Escuchar y traducir", "Audio externo · Texto y voz",

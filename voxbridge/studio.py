@@ -24,12 +24,13 @@ import threading
 import time
 import webbrowser
 
-from .model_studio import PRESETS, inventory, practice_voices, preferences, hex_catalog, hex_preflight, compose, bundle_info
+from .model_studio import (PRESETS, inventory, practice_voices, preferences, hex_catalog,
+                           hex_preflight, compose, bundle_info, xtts_ready)
 from .pipeline import Route
 from .path_picker import pick_path
 from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
                         CLOUD_KEY_SERVICE, cloud_api_key, cloud_config_valid, cloud_base_url,
-                        hex_cli_path)
+                        hex_cli_path, missing_xtts_packages)
 from .history import HistoryStore, default_db, unlock_passphrase
 
 from .runtime import command as child_command, data_root, frozen, initialize_data
@@ -93,6 +94,74 @@ def clone_runtime_available() -> bool:
     plain source installs do not have it."""
     return (importlib.util.find_spec("TTS") is not None
             and importlib.util.find_spec("torch") is not None)
+
+
+def mobile_profile_problem(root, configs, name):
+    """Clear reason why a profile cannot serve mobile private inference.
+
+    The signaling worker loads asr+translator+tts from the profile at startup;
+    anything missing there would only surface as a cryptic worker crash after
+    the server already reported itself running. An empty string means the
+    profile is ready to serve mobile calls.
+    """
+    if name not in configs:
+        return "Selecciona un perfil conocido"
+    try:
+        cfg, base = load_config(root / configs[name])
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+        return "El perfil de modelos no se puede leer: " + str(exc)[:120]
+    if cfg.get("profile", "local") != "local":
+        return "El procesamiento privado requiere un perfil local, no híbrido"
+    if cfg.get("manifest") and not (base / cfg["manifest"]).is_file():
+        return "Falta el manifiesto de modelos del perfil"
+    asr = cfg.get("asr") or {}
+    if not asr:
+        return "El perfil no incluye transcripción de voz"
+    provider = asr.get("provider", "whisper")
+    if provider == "hex":
+        try:
+            hex_preflight(cfg, base)
+        except ValueError as exc:
+            return str(exc)
+    elif provider != "whisper":
+        return "El móvil solo admite transcripción local Whisper o Hex"
+    else:
+        model = base / asr.get("model", "")
+        if not all((model / item).is_file() for item in ("model.bin", "config.json", "tokenizer.json")):
+            return "Falta el modelo Whisper del perfil"
+    translation = cfg.get("translation") or {}
+    if not translation:
+        return "El perfil no incluye traducción"
+    for pair, spec in translation.items():
+        if not (base / spec["model"] / "model.bin").is_file():
+            return "Falta el modelo OPUS-MT " + str(pair).upper() + " del perfil"
+    tts = cfg.get("tts") or {}
+    kind = tts.get("provider", "piper")
+    if kind == "piper":
+        voices = tts.get("voices") or {}
+        if not voices:
+            return "El perfil no incluye voces"
+        for lang, voice in voices.items():
+            if not (base / voice).is_file():
+                return "Falta la voz Piper " + str(lang).upper() + " del perfil"
+    elif kind == "xtts":
+        if tts.get("consent") != "own_or_authorized_voice":
+            return "El perfil XTTS no conserva el consentimiento de la muestra"
+        if not xtts_ready(base / tts.get("model", ""), base / tts.get("config", "")):
+            return "Falta el modelo XTTS del perfil"
+        reference = tts.get("reference_wav") or tts.get("reference_vault")
+        if not reference or not (base / reference).is_file():
+            return "Falta la muestra de voz del perfil XTTS"
+        if missing_xtts_packages():
+            return "Faltan paquetes del motor de clonación XTTS"
+    elif kind != "flite":
+        return "Proveedor de voz no admitido en el móvil"
+    return ""
+
+
+def mobile_configs(root, configs):
+    """Profile stems the mobile server can actually serve right now."""
+    return [name for name in sorted(configs) if not mobile_profile_problem(root, configs, name)]
 
 
 def _write_private(path, data):
@@ -1092,11 +1161,10 @@ class Server(ThreadingHTTPServer):
         for name in (inference, extra):
             if not name:
                 continue
-            if name not in CONFIGS:
-                raise ValueError("Selecciona un perfil conocido")
+            problem = mobile_profile_problem(ROOT, CONFIGS, name)
+            if problem:
+                raise ValueError(problem)
             cfg, _ = load_config(ROOT / CONFIGS[name])
-            if cfg.get("profile", "local") != "local":
-                raise ValueError("El procesamiento privado requiere un perfil local, no híbrido")
             tts = cfg.get("tts") or {}
             voices = [f"{lang.upper()} · {Path(value).stem}" for lang, value in
                       (tts.get("voices") or {}).items() if isinstance(value, str) and lang in ("en","es")]
@@ -1148,8 +1216,49 @@ class Server(ThreadingHTTPServer):
                                    "meetingMic": microphone, "inference": inference,
                                    "mobileAccess": bool(inference and not address.is_loopback),
                                    "caUrl": origin + "/ca.crt" if ca else None,
-                                   "url": f"{origin}/mobile/"}
+                                   "url": f"{origin}/mobile/", "ready": False}
+            threading.Thread(target=self._probe_signaling, args=(child,), daemon=True).start()
         return self.signaling_status()
+
+    def _probe_signaling(self, child):
+        """Flip ready once the spawned server actually answers.
+
+        Model loading (especially XTTS) can take minutes before the socket
+        exists; until then phones cannot be paired and the UI must not offer
+        actions the server cannot serve yet.
+        """
+        with self.signaling_lock:
+            meta = self.signaling_meta
+            if not meta or self.signaling_child is not child:
+                return
+            bind, port = meta["bind"], meta["port"]
+        ca = ROOT / "certs/local-ca.pem" if meta.get("caUrl") else None
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            with self.signaling_lock:
+                if self.signaling_child is not child or child.poll() is not None:
+                    return  # _reap_signaling surfaces the failure instead
+            try:
+                if ca:
+                    context = ssl.create_default_context(cafile=str(ca))
+                    conn = http.client.HTTPSConnection(bind, port, timeout=3, context=context)
+                else:
+                    conn = http.client.HTTPConnection(bind, port, timeout=3)
+                try:
+                    conn.request("GET", "/mobile/")
+                    response = conn.getresponse()
+                    response.read(256)
+                    ok = response.status == 200
+                finally:
+                    conn.close()
+            except (OSError, http.client.HTTPException):
+                ok = False
+            if ok:
+                with self.signaling_lock:
+                    if self.signaling_child is child:
+                        self.signaling_meta["ready"] = True
+                return
+            time.sleep(1)
 
     def stop_signaling(self):
         with self.signaling_lock:
@@ -1207,13 +1316,20 @@ class Server(ThreadingHTTPServer):
 
     def pair(self, data, background=False):
         op = data.get("op")
-        if op not in ("sync", "invite", "approve", "cancel", "revoke"):
+        if op not in ("sync", "invite", "approve", "cancel", "revoke", "renew"):
             raise ValueError("Operación de vinculación desconocida")
         with self.signaling_lock:
             self._reap_signaling()
             meta, admin = self.signaling_meta, self.signaling_admin
             if not admin or not meta.get("mobileAccess"):
                 raise ValueError("Activa un perfil local y el acceso por red")
+            if not meta.get("ready"):
+                if op == "sync" and not background:
+                    # Keep the cached view untouched; the UI polls again soon.
+                    return {"devices": [], "active": "", "invited": False}
+                # Background sync fails so the worker retries until ready.
+                raise ValueError("El servidor móvil todavía está iniciando los modelos "
+                                 "locales; espera unos segundos e inténtalo de nuevo")
             if op == "sync":
                 if background and self.pair_worker is not threading.current_thread():
                     raise ValueError("El servidor ha cambiado")
@@ -1233,7 +1349,7 @@ class Server(ThreadingHTTPServer):
                 raise ValueError("Activa los subtítulos al iniciar la sesión")
             payload = dict(id=data.get("id", ""), scopes=data.get("scopes"), profile=profile,
                            profiles=profiles, route=route, sequence=self.session.sequence,
-                           session=session, captions=[])
+                           session=session, captions=[], ttl=data.get("ttl"))
             if op == "sync" and session and session == share and route.get("enabled"):
                 latest = {}
                 lines = []
@@ -1298,6 +1414,9 @@ class Server(ThreadingHTTPServer):
             admin = self.signaling_admin
             if not admin or not meta.get("mobileAccess"):
                 raise ValueError("Inicia el servidor en la red local con un perfil de traducción")
+            if not meta.get("ready"):
+                raise ValueError("El servidor móvil todavía está iniciando los modelos "
+                                 "locales; espera unos segundos e inténtalo de nuevo")
             if revoke:
                 identifier = data.get("id")
                 if not isinstance(identifier, str) or identifier not in self.mobile_passes:
@@ -1350,6 +1469,9 @@ class Server(ThreadingHTTPServer):
             admin = self.signaling_admin
             if child is None or child.poll() is not None or not admin:
                 raise ValueError("El servidor de llamadas no está en ejecución")
+            if not meta.get("ready"):
+                raise ValueError("El servidor móvil todavía está iniciando los modelos "
+                                 "locales; espera unos segundos e inténtalo de nuevo")
         import urllib.error
         import urllib.request
         request = urllib.request.Request(meta["origin"] + "/rooms", method="POST",
@@ -1467,7 +1589,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"pem": ca_path.read_text(encoding="utf-8")})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":

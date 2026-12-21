@@ -124,7 +124,8 @@ export function connect(invitation, leave, active) {
         el("pc-choice").hidden = active() || el("pc-select").options.length < 2;
         el("pc-tools").hidden = false;
         badge("Vinculado", true);
-        status("Acceso temporal · " + Math.ceil(seconds / 60) + " min restantes");
+        status(seconds == null ? "Acceso activo hasta revocar · retíralo desde el PC"
+          : "Acceso temporal · " + Math.ceil(seconds / 60) + " min restantes");
         for (const action of ["mic","listener","stop"]) {
           el("pc-" + action).hidden = !scopes.includes(action) || (action === "stop" ? !live : active());
         }

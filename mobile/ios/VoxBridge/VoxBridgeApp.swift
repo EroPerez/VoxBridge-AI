@@ -158,7 +158,7 @@ struct LauncherView: View {
     private var home: some View {
         VStack(spacing: 12) {
             option("Llamada VoxBridge", saved.isEmpty ? "Configura tu servidor para entrar" : saved, "phone") {
-                launch("")
+                launch("call.html")
             }
             option("Asistir a una reunión", "Subtítulos · En persona o con otro dispositivo", "captions.bubble") {
                 launch("listen.html#meeting")

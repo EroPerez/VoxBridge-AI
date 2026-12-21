@@ -67,6 +67,40 @@ class PairingTest(AioHTTPTestCase):
         self.assertNotIn(room, self.service.rooms)
         await self.post("status", token, 403)
 
+    async def test_ttl_selection_and_renew(self):
+        token = await self.claim()
+        await self.post("approve", expected=403, id=self.device, scopes=["listener"], ttl=999)
+        await self.post("approve", expected=403, id=self.device, scopes=["listener"], ttl=True)
+        await self.post("approve", id=self.device, scopes=["listener"], ttl=3600)
+        listing = await self.post("sync")
+        self.assertEqual(listing["devices"][0]["ttl"], 3600)
+        self.assertEqual(listing["devices"][0]["seconds"], 3600)
+        self.now = 1200
+        await self.post("renew", id=self.device)
+        self.assertEqual((await self.post("sync"))["devices"][0]["seconds"], 3600)
+        self.now += 3599
+        await self.post("sync")  # Refresh the snapshot Studio publishes.
+        self.assertEqual((await self.post("status", token))["scopes"], ["listener"])
+        self.now += 2
+        await self.post("status", token, 403)
+
+    async def test_until_revoke_grant_never_expires_on_its_own(self):
+        token = await self.claim()
+        await self.post("approve", id=self.device, scopes=["listener"], ttl=None)
+        device = (await self.post("sync"))["devices"][0]
+        self.assertIsNone(device["ttl"])
+        self.assertIsNone(device["seconds"])
+        self.now = 10 ** 9
+        await self.post("sync")  # Keep the snapshot fresh across the clock jump.
+        status = await self.post("status", token)
+        self.assertEqual(status["scopes"], ["listener"])
+        self.assertIsNone(status["seconds"])
+        await self.post("renew", expected=403, id=self.device)
+        room = await self.post("listener", token)
+        self.assertIn(room["pass"].split(".")[0], self.service.rooms)
+        await self.post("revoke", id=self.device)
+        self.assertFalse(self.service.rooms)
+
     async def test_only_future_captions_and_current_session(self):
         token = await self.claim()
         await self.post("approve", id=self.device, scopes=["captions","stop"])

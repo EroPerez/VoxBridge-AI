@@ -641,9 +641,11 @@ footer{margin-top:9px}
 .paired-device .server-actions{margin-top:4px}
 #mobile-access .primary{flex:0 1 auto;padding:9px 14px;margin:0}
 #pair-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:10px}
+#pair-list .paired-device{margin:0}
 #pair-list .check{margin:0;line-height:1.5}
+#pair-list .linked .check{gap:6px}
 #pair-list strong{font-variant-numeric:tabular-nums}
-#pair-address{padding:14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--sunken-alt);margin:12px 0}
+[data-theme=light] .sig-block,[data-theme=light] #pair-card:not([hidden]),[data-theme=light] .paired-device{background:var(--surface-bright);color:var(--text)}
 #pair-origin{overflow-wrap:anywhere}
 #pair-address summary{margin-top:10px}
 .device-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -653,3 +655,39 @@ footer{margin-top:9px}
 .linked .device-head{flex:1 0 100%}
 #pair-list .linked .check{padding:5px 9px;border-radius:8px;border:1px solid var(--line);font-size:var(--fs-caption)}
 #pair-list .linked .server-actions{margin:0 0 0 auto}
+
+/* Servidor de llamadas móviles: bloques delimitados, iconografía y rejilla. */
+.sig-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin:12px 0;align-items:start}
+.sig-block{background:var(--sunken-alt);border:1px solid var(--line);border-radius:var(--r-card);padding:13px 14px;min-width:0}
+.sig-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0}
+.sig-head>svg{width:30px;height:30px;padding:5px;border-radius:var(--r-inner);color:var(--blue);background:var(--wash);stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sig-head h4{margin:0;flex:1;min-width:120px;font-size:var(--fs-body);font-weight:700;letter-spacing:-.1px}
+.sig-head-end{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+#settings .sig-ttl{display:flex;align-items:center;gap:8px;margin:0;font-size:var(--fs-caption);font-weight:500;color:var(--muted);white-space:nowrap}
+.sig-ttl select{width:auto;padding:7px 9px}
+#pair-ttl-warning{margin:10px 0 0}
+.sig-line{margin:10px 0 0}
+#signaling-running .sig-line{margin:10px 0 0}
+.sig-line code{display:block;background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-inner);padding:7px 10px;font-size:var(--fs-label);overflow-wrap:anywhere}
+.sig-block .server-actions{margin-top:10px}
+.sig-origin code{flex:1;min-width:0;background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-inner);padding:7px 10px;font-size:var(--fs-caption);overflow-wrap:anywhere}
+.btn-ico{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.btn-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sig-subhead{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.sig-subhead>svg{width:26px;height:26px;padding:5px;border-radius:var(--r-inner);color:var(--blue);background:var(--wash);stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sig-subhead h5{margin:0;flex:1;min-width:120px;font-size:var(--fs-body);font-weight:700}
+.sig-subhead-actions{margin:0 0 0 auto}
+#mobile-passes .server-actions{background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-inner);padding:7px 10px;margin-top:8px}
+#mobile-passes .server-actions>span:not(.chip-ico){flex:1;min-width:0;font-size:var(--fs-caption);color:var(--muted)}
+.sig-foot{display:flex;justify-content:flex-end;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.chip-ico{display:inline-flex;align-items:center;flex:none}
+.chip-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#pair-list .check .chip-ico{color:var(--muted)}
+.device-head .chip-ico{width:26px;height:26px;padding:5px;border-radius:var(--r-inner);background:var(--wash);color:var(--blue)}
+.device-head .chip-ico svg{width:15px;height:15px}
+.device-head strong{flex:1;min-width:0}
+.dev-time{display:inline-flex;align-items:center;gap:5px;background:var(--pill);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px 9px;font-size:var(--fs-label);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.dev-time svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.server-signaling summary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--blue);flex:none}
+[data-theme=light] .sig-line code,[data-theme=light] .sig-origin code,[data-theme=light] #mobile-passes .server-actions{background:var(--surface-bright);color:var(--text)}
+[data-theme=light] .dev-time{background:var(--hover-ink);color:var(--link-strong);border-color:var(--ring-soft)}
