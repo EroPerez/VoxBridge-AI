@@ -9,6 +9,7 @@ MODULES = frozenset({
     "voxbridge", "voxbridge.studio", "voxbridge.desktop_window", "voxbridge.path_picker", "voxbridge.windows_devices",
     "voxbridge.pronunciation", "voxbridge.speech_preview", "voxbridge.offline",
     "voxbridge.signaling", "voxbridge.voice_vault", "voxbridge.history", "voxbridge.mcp",
+    "voxbridge.clone_download",
     "adapters.linux.bridge", "adapters.macos.bridge", "adapters.windows.bridge",
     "adapters.jack.bridge",
     "scripts.install_models", "scripts.model_smoke", "scripts.check_model_stack",

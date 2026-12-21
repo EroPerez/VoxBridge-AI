@@ -850,12 +850,13 @@ let clonePending=false,cloneState=null,cloneRequest=0;
 function syncCloneButtons(){
  const busy=clonePending||jobActive||sessionBusy;
  const offline=$("strict").checked;
- const noClone=!!info?.frozen;
+ const bundled=!!info?.cloneRuntime;
+ const missing=!!info?.frozen&&!bundled;
  const reason="El paquete instalado no incluye el runtime de clonación (Coqui XTTS); sigue la instalación desde código fuente en docs/user-guide.md.";
- $("clone-install-engine").disabled=busy||offline||noClone;
- $("clone-install-model").disabled=busy||offline||noClone||!cloneState?.engine||cloneState.model;
- $("clone-install-engine").title=noClone?reason:"";
- $("clone-install-model").title=noClone?reason:"";
+ $("clone-install-engine").disabled=busy||offline||missing||bundled;
+ $("clone-install-model").disabled=busy||offline||missing||!cloneState?.engine||cloneState.model;
+ $("clone-install-engine").title=missing?reason:(bundled?"El instalador ya incluye el motor de clonación; solo falta descargar el modelo XTTS.":"");
+ $("clone-install-model").title=missing?reason:"";
  $("clone-create").disabled=busy;
  $("clone-rec-start").disabled=busy;
  for(const button of document.querySelectorAll(".clone-delete"))button.disabled=busy;
@@ -1274,7 +1275,7 @@ function renderBundle(){
   name.textContent=packageLabels[item.id];
   size.textContent=item.installed?(item.complete?(item.bytes/1048576).toFixed(1)+" MiB":"Incompleto"):"Sin instalar";
   row.append(name,size);
-  const operations=item.external?(info.frozen?(item.installed?["clone-remove"]:[]):(item.complete?["clone-remove"]:item.installed?["clone-model","clone-remove"]:["clone-model"])):item.installed?["remove"]:["add","import"];
+  const operations=item.external?(info.frozen&&!info.cloneRuntime?(item.installed?["clone-remove"]:[]):(item.complete?["clone-remove"]:item.installed?["clone-model","clone-remove"]:["clone-model"])):item.installed?["remove"]:["add","import"];
   for(const operation of operations){
    const b=document.createElement("button");
    b.className="secondary";b.dataset.operation=operation;b.dataset.component=item.id;
@@ -1523,8 +1524,16 @@ function drawDevices({devices,active,invited,canCaption}){
   actions.append(remove);card.append(actions);list.append(card);
  }
 }
+let inviteBusy=false;
 async function pairAction(body){
  if(!pairEnabled)return;
+ const changingInvite=body.op==="invite"||body.op==="cancel";
+ if(changingInvite){
+  if(inviteBusy)return;
+  inviteBusy=true;
+  $("pair-create").disabled=$("pair-cancel").disabled=true;
+  if(body.op==="invite")hideInvite();
+ }
  if(body.op==="sync"&&pairBusy)return;
  if(body.op==="sync")pairBusy=true;
  try{
@@ -1539,7 +1548,13 @@ async function pairAction(body){
   }else if(body.op==="cancel"||body.op==="approve")hideInvite();
   $("pair-feedback").textContent=body.op==="approve"?"Móvil autorizado.":body.op==="revoke"?"Acceso retirado.":"";
  }catch(e){$("pair-feedback").textContent=e.message;}
- finally{if(body.op==="sync")pairBusy=false;}
+ finally{
+  if(body.op==="sync")pairBusy=false;
+  if(changingInvite){
+   inviteBusy=false;
+   $("pair-create").disabled=$("pair-cancel").disabled=false;
+  }
+ }
 }
 $("pair-create").onclick=()=>pairAction({op:"invite"});
 $("pair-cancel").onclick=()=>pairAction({op:"cancel"});

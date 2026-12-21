@@ -29,11 +29,15 @@ export function connect(invitation, leave, active) {
     el("pc-back").hidden = !show;
     el("device").classList.toggle("configuring", show);
   };
-  async function send(action, secret = token) {
+  async function send(action, secret = token, signal) {
     const response = await fetch("/pair/" + action, {
       method:"POST", headers:{Authorization:"Bearer " + secret},
-      cache:"no-store", keepalive:action === "leave"
+      cache:"no-store", keepalive:action === "leave", signal
     });
+    if (response.status === 403 && (action === "leave" || action === "status")) {
+      const result = await response.json();
+      if (result.expired === true) return result;
+    }
     if (!response.ok) throw Error("Solicitud caducada o rechazada. Genera otro enlace en el PC.");
     return response.json();
   }
@@ -56,9 +60,30 @@ export function connect(invitation, leave, active) {
     badge("Sin vincular");
     status(message);
   }
-  function disconnect() {
-    if (token) send("leave").catch(() => {});
-    reset("Sin conexión. Solicita un nuevo enlace para volver a entrar.");
+  async function disconnect() {
+    const button = el("pc-leave");
+    if (!token || button.disabled) return;
+    const secret = token;
+    reset("Retirando el acceso…");
+    token = secret;
+    el("pc-form").hidden = true;
+    button.hidden = false;
+    button.disabled = true;
+    button.textContent = "Desvinculando…";
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      await send("leave", secret, controller.signal);
+      reset("Acceso retirado. Solicita un nuevo enlace para volver a entrar.");
+    } catch {
+      badge("Revocación pendiente");
+      status("No se pudo confirmar la retirada. Reintenta o revoca el acceso en Studio.");
+      button.textContent = "Reintentar desvinculación";
+      details(true);
+    } finally {
+      clearTimeout(timeout);
+      button.disabled = false;
+    }
   }
   el("pc-leave").onclick = disconnect;
   window.addEventListener("pagehide", disconnect);
@@ -74,6 +99,7 @@ export function connect(invitation, leave, active) {
     try {
       const result = await send("status");
       if (id !== epoch) return;
+      if (result.expired) return reset("Acceso retirado o caducado.");
       if (result.offline) {
         el("pc-feed").hidden = true;
         el("pc-announcement").textContent = "";
@@ -143,7 +169,18 @@ export function connect(invitation, leave, active) {
         }
       }
       timer = setTimeout(() => poll(id), 1200);
-    } catch (e) { if (id === epoch) reset(e.message); }
+    } catch {
+      if (id !== epoch) return;
+      leave();
+      showAudio(false);
+      mode = last = "";
+      el("pc-tools").hidden = el("pc-feed").hidden = el("pc-confirm").hidden = true;
+      el("pc-lines").textContent = el("pc-announcement").textContent = "";
+      badge("Sin conexión");
+      status("Reconectando con Studio…");
+      details(true);
+      timer = setTimeout(() => poll(id), 2500);
+    }
   }
   async function claim(secret) {
     el("pc-form").hidden = true;

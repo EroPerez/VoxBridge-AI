@@ -55,7 +55,9 @@ Manual runs also accept `clone_runtime`: an opt-in job builds a Linux x64 varian
 installer (`voxbridge-<version>-linux-x64-clone.rpm/.deb/.tar.gz`, artifact
 `release-linux-x64-clone`) bundling the optional Coqui XTTS clone stack; model
 weights are still downloaded on demand. Tag-triggered releases never include the
-variant.
+variant. The Linux native window forces software rendering by default
+(`QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu`): QtWebEngine's GPU/Vulkan path
+blanked the window on some drivers; set the variable yourself to override.
 `.rpm` requires `pulseaudio-utils` and recommends `ffmpeg` (on Fedora-family
 systems FFmpeg comes from RPM Fusion). The macOS `.zip` keeps the ad-hoc signature
 and is the file a Homebrew cask or updater would consume.

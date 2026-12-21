@@ -108,13 +108,24 @@ class Signaling:
         self.rooms[room_id] = Room(tokens, expires)
         return {"room": room_id, "credentials": tokens, "expires_in": ROOM_TTL}
 
-    async def remove(self,room_id):
+    def detach_rooms(self, room_ids):
+        """Caller holds self.lock. Invalidate all credentials before any I/O."""
+        sockets = []
+        for room_id in room_ids:
+            room = self.rooms.pop(room_id, None)
+            if room:
+                sockets.extend(room.sockets.values())
+        return sockets
+
+    @staticmethod
+    async def close_sockets(sockets):
+        await asyncio.gather(*(socket.close(code=1000, message=b"Room ended")
+                               for socket in sockets))
+
+    async def remove(self, room_id):
         async with self.lock:
-            room=self.rooms.pop(room_id,None)
-            sockets=list(room.sockets.values()) if room else []
-        for socket in sockets:
-            # Close outside the lock to allow handler finalization.
-            await socket.close(code=1000,message=b"Room ended")
+            sockets = self.detach_rooms((room_id,))
+        await self.close_sockets(sockets)
 
     async def delete(self,request):
         if not self.authorized(request,self.admin):return self.reply({"error":"Forbidden"},403)

@@ -354,7 +354,7 @@
      <details id="pair-trust" class="help"><summary>Configurar el certificado en el móvil</summary>
       <ol class="trust-steps">
        <li>Copia el certificado público desde este PC. Guárdalo como archivo .crt y transfiérelo por un canal de confianza, por ejemplo por USB.</li>
-       <li>Comprueba el origen antes de instalarlo. En Android busca «Instalar certificado de CA» en Ajustes. En iOS instala el perfil y activa su confianza en General → Información → Ajustes de confianza del certificado.</li>
+       <li>Comprueba el origen antes de instalarlo. La app Android solo admite autoridades del sistema. Para una CA local, abre el QR en un navegador que confíe en el certificado verificado. En iOS instala el perfil y activa su confianza en General → Información → Ajustes de confianza del certificado.</li>
        <li>Si aparece una advertencia de seguridad, detente y revisa la dirección y el certificado.</li>
       </ol>
       <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado público</button><span id="signaling-ca-status" role="status"></span></div>

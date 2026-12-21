@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
           XDG_RUNTIME_DIR="/run/user/$(id -u)" pulseaudio --start --exit-idle-time=-1
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install numpy cryptography -r requirements-signaling.txt
