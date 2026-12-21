@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
                 uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
                 uri.getPort() == 0 || uri.getPort() > 65535 ||
-                (!uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath()))) {
+                (!uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath()) && !"/mobile/".equals(uri.getRawPath()))) {
             throw new IllegalArgumentException();
         }
         return new URI("https", null, uri.getHost(), uri.getPort(), null, null, null);

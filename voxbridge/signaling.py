@@ -13,7 +13,7 @@ import re
 import time
 from aiohttp import web,WSMsgType
 from .pairing import Pairing, advertise
-from .meeting_mic import MeetingMic, connect_mic
+from .meeting_mic import MeetingMic, CableOutput, connect_mic
 from .mobile_inference import MobileInference, parse_phrase, MAX_REQUEST
 
 MAX_ROOMS=100
@@ -47,6 +47,7 @@ class Room:
     tokens:dict
     expires:float
     sockets:dict=field(default_factory=dict)
+    extra:bool=False
     state:str="waiting"
     consents:dict=field(default_factory=dict)
     infer_busy:set=field(default_factory=set)
@@ -62,6 +63,7 @@ class Signaling:
         self.clock=clock
         self.rooms={}
         self.lock=asyncio.Lock()
+        self.extra = None
         self.inference=inference
         self.ca_path=Path(ca_path) if ca_path else None
         self.ice_servers=validate_ice_servers(ice_servers or [])
@@ -199,7 +201,7 @@ class Signaling:
         try:
             try:route,pcm=parse_phrase(await request.json())
             except (ValueError,TypeError,KeyError):return self.reply({"error":"Invalid phrase"},400)
-            try:result=await self.inference.run(route,pcm)
+            try:result=await (self.extra if room.extra else self.inference).run(route,pcm)
             except Exception:return self.reply({"error":"Private inference failed or exceeded its deadline"},503)
             async with self.lock:
                 if self.rooms.get(room_id) is not room or room.expires<=self.clock():
@@ -217,7 +219,7 @@ class Signaling:
         if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,255}",authority):return self.reply({"error":"Invalid host"},400)
         return web.Response(body=path.read_bytes(),content_type=assets[name],headers={
             "Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-            "Content-Security-Policy":f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://{authority} ws://{authority}; media-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "Content-Security-Policy":f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://{authority} ws://{authority}; img-src data:; media-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             "Permissions-Policy":"microphone=(self), camera=()"
         })
 
@@ -238,6 +240,7 @@ class Signaling:
                 await asyncio.to_thread(self.meeting_mic.open)
             except Exception:
                 await asyncio.to_thread(self.meeting_mic.close)
+                if self.extra is not None:self.extra.close()
                 if self.inference is not None:self.inference.close()
                 raise
         async def sweep():
@@ -253,6 +256,7 @@ class Signaling:
         except asyncio.CancelledError:pass
         for room_id in list(self.rooms):await self.remove(room_id)
         if self.inference is not None:self.inference.close()
+        if self.extra is not None:self.extra.close()
         if self.meeting_mic:await asyncio.to_thread(self.meeting_mic.close)
 
     def app(self):
@@ -278,6 +282,8 @@ def main():
     parser.add_argument("--meeting-mic",action="store_true",help="Expose a translated microphone on this Linux desktop")
     parser.add_argument("--ca-pem",help="Optional public CA certificate served at /ca.crt for phone trust")
     parser.add_argument("--discover",action="store_true")
+    parser.add_argument("--extra-profile")
+    parser.add_argument("--meeting-output", nargs=2)
     args=parser.parse_args()
     if args.meeting_mic and not args.inference_config:
         parser.error("--meeting-mic requires --inference-config")
@@ -297,7 +303,9 @@ def main():
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version=ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.tls_cert,args.tls_key)
-    meeting_mic=MeetingMic() if args.meeting_mic else None
+    meeting_mic = None
+    if args.meeting_mic:
+        meeting_mic = CableOutput(*args.meeting_output) if args.meeting_output else MeetingMic()
     inference=MobileInference(args.inference_config) if args.inference_config else None
     ca_path=None
     if args.ca_pem:
@@ -308,7 +316,14 @@ def main():
         ice_path=Path(args.ice_config)
         if ice_path.stat().st_size>16384:parser.error("ICE configuration too large")
         ice_servers=validate_ice_servers(json.loads(ice_path.read_text(encoding="utf-8")))
-    app=Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path,meeting_mic=meeting_mic).app()
+    service=Signaling(token,inference=inference,ice_servers=ice_servers,ca_path=ca_path,meeting_mic=meeting_mic)
+    if args.extra_profile:
+        try:
+            service.extra = MobileInference(args.extra_profile)
+        except Exception:
+            if inference:inference.close()
+            raise
+    app=service.app()
     if args.discover and inference and address.version == 4 and address.is_private and not address.is_loopback:
         app.cleanup_ctx.append(lambda app: advertise(str(address), args.port, app))
     web.run_app(app,host=str(address),port=args.port,ssl_context=tls,access_log=None,print=None)

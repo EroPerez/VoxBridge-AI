@@ -38,14 +38,16 @@ struct LauncherView: View {
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
               (1...65535).contains(components.port ?? 443),
-              components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/",
-              let url = components.url else {
+              ["", "/", "/mobile/"].contains(components.percentEncodedPath) else {
             message = "Usa una dirección HTTPS sin credenciales, rutas ni parámetros."
             editing = true
             UIAccessibility.post(notification: .announcement, argument: message)
             return
         }
         message = ""
+        var base = components
+        base.path = ""
+        guard let url = base.url else { return }
         saved = url.absoluteString
         configuring = false
         if joining { origin = url }

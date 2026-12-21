@@ -30,6 +30,7 @@ def main():
         server.shared_session = ""
         server.session.status = "active"
         server.session.mobile_id = "first"
+        server.session.mobile_route = dict(enabled=True,mine="es",theirs="en",listen=False)
         server.session.operation = "start"
         server.session.append("caption", channel=1, original="old", translated="anterior")
         loop = asyncio.new_event_loop()
@@ -57,10 +58,17 @@ def main():
             pc.goto(server.origin + "/#" + server.token)
             pc.click("[data-tab=settings]")
             pc.click("#signaling-details summary")
+            assert pc.inner_text("#pair-origin") == origin
+            pc.click("#pair-trust summary")
+            assert pc.is_visible("#signaling-ca-copy")
+            assert server.create_room()["room"]
             pc.click("#pair-create")
             pc.wait_for_selector("#pair-qr")
             assert pc.eval_on_selector("#pair-qr", "img=>img.naturalWidth > 100")
-            phone.goto(pc.evaluate("pairUrl"))
+            invitation = pc.evaluate("pairUrl")
+            phone.goto(origin + "/mobile/listen.html#pair")
+            phone.fill("#pc-link", invitation)
+            phone.click("#pc-join")
             phone.wait_for_selector("#pc-code")
             assert "#" not in phone.url
             pc.wait_for_selector(".paired-device")
@@ -70,14 +78,29 @@ def main():
             pc.click(".paired-device button:first-child")
             phone.wait_for_selector("#pc-listener")
             with server.session.lock:
-                server.session.append("caption", channel=1, original="Hello", translated="Hola")
+                server.session.append("partial", channel=1, text="Can we review")
+            phone.wait_for_selector("#pc-lines .pc-speaker")
+            assert "En curso" in phone.inner_text("#pc-lines")
+            with server.session.lock:
+                server.session.append("caption", channel=1, original="The build passed on both platforms.",
+                                      translated="La compilación pasó en ambas plataformas.")
+                server.session.append("caption", channel=1, original="Can we review the pull request before the meeting?",
+                                      translated="¿Podemos revisar el PR antes de la reunión?")
             phone.wait_for_selector("#pc-lines strong")
-            assert phone.inner_text("#pc-lines").strip() == "Hello\nHola"
+            lines = phone.inner_text("#pc-lines")
+            assert "Interlocutor" in lines and "reunión" in lines and "En curso" not in lines and "anterior" not in lines
+            assert phone.inner_text("#pc-lang") == "EN → ES"
+            for width in (320,390,430):
+                phone.set_viewport_size({"width":width,"height":844})
+                assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            phone.set_viewport_size({"width":390,"height":844})
             assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
             phone.click("#pc-listener")
             phone.wait_for_selector("#setup")
             assert len(phone.input_value("#key")) == 76
             assert not phone.is_checked("#consent")
+            phone.click("#pc-back")
+            assert not phone.input_value("#key")
             with patch.object(server.session, "stop") as stop:
                 phone.click("#pc-stop")
                 phone.click("#pc-yes")
@@ -87,6 +110,13 @@ def main():
             phone.wait_for_selector("#pc-form")
             assert not phone.input_value("#key")
             assert not phone.text_content("#pc-lines")
+            pc.click("#pair-create")
+            pc.wait_for_selector("#pair-qr")
+            phone.goto(pc.evaluate("pairUrl"))
+            phone.wait_for_selector("#pc-code")
+            assert "#" not in phone.url
+            phone.click("#pc-leave")
+            phone.wait_for_selector("#pc-form")
             browser.close()
             print("Studio and mobile pairing smoke passed")
         finally:

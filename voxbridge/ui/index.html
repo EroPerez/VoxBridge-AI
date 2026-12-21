@@ -332,26 +332,35 @@
        <input id="signaling-bind" placeholder="192.168.1.50" autocomplete="off">
       </label>
      </div>
-     <p class="server-warning">Studio crea un certificado local (CA privada) para esta dirección; la clave privada nunca sale del equipo. El teléfono debe confiar en él una sola vez: sigue la guía de abajo.</p>
-     <details class="help"><summary>¿Cómo confía el teléfono en el certificado local?</summary>
-      <ol class="trust-steps">
-       <li>Abre en el teléfono la dirección móvil que muestra esta tarjeta (<code>https://IP:puerto/mobile/</code>).</li>
-       <li>Si aparece un aviso de seguridad, continúa: iPhone «Mostrar detalles» → «Visitar el sitio»; Android «Avanzada» → «Continuar» si se ofrece.</li>
-       <li>Descarga el certificado abriendo <code>https://IP:puerto/ca.crt</code> y guárdalo en el teléfono.</li>
-       <li>Instálalo y dale confianza: Android «Ajustes → Seguridad → Instalación de certificados → Certificado de CA»; iPhone «Ajustes → General → VPN y gestión del dispositivo» (instala el perfil) y «Ajustes → General → Información → Ajustes de confianza del certificado».</li>
-       <li>Vuelve a abrir la dirección móvil: sin avisos y con el micrófono disponible.</li>
-      </ol>
-      <p>¿El teléfono no puede abrir el enlace? Copia el certificado y pásatelo tú mismo (correo o chat), y guárdalo como archivo <code>.crt</code>.</p>
-      <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado local</button><span id="signaling-ca-status" role="status"></span></div>
-     </details>
+     <p class="server-warning">Al iniciar el servidor podrás copiar el certificado público para instalarlo en el móvil. Usa una red de confianza.</p>
+     <label for="pair-extra">Segundo perfil para el móvil (opcional)
+      <select id="pair-extra"><option value="">Solo el perfil principal</option></select>
+     </label>
+     <p class="server-note">Cada perfil carga sus propios modelos y voces en la memoria del PC.</p>
     </div>
     <label class="check"><input type="checkbox" id="pair-discover"><span>Anunciar este PC en la red local para que el móvil lo encuentre. Requiere un perfil local.</span></label>
-    <label class="check" id="mobile-mic-option" hidden><input type="checkbox" id="mobile-mic"><span>Habilitar micrófono traducido para reuniones en Linux. Requiere red local y perfil de traducción.</span></label>
+    <label class="check" id="mobile-mic-option" hidden><input type="checkbox" id="mobile-mic"><span>Habilitar micrófono traducido para reuniones. Requiere red local y perfil de traducción.</span></label>
+    <label id="meeting-cable" hidden>Salida del cable virtual
+     <select id="meeting-output"><option value="">Selecciona un cable instalado</option></select>
+     <small>En la reunión elige el micrófono del mismo cable. Si no aparece, instala un cable virtual y pulsa Detectar en Audio.</small>
+    </label>
     <button id="signaling-start" class="primary" type="button">Iniciar servidor de llamadas</button>
    </div>
    <div id="signaling-running" hidden>
-    <p>En ejecución: <code id="signaling-url"></code></p>
-    <p class="server-note">Abre esa dirección en cada teléfono y únete con la sala que crees aquí.</p>
+    <div id="pair-address" hidden>
+     <strong>Mi PC · Dirección para la app</strong>
+     <div class="server-actions"><code id="pair-origin"></code><button class="secondary" type="button" id="pair-origin-copy">Copiar dirección</button></div>
+     <p class="server-note" id="pair-address-status" role="status">En el móvil abre Configuración y comprueba la dirección antes de guardar.</p>
+     <details id="pair-trust" class="help"><summary>Configurar el certificado en el móvil</summary>
+      <ol class="trust-steps">
+       <li>Copia el certificado público desde este PC. Guárdalo como archivo .crt y transfiérelo por un canal de confianza, por ejemplo por USB.</li>
+       <li>Comprueba el origen antes de instalarlo. En Android busca «Instalar certificado de CA» en Ajustes. En iOS instala el perfil y activa su confianza en General → Información → Ajustes de confianza del certificado.</li>
+       <li>Si aparece una advertencia de seguridad, detente y revisa la dirección y el certificado.</li>
+      </ol>
+      <div class="server-actions"><button id="signaling-ca-copy" class="secondary" type="button">Copiar certificado público</button><span id="signaling-ca-status" role="status"></span></div>
+     </details>
+    </div>
+    <p>Salas en el navegador · <code id="signaling-url"></code></p>
     <button id="room-create" class="secondary" type="button">Crear sala de llamada</button>
     <div id="room-result" hidden>
      <p class="server-note">Comparte cada invitación solo con su participante; caduca en 20 minutos.</p>
@@ -360,7 +369,7 @@
      <p class="copy-row"><strong>Invitado</strong><code id="room-callee"></code><button class="icon-btn" data-copy="room-callee" type="button">Copiar</button></p>
     </div>
     <section id="mobile-access" hidden aria-labelledby="mobile-heading">
-     <h4 id="mobile-heading">Acceso desde el móvil</h4>
+     <h4 id="mobile-heading">Mi PC · Dispositivos vinculados</h4>
      <div class="server-actions">
       <button type="button" class="primary" id="pair-create">Vincular móvil por QR</button>
       <span class="server-note">Acceso temporal · 20 min</span>
