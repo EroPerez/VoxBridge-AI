@@ -1,4 +1,4 @@
-# VoxBridge Mobile — first end-to-end implementation candidate
+# VoxBridge Mobile — calls, listening and PC pairing
 
 The mobile client implements its own two-party WebRTC audio calls with a
 responsive Spanish interface and Android/iOS application hosts using their
@@ -131,8 +131,8 @@ Servidor local** (port, optional local inference profile, and explicit consent
 for non-loopback binding). For non-loopback binding Studio generates or reuses
 a private local CA (`certs/`) and signs a leaf for the chosen IPv4 — the
 private key never leaves the machine — and serves the public CA at `/ca.crt`
-so each phone can install trust once through the built-in guide; bring-your-own
-TLS files remain available through the CLI below. Studio generates the
+for transfer after independent verification. The Android app trusts system roots only.
+For a verified local CA use a browser that trusts it. The CLI accepts your own TLS files. Studio generates the
 owner-only admin token, shows the mobile URL, surfaces startup errors and
 deletes the token when the server stops. The CLI flow below remains equivalent:
 
