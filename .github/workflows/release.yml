@@ -10,7 +10,7 @@ on:
         required: true
         default: '0.3.0'
       clone_runtime:
-        description: Also build the Linux x64 installer variant with the XTTS clone stack
+        description: Also build the XTTS clone variants (Linux x64, Windows x64, macOS arm64) on a manual run; tag releases always build them
         type: boolean
         default: false
 
@@ -152,33 +152,83 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # Optional XTTS variant: a separate Linux x64 installer bundling the Coqui
-  # clone stack. First iteration: its failure must never hide the plain assets.
-  desktop-clone-linux:
+  # XTTS variants: separate installers bundling the Coqui clone stack (torch).
+  # Built on every tag release and on manual runs that ask for them. They never
+  # hide the plain assets: a failed leg only drops its own -clone files.
+  # macOS Intel is not built: current torch publishes no wheels for it.
+  desktop-clone:
     needs: version
-    if: ${{ inputs.clone_runtime }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'push' || inputs.clone_runtime }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, platform: linux-x64, arch: x64, vs_arch: x64}
+          - {os: windows-2022, platform: windows-x64, arch: x64, vs_arch: x64}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, vs_arch: arm64}
+    runs-on: ${{ matrix.os }}
     continue-on-error: true
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1 dpkg-dev rpm xvfb libegl1 libgl1 libnss3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1
-      # Both locks share 38 packages at identical versions, so pip resolves the union.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils libspeexdsp1 dpkg-dev rpm xvfb libegl1 libgl1 libnss3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1
+      # torchcodec (part of the clone stack) loads FFmpeg's shared libraries at import.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg-shared -y
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg (shared) installation failed' }
+          $bin = Get-ChildItem -Path "$env:ChocolateyInstall\lib\ffmpeg-shared" -Recurse -Filter avcodec-*.dll | Select-Object -First 1 | ForEach-Object { $_.DirectoryName }
+          if (-not $bin) { throw 'FFmpeg shared DLLs not found' }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      # Both locks share their common packages at identical versions, so pip resolves the union.
       - run: python -m pip install --require-hashes -r locks/release.txt -r locks/clone.txt
       - run: python -m pip check
-      - run: make shared
+      - if: runner.os == 'Linux'
+        run: make shared
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $arch = '${{ matrix.vs_arch }}'
+          $component = if ($arch -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+          $install = & $vswhere -latest -products '*' -requires $component -property installationPath
+          if (-not $install) { throw "MSVC for $arch not found" }
+          Import-Module (Join-Path $install 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $install -SkipAutomaticLocation -DevCmdArguments "-arch=$arch"
+          & ./adapters/windows/build.ps1 -Test
       - run: python -m unittest tests.test_release_runtime -q
       - run: python scripts/build_executable.py --clone-runtime
-      - run: xvfb-run -a python scripts/frozen_smoke.py --window --clone dist/VoxBridge/VoxBridge
-      - run: python scripts/package_desktop.py --version "$VERSION" --asset-suffix=-clone
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python scripts/frozen_smoke.py --window --clone dist/VoxBridge/VoxBridge
+      - if: runner.os == 'macOS'
+        run: python scripts/frozen_smoke.py --window --clone dist/VoxBridge/VoxBridge
+      - if: runner.os == 'Windows'
+        run: python scripts/frozen_smoke.py --window --clone dist/VoxBridge/VoxBridge.exe
+      - shell: bash
+        run: python scripts/package_desktop.py --version "$VERSION" --asset-suffix=-clone
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          & $iscc "/DAppVersion=$env:VERSION" "/DAppArch=$env:ARCH" "/DAppSuffix=-clone" packaging/windows/VoxBridge.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
       - uses: actions/upload-artifact@v7
         with:
-          name: release-linux-x64-clone
+          name: release-${{ matrix.platform }}-clone
           path: release-assets/*
           if-no-files-found: error
           compression-level: 0
@@ -294,7 +344,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [version, desktop, android, ios]
+    needs: [version, desktop, desktop-clone, android, ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -323,6 +373,18 @@ jobs:
           if compgen -G '*windows-arm64*' >/dev/null; then
             need 'voxbridge-*-windows-arm64.zip'; need 'voxbridge-[0-9]*-windows-arm64.exe'; need 'voxbridge-setup-*-windows-arm64.exe'
           fi
+          # XTTS (-clone) variants are best-effort: a missing leg is reported, never fatal.
+          for platform in linux-x64 windows-x64 macos-arm64; do
+            compgen -G "voxbridge-*-$platform-clone.*" >/dev/null || echo "::warning::No XTTS clone variant was produced for $platform"
+          done
+          # GitHub rejects release assets of 2 GiB or more, which would fail the whole release.
+          mkdir -p ../oversized
+          for file in voxbridge-*; do
+            if [ "$(stat -c %s "$file")" -ge 2147483648 ]; then
+              echo "::warning::$file is 2 GiB or larger and cannot be attached to a GitHub release; it stays in the workflow artifacts"
+              mv "$file" ../oversized/
+            fi
+          done
           sha256sum voxbridge-* > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Create draft GitHub Release
@@ -333,7 +395,7 @@ jobs:
           fi
           cat > /tmp/notes.md <<'NOTES'
           Compiled distribution; no separate Python installation is needed for desktop.
-          Desktop packages are not developer-signed/notarized. FFmpeg and host audio routing dependencies remain required; model weights must be installed explicitly. Android filename indicates whether it is debug or release signed. The iOS simulator archive is not installable on an iPhone; a device IPA is included only when valid signing credentials were configured. Windows and Linux ARM64 builds are experimental and appear only when they were built. Review the assets and acceptance evidence before publishing.
+          Desktop packages are not developer-signed/notarized. FFmpeg and host audio routing dependencies remain required; model weights must be installed explicitly. Android filename indicates whether it is debug or release signed. The iOS simulator archive is not installable on an iPhone; a device IPA is included only when valid signing credentials were configured. Windows and Linux ARM64 builds are experimental and appear only when they were built. Files ending in -clone bundle the optional Coqui XTTS voice-cloning runtime (Linux x64, Windows x64, macOS Apple Silicon); model weights are still downloaded on demand. Review the assets and acceptance evidence before publishing.
           NOTES
           # The header above is followed by GitHub's generated changelog (merged PRs
           # grouped by label, see .github/release.yml). Pre-release tags are flagged.
