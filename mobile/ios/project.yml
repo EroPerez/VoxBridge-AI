@@ -17,6 +17,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.voxbridge.mobile
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: VoxBridge
         INFOPLIST_KEY_NSMicrophoneUsageDescription: VoxBridge necesita el micrófono para la llamada autorizada.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Conecta al servidor personal de VoxBridge en tu red.
