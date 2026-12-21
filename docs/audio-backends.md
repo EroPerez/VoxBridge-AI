@@ -12,7 +12,7 @@ diagnostics chip. Current registrations live in `voxbridge/studio.py`:
 | Platform  | Backend          | Adapter                          |
 |-----------|------------------|----------------------------------|
 | Linux     | `pipewire-pulse` | `adapters/linux/bridge.py`       |
-| Linux (opt-in) | `jack`      | `adapters/jack/bridge.py` (phase 1: discovery; session = F1-06 phase 2) |
+| Linux (opt-in) | `jack`      | `adapters/jack/bridge.py` (device discovery and live sessions) |
 | macOS     | `coreaudio`      | `adapters/macos/bridge.py`       |
 | Windows   | `wasapi`         | native adapter via `voxbridge.windows_devices` |
 

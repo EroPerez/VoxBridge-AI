@@ -1,4 +1,8 @@
-# Bootstrap test evidence
+# Historical test evidence
+
+These entries describe earlier runs in their original environments. For the current implementation see [architecture](architecture.md), [CI runs](https://github.com/EroPerez/VoxBridge-AI/actions) and [hardware acceptance](hardware-validation.md).
+
+## Bootstrap
 
 - Local GNU g++ 14.2.0, C++17, warnings treated as errors.
 - make test: 4 test groups passed (lifecycle and default mute, channel isolation, processed path and generation rejection, bounded queues/backpressure).

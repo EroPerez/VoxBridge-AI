@@ -21,8 +21,30 @@ Capturas reales de la aplicación (interfaz en español; en la llamada móvil el
 
 ## Arquitectura / Architecture
 
-<!-- Espacio para el diagrama: edita el bloque mermaid de abajo; GitHub lo renderiza. -->
-<!-- Architecture space: edit the mermaid block below; GitHub renders it. -->
+[Arquitectura actual](docs/architecture.md) · [Contratos del código](docs/runtime-reference.md) · [Vincular el móvil](docs/mobile-pairing.md)
+
+Studio administra las sesiones en el PC. El servidor móvil opcional permite compartir modelos locales, subtítulos y la salida de voz con dispositivos autorizados.
+
+Studio manages sessions on the PC. Its optional mobile server lets authorized devices use local models, receive captions and send speech into a desktop meeting.
+
+```mermaid
+flowchart TD
+    UI["Desktop UI"] --> S["Studio on localhost"]
+    S --> A["Platform audio adapter"]
+    A <--> L["Live speech worker"]
+    S --> F["File processing"]
+    S <-->|Session state| M["Optional mobile server"]
+    C["Android, iOS or browser"] <-->|HTTPS and WSS| M
+    M --> I["Private inference"]
+    I --> V["Meeting microphone"]
+    L --> P["Speech pipeline"]
+    F --> P
+    I --> P
+    P --> E["Model providers"]
+```
+
+<details>
+<summary>Mapa de componentes y código fuente / Component map and source files</summary>
 
 ```mermaid
 flowchart TD
@@ -31,7 +53,8 @@ subgraph group_desktop["Desktop sessions"]
   node_studio["Studio control<br/>[studio.py]"]
   node_desktop_ui["Studio interface<br/>[app.js]"]
   node_live["Live session<br/>[live.py]"]
-  node_offline["File processing<br/>[offline.py]"]
+  node_offline["Linux network isolation<br/>[offline.py]"]
+  node_files["File processing<br/>[__main__.py]"]
 end
 
 subgraph group_speech["Speech processing"]
@@ -57,6 +80,9 @@ subgraph group_mobile["Mobile calls"]
   node_mobile_audio["Mobile audio<br/>[audio.js]"]
   node_signaling["WebRTC signaling<br/>[signaling.py]"]
   node_mobile_inference["Private inference"]
+  node_pairing["Device grants"]
+  node_pair_ui["Mi PC"]
+  node_meeting["Meeting microphone"]
   node_android_host["Android host<br/>[MainActivity.java]"]
   node_ios_host["iOS host<br/>[VoxBridgeApp.swift]"]
 end
@@ -72,10 +98,11 @@ end
 node_user(("User"))
 node_mobile_user(("Call participant"))
 
-node_user -->|"controls"| node_studio
+node_user -->|"uses"| node_desktop_ui
 node_desktop_ui -->|"controls"| node_studio
-node_studio -->|"starts sessions"| node_live
-node_studio -->|"dispatches files"| node_offline
+node_studio -->|"dispatches files"| node_files
+node_files --> node_pipeline
+node_studio -.->|"strict offline mode"| node_offline
 node_live -->|"processes phrases"| node_pipeline
 node_pipeline -->|"calls inference"| node_providers
 node_studio -->|"configures models"| node_model_studio
@@ -91,17 +118,31 @@ node_providers -->|"uses voice data"| node_voice_vault
 node_studio -->|"installs models"| node_install_models
 node_model_studio -->|"reads configuration"| node_providers
 node_studio -.->|"offers comparison"| node_pronunciation
-node_live -.->|"plays audio"| node_playback
-node_live -->|"spawns bridge"| node_linux_bridge
-node_live -->|"spawns bridge"| node_jack_bridge
-node_live -->|"spawns bridge"| node_mac_bridge
-node_live -->|"spawns bridge"| node_windows_bridge
+node_studio -->|"starts"| node_linux_bridge
+node_linux_bridge -->|"uses"| node_live
+node_linux_bridge --> node_playback
+node_linux_bridge --> node_native_core
+node_studio -->|"starts"| node_jack_bridge
+node_jack_bridge -->|"uses"| node_live
+node_jack_bridge --> node_native_core
+node_studio -->|"starts"| node_mac_bridge
+node_mac_bridge -->|"uses"| node_live
+node_mac_bridge --> node_playback
+node_studio -->|"starts"| node_windows_bridge
+node_windows_bridge -->|"uses"| node_live
+node_windows_bridge --> node_playback
 node_jack_bridge -->|"uses filter"| node_echo
 node_linux_bridge -->|"uses filter"| node_echo
 node_mac_bridge -->|"uses filter"| node_echo
 node_windows_bridge -->|"uses filter"| node_echo
 node_windows_bridge -->|"routes PCM"| node_native_core
 node_mobile_user -->|"uses"| node_mobile_app
+node_mobile_user --> node_pair_ui
+node_studio <-->|"session sync"| node_signaling
+node_pair_ui <-->|"HTTPS"| node_signaling
+node_signaling --> node_pairing
+node_signaling --> node_meeting
+node_meeting -->|"requests speech"| node_mobile_inference
 node_mobile_app -->|"processes audio"| node_mobile_audio
 node_mobile_app -->|"connects calls"| node_signaling
 node_signaling -->|"dispatches inference"| node_mobile_inference
@@ -110,6 +151,10 @@ node_mobile_inference -->|"loads providers"| node_providers
 node_android_host -.->|"hosts client"| node_mobile_app
 node_ios_host -.->|"hosts client"| node_mobile_app
 
+click node_files "https://github.com/EroPerez/VoxBridge-AI/blob/main/voxbridge/__main__.py"
+click node_pairing "https://github.com/EroPerez/VoxBridge-AI/blob/main/voxbridge/pairing.py"
+click node_pair_ui "https://github.com/EroPerez/VoxBridge-AI/blob/main/voxbridge/mobile/pair.js"
+click node_meeting "https://github.com/EroPerez/VoxBridge-AI/blob/main/voxbridge/meeting_mic.py"
 click node_studio "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/studio.py"
 click node_desktop_ui "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/ui/app.js"
 click node_live "https://github.com/eroperez/voxbridge-ai/blob/main/voxbridge/live.py"
@@ -145,12 +190,14 @@ classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
 classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
 classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
 classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
-class node_studio,node_desktop_ui,node_live,node_offline,node_user toneBlue
+class node_studio,node_desktop_ui,node_live,node_offline,node_files,node_user toneBlue
 class node_pipeline,node_providers,node_playback,node_echo toneAmber
 class node_model_studio,node_install_models,node_hex,node_history,node_voice_vault,node_mcp,node_glossary,node_pronunciation toneMint
-class node_mobile_app,node_mobile_audio,node_signaling,node_mobile_inference,node_android_host,node_ios_host toneRose
+class node_mobile_app,node_mobile_audio,node_signaling,node_mobile_inference,node_pairing,node_pair_ui,node_meeting,node_android_host,node_ios_host toneRose
 class node_linux_bridge,node_jack_bridge,node_mac_bridge,node_windows_bridge,node_native_core,node_mobile_user toneIndigo
 ```
+
+</details>
 
 ---
 
@@ -171,6 +218,7 @@ puede usar **tu propia voz clonada** (XTTS local) como voz de salida.
 - **Móvil:** una app web responsiva con hosts Android/iOS hace **llamadas
   WebRTC entre dos teléfonos** con subtítulos y traducción. Puede procesar el
   audio en **tu propio escritorio** (modo privado) o solo enviar audio original.
+  En **Mi PC**, vincula el móvil por QR para ver subtítulos o hablar en una reunión del ordenador.
 - **Privacidad primero:** el audio **nunca se graba** de forma automática; toda
   captura requiere activación explícita; no hay nube obligatoria (la
   inferencia en la nube es opcional y visible); el historial es opt-in y
@@ -179,7 +227,7 @@ puede usar **tu propia voz clonada** (XTTS local) como voz de salida.
 ### ¿Qué incluye?
 
 - **CLI y núcleo de audio C++17** probado y sin dependencias externas.
-- **Studio** (interfaz web local) con más de 300 pruebas automatizadas.
+- **Studio** (interfaz web local) con pruebas automatizadas de sesión y navegador.
 - **Modelos locales:** Whisper (reconocimiento), OPUS-MT (traducción),
   Piper (voz), Flite (inglés integrado) y XTTS (clonación, opcional).
 - **Hex:** integración independiente como motor local de transcripción.
@@ -248,12 +296,11 @@ Los locks cubren Linux, macOS y Windows en x64 y arm64 con CPython 3.11;
 Apple Silicon. Detalles y regeneración tras cambiar un rango:
 [locks/README.md](locks/README.md).
 
-### Estado actual (honesto, 0.2.0)
+### Estado actual
 
 - ✅ **Linux:** verificado con hardware real, incluida recuperación Bluetooth
   y rutas de audio PipeWire/Pulse.
-- ⚠️ **Windows/macOS:** adaptadores implementados; compilación y verificación
-  en hardware físico pendientes.
+- ⚠️ **Windows/macOS:** adaptadores implementados. Falta validar las rutas en hardware físico.
 - ⚠️ **Móvil:** cliente y hosts Android/iOS implementados; validación en
   dispositivos físicos y tiendas pendientes.
 - ⚠️ **Clonación XTTS:** funciona en local; la latencia en CPU para llamadas
@@ -291,6 +338,7 @@ consent it can use **your own cloned voice** (local XTTS) as the output voice.
 - **Mobile:** a responsive web app with Android/iOS hosts makes **WebRTC calls
   between two phones** with captions and translation. Audio can be processed
   on **your own desktop** (private mode) or sent as original audio only.
+  Use **Mi PC** to pair via QR, follow captions or speak in a desktop meeting.
 - **Privacy first:** audio is **never recorded** automatically; every capture
   requires explicit activation; cloud inference is optional and visible;
   history is opt-in and encrypted on-device.
@@ -298,7 +346,7 @@ consent it can use **your own cloned voice** (local XTTS) as the output voice.
 ### What's included?
 
 - **CLI and C++17 audio core**, tested and dependency-free.
-- **Studio** (local web UI) with 300+ automated tests.
+- **Studio** (local web UI) with automated session and browser tests.
 - **Local models:** Whisper (ASR), OPUS-MT (translation), Piper (voice),
   Flite (built-in English) and XTTS (voice cloning, optional).
 - **Hex:** independent integration as a local transcription engine.
@@ -350,12 +398,11 @@ The locks cover Linux, macOS and Windows on x64 and arm64 with CPython 3.11;
 Details and how to regenerate after editing a range:
 [locks/README.md](locks/README.md).
 
-### Current status (honest, 0.2.0)
+### Current status
 
 - ✅ **Linux:** validated on real hardware, including Bluetooth recovery and
   PipeWire/Pulse routes.
-- ⚠️ **Windows/macOS:** adapters implemented; native build and hardware
-  validation pending.
+- ⚠️ **Windows/macOS:** adapters implemented. Physical audio routing still needs validation.
 - ⚠️ **Mobile:** client and Android/iOS hosts implemented; physical-device
   and store acceptance pending.
 - ⚠️ **XTTS cloning:** works locally; CPU latency for live calls is
@@ -366,6 +413,7 @@ Details and how to regenerate after editing a range:
 [User guide](docs/user-guide.md) ·
 [Architecture](docs/architecture.md) ·
 [Mobile app](docs/mobile-app.md) ·
+[Device pairing](docs/mobile-pairing.md) ·
 [Releases](docs/releases.md) ·
 [Roadmap](docs/roadmap.md)
 

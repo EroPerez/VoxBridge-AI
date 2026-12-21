@@ -1,12 +1,17 @@
-# VoxBridge AI functional CLI and desktop control panel (0.2.0)
+# VoxBridge AI — Studio and command line
 
-## What is usable now
+Start Studio with `python -m voxbridge.studio` after [desktop installation](install-desktop.md). The optional Tk panel (`python -m voxbridge.desktop`) is a separate interface. Use Studio for device pairing, model profiles and meeting history.
 
-The Linux FFmpeg/Flite English synthesis command was actually run, produced 16 kHz WAV, and is regression tested. The desktop control panel invokes real commands and supports file processing and Linux/Windows live routes (Windows SDK build and hardware verification pending). The model-backed speech recognition, translation, clone, cloud and Hex adapters are implemented against upstream interfaces, but this environment does not contain their model weights, Hex, a live audio server, an API key or GUI display. They must be validated on the target machine before use on real calls. No binaries claim production certification.
+| Goal | Start here |
+|---|---|
+| Route desktop audio | [Linux](linux-audio.md), [Windows](windows-audio.md), [macOS](macos-audio.md) |
+| Use a phone with an existing PC session | [Mi PC and QR pairing](mobile-pairing.md) |
+| Call another VoxBridge user | [Mobile calls](mobile-app.md) |
+| Understand processes and permissions | [Architecture](architecture.md) |
 
 ## Quick start (Linux, English speech synthesis without model downloads)
 
-Install FFmpeg with libflite support, Python 3.11+ and, if using the GUI, Tk.
+Install FFmpeg with libflite support, Python 3.11 or 3.12 and, for the optional Tk panel, Tk.
 ```sh
 python3 -m voxbridge speak --config configs/flite-en.json --text "I have no blockers today." --target en --output spoken.wav
 python3 -m voxbridge.desktop
@@ -125,7 +130,7 @@ Inform participants before recording where required by law or organizational pol
 Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
 
 ## Privacy and limitations
-Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. Audio is never recorded; persistent transcript history is disabled unless explicitly enabled, then encrypted locally with retention. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. Windows native audio requires real SDK/driver validation, and a Windows WASAPI DLL-based live AI path is implemented but not compiled or hardware-validated here. macOS/mobile live adapters remain open.
+Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. Audio recording requires separate consent; persistent transcript history is disabled unless explicitly enabled, then encrypted locally with retention. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. See [hardware acceptance](hardware-validation.md) for physical routing checks and [Linux isolation](../voxbridge/offline.py) for the optional network namespace launcher.
 
 References:
 - https://github.com/SYSTRAN/faster-whisper
@@ -202,9 +207,7 @@ not be shared. The same card manages the optional mobile-call server
   rejected.
 * Binding outside loopback requires an explicit consent checkbox. Studio then
   generates (or reuses) a private local CA under `certs/` and signs a leaf for
-  the chosen IPv4; the private key never leaves the machine, and phones trust
-  the public CA once via the built-in step-by-step guide (the server also
-  serves it at `/ca.crt`). The mobile URL (`https://address:port/mobile/`) is
+  the chosen IPv4; the private key stays on the PC. Verify the public CA through a trusted channel. The Android app requires a system-trusted certificate. For a verified local CA, use a browser that trusts it. See [pairing](mobile-pairing.md). The mobile URL (`https://address:port/mobile/`) is
   shown while it runs. If the certificate library is missing, the card offers
   an install button for `locks/cert.txt`. Bring-your-own TLS files remain
   available for automation through the signaling CLI.
