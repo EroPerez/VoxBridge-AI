@@ -1,69 +1,91 @@
-# Technical design v0.1 — VoxBridge AI
+# Arquitectura de VoxBridge AI
 
-## 1. Product and scope
-An independent local-first companion for calls, including native desktop and mobile apps. It can provide incoming original/translated captions, incoming translated audio, outgoing speech translation, pronunciation-normalized speech using a user-authorized voice profile, optional grammar improvement, and meeting history. It must not impersonate others or covertly record calls. Any capture is visible, opt-in and limited to the selected source. Real-time here means incremental phrases, not zero delay.
+Studio coordina procesos en el ordenador del usuario. La sesión de escritorio funciona sin iniciar el servidor móvil. Al habilitarlo, el PC también puede procesar frases del teléfono con modelos locales. El teléfono conserva la captura, la reproducción y los controles de su sesión.
 
-Desktop supports existing meeting clients by system-approved audio routes. Mobile initially supports in-app VoIP (WebRTC and signaling), not injection in arbitrary cellular or third-party calls. External mobile integration only where a documented public API permits it. No root/jailbreak or permission bypass.
+[Contratos extraídos del código](runtime-reference.md) · [Guía de uso](user-guide.md) · [Validación de hardware](hardware-validation.md) · [Hoja de ruta](roadmap.md)
 
-## 2. Component architecture
+## Procesos y límites de red
+
 ```mermaid
 flowchart TD
-  MIC[Physical mic] --> A[Platform audio adapter]
-  CALL[Selected call audio] --> B[Platform audio adapter]
-  A --> C[Channel MIC PCM engine]
-  B --> D[Channel REMOTE PCM engine]
-  C --> E[VAD / ASR stream outgoing]
-  D --> F[VAD / ASR stream incoming]
-  E --> G[Translation or pronunciation normalization]
-  F --> H[Original captions and optional translation]
-  G --> I[TTS / consented voice profile]
-  H --> J[Optional neutral TTS]
-  I --> K[Virtual microphone / VoIP send]
-  J --> L[Headphones / VoIP playback]
-  H --> M[Caption overlay]
-  E --> N[Optional consented meeting store]
-  F --> N
-  HEX[Hex local API / CLI / MCP] <--> E
-  HEX <--> F
-  N --> O[Meeting export / search]
+    UI["Ventana de Studio o navegador"] -->|HTTP local| S["Studio en Python"]
+    S -->|Inicia| A["Adaptador de audio del sistema"]
+    A <--> L["Procesamiento de voz en vivo"]
+    S --> F["Trabajo de archivo"]
+    S <-->|Control y sincronización| M["Servidor móvil opcional"]
+    C["Android, iOS o navegador"] <-->|HTTPS y WSS en LAN| M
+    M --> I["Inferencia privada por perfil"]
+    I --> V["Salida opcional a una reunión"]
 ```
 
-Native C++17 audio core with C ABI, no external dependencies. Rust orchestration and Tauri/React/TypeScript desktop, shared UI and Rust/C bindings for mobile, Kotlin/Swift platform services. C++ is chosen for the initial tested core (available compiler and native portability); Rust remains the application orchestration target. C ABI must be versioned before shipping. All inference providers are separate replaceable workers; avoid linking heavy model runtimes into a real-time callback.
+- [Studio](../voxbridge/studio.py) escucha en `127.0.0.1` con puerto dinámico y un token temporal. La [ventana nativa](../voxbridge/desktop_window.py) carga la [interfaz web](../voxbridge/ui/app.js) en otro proceso. El navegador sirve de alternativa. El panel Tk de [desktop.py](../voxbridge/desktop.py) es una entrada distinta.
+- El [servidor móvil](../voxbridge/signaling.py) usa Python y aiohttp. Studio puede iniciarlo como proceso hijo y también existe una entrada por CLI. La dirección del servidor móvil es la que recibe el teléfono. Mantén en el PC el enlace de administración de Studio y el token del servidor.
+- Para exponer el servicio en la red local desde Studio se requiere consentimiento y TLS. El descubrimiento mDNS opcional anuncia el servicio. Cada dispositivo necesita autorización independiente. La app Android confía en las autoridades del sistema. Con una CA local verificada, usa un navegador que confíe en ella. Consulta la [guía de vinculación](mobile-pairing.md).
 
-## 3. Audio engine
-Device layer enumerates and chooses source and endpoint IDs, validates sample rate/channel layouts, receives platform PCM, resamples with a tested anti-aliasing filter, timestamps using monotonic clock, handles hotplug and clock drift. Internal v0.1 PCM is signed 16-bit mono at 16 kHz, 320 samples per 20 ms frame. Production playback may use an independent negotiated sample rate (e.g. 48 kHz). Current single-owner engine handles two channels, bounded queues, channel/generation/sequence metadata, mode changes, drop counters, and silence on underrun. No locks, allocations or I/O after creation in the core steady state; its owner must not call it concurrently. Platform callback adapters must use preallocated SPSC queues and a separate engine thread. Current transformed-frame path is one-to-one; variable-duration TTS needs a dedicated output scheduler with segment IDs, cancellation generations and independent playback sample clocks.
+## Cómo viaja el audio de escritorio
 
-Modes: MUTED (default), ORIGINAL (explicit raw bypass plus optional transcriber), PROCESSED (only synthesized output). Stop or switch clears pending frames. Emergency bypass is a deliberate user action; no automatic raw or cloud fallback. On device error mute first and show recoverable state. Separate remote and local routes prevent feedback; WebRTC AEC/NS/AGC evaluated using clean reference audio. Never feed processed playback to ASR recursively. AEC is not implemented in the bootstrap. Native routing tests must validate no original audio leakage and no feedback in full duplex, including Bluetooth.
-
-### Platform adapters
-| Platform | Capture | Output |
+| Canal | Fuente seleccionada | Salida en modo traducción |
 |---|---|---|
-| Linux | PipeWire selected streams, microphone; portal when needed | dedicated virtual source and playback sink |
-| Windows | WASAPI capture/loopback where supported, preferably selected process | signed virtual audio endpoint or user-installed compatible endpoint |
-| macOS | CoreAudio/ScreenCaptureKit with permission | audio server plug-in/approved virtual device |
-| Android | in-app AudioRecord / WebRTC audio path | WebRTC local send and remote playback |
-| iOS | AVAudioSession / WebRTC audio path | WebRTC local send and remote playback |
+| Saliente | Micrófono físico | Voz sintetizada hacia la entrada virtual que usa la reunión |
+| Entrante | Audio de la llamada o del contenido | Subtítulos y, si se activa, voz en los auriculares |
 
-Each adapter must expose negotiated format and capabilities, not claim support when unavailable. Windows driver signing/installation and macOS entitlements need separate release gates. Sources: [WASAPI](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording), [PipeWire loopback](https://docs.pipewire.org/page_module_loopback.html), [ScreenCaptureKit](https://developer.apple.com/documentation/ScreenCaptureKit), [Android restrictions](https://developer.android.com/media/platform/av-capture).
+El [adaptador de plataforma](audio-backends.md) conecta los dispositivos. La implementación depende del sistema. Windows utiliza WASAPI. El [núcleo PCM C++17](../native/audio-core/src/vox_audio.cpp) interviene en las rutas de Windows, Linux y JACK. macOS usa CoreAudio mediante PortAudio y sounddevice. Linux utiliza PipeWire-Pulse o PulseAudio y ofrece JACK como opción. Consulta las rutas de [Linux](linux-audio.md), [Windows](windows-audio.md) y [macOS](macos-audio.md) antes de elegir entradas y salidas.
 
-## 4. Inference and Hex
-Provider capabilities: streaming/offline, supported language pairs, device/acceleration, privacy class, model size, install status. Interfaces: ASR start/append/end -> partial/final events; translator translate stable segment with glossary; pronunciation normalize original text without changing meaning; phonetic assessor compare time-aligned phonemes to target; TTS synthesize stable segment as streamed PCM; speaker profile enroll/delete with explicit consent. Preserve original text and offer optional correction suggestions rather than fabricating uncertain words. Separate pronunciation synthesis from actual phoneme assessment.
+El [trabajador de voz](../voxbridge/live.py) procesa frases con colas acotadas. Si se satura una cola puede descartar frases y comunicarlo. La [reproducción](../voxbridge/playback.py) gestiona audio de duración variable. La [cancelación de eco](../voxbridge/echo.py) es opcional. Para evitar realimentación, separa el retorno de la llamada de la salida sintetizada.
 
-Hex adapter: discover a running local endpoint, authenticate via OS-protected secret, negotiate version and streaming capability, open one stream per channel, handle partial revisions and stable final events, timeout/cancel and reconnect with explicit failure state. Verify current API schema against pinned upstream release before coding; no guessed endpoints. CLI handles files only when user explicitly imports; MCP is read-only meeting metadata/transcripts. Never silently enable Hex recording or history. Alternative built-in ASR: whisper.cpp or sherpa-onnx. Translation: quantized OPUS-MT/CTranslate2; TTS: local supported models via sherpa-onnx; cross-language voice: evaluate OpenVoice V2 and licenses of all dependencies and weights. Optional local LLM for grammar, not required for translation. Initial languages EN/ES; other languages gated by model availability.
+## Procesamiento y modelos
 
-## 5. Real-time state and contracts
-Session states IDLE -> STARTING -> ACTIVE -> STOPPING -> IDLE; device or worker failures -> DEGRADED/ERROR -> explicit recovery. Events have session ID, channel, epoch, sequence, monotonic timestamp; transcripts also carry segment ID, language, revision, final flag and confidence if available. Workers carry cancellation tokens and bounded queues; stale responses discarded by generation. Only committed segments reach TTS; captions may show partial revisions. Corrections opt-in, no semantic rewrite by default, protect names/acronyms with glossary. Playback uses word/phrase boundary cancellation, variable-length jitter buffer and adaptive backpressure; never replay overdue segments after mode switch. Audio processing target 16k ASR; synthesis playback determined by device. No blocking on audio callbacks.
+```mermaid
+flowchart TD
+    P["Frase PCM"] --> ASR["Reconocimiento de voz"]
+    ASR --> O["Texto original"]
+    O --> T["Traducción"]
+    O --> N["Normalización de pronunciación"]
+    O --> C["Subtítulos"]
+    T --> C
+    T --> S["Síntesis"]
+    N --> S
+    S --> R["Audio de salida"]
+```
 
-## 6. Privacy and security
-Profiles: local enforced offline (default), hybrid per-provider allowlist with explicit session opt-in, cloud optional. Local inference processes sandboxed with no egress; download and update process is separate, with pinned versions, hashes, explicit install; no implicit cloud fallback. App session must not capture unselected apps or devices. No raw audio persisted by default; diagnostics only counters, never transcript/audio content without explicit export. Session recording opt-in with visible indicator and participant notice/permission as appropriate. Voice enrollment only user's own or expressly authorized speaker; distinguish generated speech and include clear disclosure; allow revocation/deletion. Store encryption keys in OS keystore; encrypt sensitive local meeting/voice storage, scoped localhost API auth, no listening on LAN by default. Local privacy excludes the call service itself, which still transports the audio delivered to it. Threats: loopback endpoint abuse, stale audio leakage, malicious model/worker, transcript injection, unauthorized recording, voice misuse, accidental external egress; test each control. Avoid running unsafe community model code; verify weights/licenses and restrict worker filesystem access.
+El [pipeline](../voxbridge/pipeline.py) trabaja con PCM mono de 16 bits a 16 kHz en tramas de 20 ms. El modo y los idiomas determinan las etapas activas. La latencia incluye la segmentación y la inferencia. Las vistas previas dependen del proveedor.
 
-## 7. Data model and UI
-SQLite with encrypted sensitive fields once recording implemented: session(id, timestamps, state, policy), transcript_segment(session, channel, time_range, original, translation, model_version), voice_profile(id, consent_record, encrypted_embedding, created_at), model_manifest(id, version, checksum, license), preferences(language, device ID, modes). Session ephemeral by default, configurable retention for saved meetings. No voice embeddings or call contents in logs, crash reports, Git or backups unless explicitly authorized.
+[Model Studio](../voxbridge/model_studio.py) gestiona componentes y perfiles. Los [proveedores](../voxbridge/providers.py) incluyen Whisper o Hex para transcripción, Marian para traducción y Piper, Flite o XTTS para síntesis. El [adaptador Hex](../voxbridge/hex_api.py) serializa las frases ante el límite de un flujo simultáneo. La clonación requiere autorización y utiliza el [almacén de voces](../voxbridge/voice_vault.py).
 
-Desktop UI: status tray, session start/stop, microphone/source selector, independent incoming/outgoing modes and languages, processing/privacy indicator, floating bilingual captions, health/latency diagnostics, emergency mute/bypass, enrollment, model and history screens. Mobile: same conceptual controls with in-app call UI and native permissions, interruption handling and background behavior per OS policy. Accessibility: keyboard shortcuts and focus, high contrast, captions readable, screen reader labels.
+La sesión en vivo y la [inferencia móvil](../voxbridge/mobile_inference.py) reutilizan código. Cada perfil móvil carga su propio motor y consume memoria adicional. El procesamiento de archivos también puede ejecutarse desde la CLI. [offline.py](../voxbridge/offline.py) usa Bubblewrap en Linux para el modo estricto. Si el sistema no permite crear el espacio de nombres de red, falla el inicio. Esta opción no aísla los archivos ni los sockets Unix.
 
-## 8. Performance and acceptance
-Initial target on CPU-only 16 GB machine: stable captions P95 <= 1.5 s after stable utterance, translated speech P95 <= 3 s after stable phrase; aspirational <= 1.7 s in optimized profile. No guarantee; measure end-to-end including segmentation, buffering, network (hybrid), synthesis and device output. Track real-time factor, P50/P95/P99 delays, queue drops, CPU/RSS, underruns, WER, translation adequacy, voice similarity with consent, phoneme score accuracy, battery mobile. Establish benchmark hardware and test English accents, bilingual code switching, silence, overlapping speech, numbers, acronyms and disconnects. Use recorded licensed/consented or synthetic fixtures. Compare against original transcript and measure clipping/drift. Release blocked by real device loopback and privacy egress tests.
+## Tres usos del móvil
 
-## 9. Delivery
-Protected main (when configured), PR reviews, CI on Linux/macOS/Windows and mobile emulator/device suites, static analysis, sanitizer test, dependency and model license inventory, reproducible signed installers and rollback. Use staged deployment; no automatic capture on login. Docs and integration manual reflect actual supported devices. First milestone is only PCM core, not a working call interpreter.
+| Uso | Comunicación | Dónde se procesa |
+|---|---|---|
+| Llamada entre dos participantes | La señalización intercambia SDP e ICE por WebSocket. WebRTC transporta el audio entre clientes, con TURN si se configura. | El cliente gestiona el audio. La inferencia privada opcional envía frases al PC por separado. |
+| Escuchar y traducir | El cliente envía frases autorizadas y recibe texto o voz. | El perfil local del PC ejecuta las etapas solicitadas. |
+| Mi PC y reuniones | El móvil consulta subtítulos autorizados, solicita detener una sesión o envía voz para la entrada de la reunión. | Studio publica el estado de la sesión. El [puente de micrófono](../voxbridge/meeting_mic.py) reproduce las frases procesadas en el dispositivo configurado. |
+
+Android (Java) e iOS (Swift) alojan el cliente web en una WebView. El modo de reunión usa el audio del PC. No captura llamadas de otras aplicaciones del teléfono. Consulta [cliente móvil](mobile-app.md) y [protocolo de señalización](mobile-signaling.md).
+
+### Ciclo de una autorización
+
+1. Studio solicita una invitación de un solo uso. El [cliente móvil](../voxbridge/mobile/pair.js) presenta el secreto al [servicio de vinculación](../voxbridge/pairing.py).
+2. El usuario compara los códigos y concede permisos separados de escucha, micrófono, subtítulos o parada. Los tiempos de vigencia se detallan en la [guía de vinculación](mobile-pairing.md).
+3. El servidor vincula subtítulos y parada a la sesión autorizada. Repite una parada pendiente mientras Studio siga anunciando esa sesión. Studio comprueba su identidad antes de actuar.
+4. Al revocar, el servidor retira los pases de todos los perfiles antes de cerrar las conexiones. Si falla la comunicación, el teléfono permite reintentar la desvinculación. También se puede revocar desde Studio.
+
+## Datos y verificación
+
+El [historial](../voxbridge/history.py) es opcional y utiliza SQLite con contenido cifrado. La grabación de audio requiere consentimiento adicional. [MCP](../voxbridge/mcp.py) ofrece consultas de solo lectura. Los perfiles híbridos de escritorio pueden recurrir a servicios externos. La inferencia móvil exige un perfil local. Seleccionar modelos locales por sí solo no certifica el aislamiento de red de las dependencias.
+
+Las pruebas de navegador cubren la interacción con datos de prueba. La aceptación en dispositivos reales, la latencia y el aislamiento requieren mediciones separadas. Consulta [criterios de producción](production-readiness.md) y [evidencia histórica](test-evidence.md).
+
+## Cómo mantener esta documentación
+
+Al cambiar un proceso, permiso, ruta de audio o proveedor, revisa el flujo afectado aquí, su guía y el resumen bilingüe del [README](../README.md). Registra objetivos futuros en la [hoja de ruta](roadmap.md). El [diseño inicial](https://github.com/EroPerez/VoxBridge-AI/blob/b6114b9b73fc30dc6230d4488275c7771787b366/docs/architecture.md) conserva las propuestas y metas originales.
+
+Ejecuta desde la raíz con Python 3.11 o 3.12.
+
+```sh
+python3 scripts/update_architecture.py
+python3 -m unittest discover -s tests -p test_documentation.py
+```
+
+El primer comando regenera la referencia técnica. El segundo comprueba su vigencia, enlaces locales y rutas del diagrama en la suite de CI. Las descripciones de comportamiento y los resultados de hardware requieren revisión humana.

@@ -1,10 +1,8 @@
 # Mobile VoIP foundation: authenticated self-hosted signaling
 
-The signaling channel connects exactly two peers in an ephemeral room and
-forwards WebRTC SDP/ICE messages only. The optional separately authorized inference endpoint processes bounded phrases on the personal host. It does not relay, inspect or record
-media, and does not provide NAT traversal servers. Use DTLS-SRTP peer media
-with the native mobile WebRTC SDK; deploy a separately reviewed TURN server
-if direct connectivity fails. The WebRTC Web Audio client and Android/iOS WebView hosts are implemented; optional private inference is available on the personal host. See [mobile-app.md](mobile-app.md). Handset model inference and device acceptance remain open.
+The [mobile client](mobile-app.md) uses WebRTC and Web Audio in the browser or a system WebView. A call room connects two peers. The signaling socket forwards SDP and ICE messages. WebRTC carries call media directly or via a configured TURN relay. VoxBridge does not bundle a TURN server.
+
+Separate endpoints accept authorized phrases for private inference and meeting microphone output. [Mi PC](mobile-pairing.md) also supports temporary device grants, captions and session stop requests. The [route table](runtime-reference.md) is generated from the server registrations. Model inference runs on the personal host. Physical handset acceptance remains a separate release check.
 
 Install `locks/signaling.txt` (`pip install --require-hashes -r locks/signaling.txt`). Generate a random admin token in a
 private file; no tokens should appear in command-line arguments or logs:
@@ -35,8 +33,7 @@ the peer credentials. Only the trusted room creator needs it.
 6. Either peer sends `{"type":"end"}` or disconnects. The room closes and
    both credentials become invalid. Admin DELETE /rooms/ROOM can also close it.
 
-Room TTL is 20 minutes, maximum 100 active rooms, 300 signaling messages per
-peer, 64 KiB per message. Binary and arbitrary message types are rejected.
+See the [generated limits](runtime-reference.md) for room lifetime, capacity and message limits. Binary and arbitrary message types are rejected.
 There is no persistence, room search or telemetry. No support for
 renegotiation/reconnect in the initial contract; create a new room for a
 new call. Tests execute actual authenticated WebSocket connections and

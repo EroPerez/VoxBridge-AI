@@ -1,6 +1,6 @@
 # Roadmap
 
-Each phase has acceptance criteria in backlog.json. Stable issue IDs are dependency references, not GitHub issue numbers.
+This table describes acceptance goals. See the [implemented architecture](architecture.md) for current behavior and [backlog](backlog.json) for phase criteria. Stable issue IDs are dependency references, not GitHub issue numbers.
 
 | Phase | Deliverable | Exit gate |
 |---|---|---|
@@ -13,4 +13,4 @@ Each phase has acceptance criteria in backlog.json. Stable issue IDs are depende
 | F6 | Mobile | Android/iOS in-app VoIP, system permission and lifecycle tests |
 | F7 | Release | Platform CI, signed delivery, accessibility, latency and privacy acceptance |
 
-Privacy requirements apply from F0; F5 verifies and completes protections rather than deferring them. Hardware capture follows F0. Mobile architecture is planned from F0, implementation after desktop core stability. No deadlines promised before benchmark.
+Privacy requirements apply to every phase. For mobile implementation and remaining acceptance checks, see [PC pairing](mobile-pairing.md) and [hardware validation](hardware-validation.md).
