@@ -386,7 +386,12 @@ public final class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !allowed(request.getUrl().toString());
+                if (allowed(request.getUrl().toString())) return false;
+                // A blocked web navigation must not leave a silent dark screen.
+                String scheme = request.getUrl().getScheme();
+                if (request.isForMainFrame() && ("https".equals(scheme) || "http".equals(scheme)))
+                    runOnUiThread(() -> showLoadFailure(view, false));
+                return true;
             }
             // A failed load must never leave a silent dark screen: show the cause.
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
