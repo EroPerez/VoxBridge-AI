@@ -27,9 +27,13 @@ No sample transcript is shown inside a real call.
 
 The Android and iOS launchers open on the home screen without network or
 microphone access. Choose **Configuración** to save a trusted HTTPS origin
-in application preferences. Saving does not test connectivity. **Olvidar
-servidor** removes the saved address. Room IDs and peer tokens do not belong
-in this field.
+in application preferences. Saving does not test connectivity. If the first
+load fails — an untrusted local CA certificate, a stopped server or a wrong
+address — the host replaces the WebView with a clear error card ("Certificado
+no confiado" or "No se pudo conectar") that explains the cause and offers
+**Reintentar** and **Volver al inicio**; the dark background is never left
+silent. **Olvidar servidor** removes the saved address. Room IDs and peer
+tokens do not belong in this field.
 
 - **Llamada VoxBridge** opens the room form on the displayed server. On
   first use, **Guardar y conectar** sets the address and opens that form.

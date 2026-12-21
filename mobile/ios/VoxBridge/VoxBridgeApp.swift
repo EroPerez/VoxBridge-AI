@@ -18,6 +18,8 @@ struct LauncherView: View {
     @State private var address = ""
     @State private var origin: URL?
     @State private var message = ""
+    @State private var loadFailure: Bool?
+    @State private var connecting = 0
 
     private let navy = Color(red: 6/255, green: 18/255, blue: 38/255)
     @FocusState private var editing: Bool
@@ -126,6 +128,28 @@ struct LauncherView: View {
         if !saved.isEmpty { connect() }
     }
 
+    private func loadFailureCard(certificate: Bool, retry: @escaping () -> Void) -> some View {
+        VStack(spacing: 12) {
+            Text(certificate ? "Certificado no confiado" : "No se pudo conectar")
+                .font(.title3.bold())
+            Text(certificate
+                    ? "El teléfono todavía no confía en el certificado del servidor. Abre la dirección del servidor seguida de /ca.crt en el navegador del teléfono e instala el certificado para darle confianza."
+                    : "Revisa que el servidor esté iniciado y que la dirección sea correcta.")
+                .font(.subheadline).multilineTextAlignment(.center)
+                .foregroundStyle(Color(red: 193/255, green: 211/255, blue: 235/255))
+            Button("Reintentar", action: retry)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Color(red: 6/255, green: 101/255, blue: 220/255), in: RoundedRectangle(cornerRadius: 12))
+            Button("Volver al inicio") { origin = nil; loadFailure = nil }
+                .frame(minHeight: 44).tint(cyan)
+        }
+        .padding(24)
+        .frame(maxWidth: 440)
+        .background(Color(red: 16/255, green: 36/255, blue: 64/255), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(red: 52/255, green: 84/255, blue: 119/255)))
+        .padding(.horizontal, 18)
+    }
+
     private var home: some View {
         VStack(spacing: 12) {
             option("Llamada VoxBridge", saved.isEmpty ? "Configura tu servidor para entrar" : saved, "phone") {
@@ -161,11 +185,24 @@ struct LauncherView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let origin {
-                HStack {
-                    Spacer()
-                    Button("Cerrar servidor") { self.origin = nil }.font(.caption).foregroundStyle(Color(red: 0.62, green: 0.78, blue: 1))
-                }.padding(.horizontal).padding(.vertical, 4)
-                CallWebView(origin: origin, destination: destination)
+                ZStack {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Spacer()
+                            Button("Cerrar servidor") { self.origin = nil; loadFailure = nil }.font(.caption).foregroundStyle(Color(red: 0.62, green: 0.78, blue: 1))
+                        }.padding(.horizontal).padding(.vertical, 4)
+                        CallWebView(origin: origin, destination: destination) { certificate in
+                            loadFailure = certificate
+                        }
+                    }
+                    if let certificate = loadFailure {
+                        loadFailureCard(certificate: certificate, retry: {
+                            loadFailure = nil
+                            connecting += 1
+                        })
+                    }
+                }
+                .id(connecting)
             } else {
                 GeometryReader { bounds in
                     ScrollView {
@@ -187,11 +224,11 @@ struct LauncherView: View {
         }.background(navy.ignoresSafeArea()).preferredColorScheme(.dark)
             .onChange(of: scenePhase) { phase in
                 // Do not continue capturing a call in the background.
-                if phase == .background { origin = nil }
+                if phase == .background { origin = nil; loadFailure = nil }
             }
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { event in
                 if let raw = event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                   AVAudioSession.InterruptionType(rawValue: raw) == .began { origin = nil }
+                   AVAudioSession.InterruptionType(rawValue: raw) == .began { origin = nil; loadFailure = nil }
             }
     }
 }
@@ -199,9 +236,11 @@ struct LauncherView: View {
 struct CallWebView: UIViewRepresentable {
     let origin: URL
     let destination: String
+    var onFailure: ((Bool) -> Void)?
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let origin: URL
+        var onFailure: ((Bool) -> Void)?
         init(origin: URL) { self.origin = origin }
         func allowed(_ url: URL?) -> Bool {
             guard let url else { return false }
@@ -213,6 +252,19 @@ struct CallWebView: UIViewRepresentable {
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             decisionHandler(allowed(navigationAction.request.url) ? .allow : .cancel)
         }
+        // A failed load must never leave a silent dark screen: report the cause.
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            let frame = (navigation as? WKNavigation)?.targetFrame
+            if frame == nil || frame == webView.mainFrame {
+                onFailure?(isCertificateError(error))
+            }
+        }
+        private func isCertificateError(_ error: Error) -> Bool {
+            let code = (error as NSError).code
+            return code == NSURLErrorServerCertificateUntrusted || code == NSURLErrorSecureConnectionFailed ||
+                code == -1202 || code == -1206
+        }
         func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                      initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                      decisionHandler: @escaping (WKPermissionDecision) -> Void) {
@@ -223,7 +275,11 @@ struct CallWebView: UIViewRepresentable {
             decisionHandler(trusted ? .prompt : .deny)
         }
     }
-    func makeCoordinator() -> Coordinator { Coordinator(origin: origin) }
+    func makeCoordinator() -> Coordinator {
+        let coordinator = Coordinator(origin: origin)
+        coordinator.onFailure = onFailure
+        return coordinator
+    }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()

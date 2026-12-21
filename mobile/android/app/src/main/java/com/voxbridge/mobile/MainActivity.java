@@ -18,8 +18,12 @@ import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.net.http.SslError;
+import android.webkit.HttpAuthHandler;
 import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -313,6 +317,18 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !allowed(request.getUrl().toString());
             }
+            // A failed load must never leave a silent dark screen: show the cause.
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) runOnUiThread(() -> showLoadFailure(view, false));
+            }
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                // Never trust an unverified certificate; explain and let the user retry.
+                handler.cancel();
+                runOnUiThread(() -> showLoadFailure(view, true));
+            }
+            @Override public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+                handler.cancel();
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) {
@@ -347,6 +363,41 @@ public final class MainActivity extends Activity {
                 request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
             else request.deny();
         }
+    }
+
+    private void showLoadFailure(WebView view, boolean certificate) {
+        if (view != web || web == null) return;
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        layout.setPadding(dp(24), dp(24), dp(24), dp(24));
+        layout.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff09213d, 0xff061226, 0xff041022}));
+        TextView title = label(certificate ? "Certificado no confiado" : "No se pudo conectar", 22, Color.WHITE, true);
+        add(layout, title, 0);
+        TextView detail = label(certificate
+                        ? "El teléfono todavía no confía en el certificado del servidor. Abre la dirección del servidor seguida de /ca.crt en el navegador del teléfono e instala el certificado para darle confianza."
+                        : "Revisa que el servidor esté iniciado y que la dirección sea correcta.", 15, 0xffc1d3eb, false);
+        detail.setGravity(Gravity.START);
+        add(layout, detail, 12);
+        Button retry = new Button(this);
+        retry.setText("Reintentar");
+        retry.setAllCaps(false);
+        retry.setTextColor(Color.WHITE);
+        retry.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        retry.setMinHeight(dp(52));
+        retry.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33ffffff),
+                rounded(0xff0665dc, 0xff409cff, 12), null));
+        retry.setOnClickListener(v -> { closeClient(); openClient(); });
+        add(layout, retry, 16);
+        Button back = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        back.setText("Volver al inicio");
+        back.setAllCaps(false);
+        back.setTextColor(0xff31c4fa);
+        back.setOnClickListener(v -> { closeClient(); showLauncher(); });
+        add(layout, back, 8);
+        setContentView(layout, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void closeClient() {
