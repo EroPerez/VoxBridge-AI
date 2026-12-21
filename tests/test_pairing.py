@@ -75,8 +75,8 @@ class PairingTest(AioHTTPTestCase):
         self.assertEqual(status["captions"], [dict(id=11)])
         await self.post("stop", token)
         self.assertTrue((await self.post("sync"))["stop"])
-        self.assertFalse((await self.post("sync"))["stop"])
-        await self.post("stop", token)
+        # Discard the first reply. The original session must still stop.
+        self.assertTrue((await self.post("sync"))["stop"])
         self.assertFalse((await self.post("sync", session="other", captions=[dict(id=12)]))["stop"])
         self.assertEqual((await self.post("status", token))["captions"], [])
         await self.post("stop", token, 403)
@@ -84,6 +84,32 @@ class PairingTest(AioHTTPTestCase):
         self.assertTrue((await self.post("status", token))["offline"])
         self.now = 1200
         await self.post("status", token, 403)
+
+    async def test_all_passes_retired_before_first_socket_closes(self):
+        token = await self.claim()
+        self.service.extra = Mock()
+        await self.post("approve", id=self.device, scopes=["listener"])
+        first = await self.post("listener", token)
+        await self.post("listener?profile=1", token)
+        self.assertEqual(len(self.service.rooms), 2)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def close(**kwargs):
+            started.set()
+            await release.wait()
+
+        room = self.service.rooms[first["pass"].split(".")[0]]
+        room.sockets["listener"] = Mock(close=close)
+        leaving = asyncio.create_task(self.post("leave", token))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            await asyncio.wait_for(self.post("revoke", id=self.device), 3)
+            self.assertFalse(self.service.rooms)
+            self.assertTrue((await self.post("leave", token, 403))["expired"])
+            await self.post("listener", token, 403)
+        finally:
+            release.set()
+            await leaving
 
     async def test_mic_requires_permission_and_closes_on_leave(self):
         token = await self.claim()

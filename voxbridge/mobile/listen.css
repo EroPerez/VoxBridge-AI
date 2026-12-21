@@ -65,7 +65,7 @@ summary {color:#66d5ff;cursor:pointer}
  body:has(#device:not([hidden])){color-scheme:light;background:#f3f6fc;color:#122342}
  #device :is(#pc-card,#pc-lines article,#pc-tools){background:white;border-color:#cedaea;box-shadow:none}
  #device #pc-tools{background:#f3f6fc}
- #device :is(#pc-status,#pc-profile,#pc-lines,#pc-lines article,#pc-lang,.pc-speaker time,#pc-more){color:#435675}
+ #device :is(#pc-status,#pc-profile,#pc-select,#pc-lines,#pc-lines article,#pc-lang,.pc-speaker time,#pc-more){color:#435675}
  #device :is(#pc-lines article strong,#pc-host,.pc-speaker,.pc-row>svg){color:#174a97}
  #device :is(#pc-stop,#pc-leave){color:#ad2541}
  body:has(#device:not([hidden])) :is(#state,#intro,#notice){color:#174a70}

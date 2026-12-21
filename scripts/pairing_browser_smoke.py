@@ -62,8 +62,17 @@ def main():
             pc.click("#pair-trust summary")
             assert pc.is_visible("#signaling-ca-copy")
             assert server.create_room()["room"]
-            pc.click("#pair-create")
+            invites = []
+            pc.on("request", lambda r: invites.append(r.url) if r.url.endswith("/api/pair")
+                  and r.post_data_json.get("op") == "invite" else None)
+            pc.evaluate("""() => {
+                const button = document.getElementById("pair-create");
+                button.click();
+                if (!button.disabled) throw Error("Invitation not locked");
+                button.click();
+            }""")
             pc.wait_for_selector("#pair-qr")
+            assert len(invites) == 1 and pc.is_enabled("#pair-create")
             assert pc.eval_on_selector("#pair-qr", "img=>img.naturalWidth > 100")
             invitation = pc.evaluate("pairUrl")
             phone.goto(origin + "/mobile/listen.html#pair")
@@ -77,6 +86,9 @@ def main():
                 box.check()
             pc.click(".paired-device button:first-child")
             phone.wait_for_selector("#pc-listener")
+            phone.emulate_media(color_scheme="light")
+            assert phone.eval_on_selector("#pc-select", "s=>getComputedStyle(s).color") == "rgb(67, 86, 117)"
+            phone.emulate_media(color_scheme="dark")
             with server.session.lock:
                 server.session.append("partial", channel=1, text="Can we review")
             phone.wait_for_selector("#pc-lines .pc-speaker")
@@ -101,7 +113,10 @@ def main():
             assert not phone.is_checked("#consent")
             phone.click("#pc-back")
             assert not phone.input_value("#key")
-            with patch.object(server.session, "stop") as stop:
+            def accept_stop():
+                server.session.status = "stopping"
+
+            with patch.object(server.session, "stop", side_effect=accept_stop) as stop:
                 phone.click("#pc-stop")
                 phone.click("#pc-yes")
                 pc.wait_for_timeout(2400)
@@ -115,8 +130,13 @@ def main():
             phone.goto(pc.evaluate("pairUrl"))
             phone.wait_for_selector("#pc-code")
             assert "#" not in phone.url
+            phone.route("**/pair/leave", lambda route: route.abort(), times=1)
+            phone.click("#pc-leave")
+            phone.get_by_text("Reintentar desvinculación").wait_for()
+            assert not phone.is_visible("#pc-form")
             phone.click("#pc-leave")
             phone.wait_for_selector("#pc-form")
+            assert "Acceso retirado" in phone.inner_text("#pc-status")
             browser.close()
             print("Studio and mobile pairing smoke passed")
         finally:

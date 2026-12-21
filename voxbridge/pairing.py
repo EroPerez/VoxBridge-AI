@@ -26,10 +26,14 @@ class Pairing:
         self.updated = float("-inf")
 
     async def revoke(self, key):
-        device = self.devices.pop(key, None)
-        if device:
-            for room in list(device.rooms.values()):
-                await self.server.remove(room)
+        # Detach every pass and the grant in one critical section. Socket
+        # finalizers also acquire this lock, so close only after releasing it.
+        async with self.server.lock:
+            device = self.devices.pop(key, None)
+            if device is None:
+                return
+            sockets = self.server.detach_rooms(device.rooms.values())
+        await self.server.close_sockets(sockets)
 
     async def expire(self):
         if self.invite and self.server.clock() >= self.invite[1]:
@@ -98,7 +102,10 @@ class Pairing:
                                     seconds=int(device.expires - now)))
                 if device.stopping and device.session == data["session"]:
                     stop = True
-                device.stopping = False
+                # A lost sync reply must not consume the request. Studio
+                # stops advertising the session once it begins stopping.
+                if device.session != data["session"]:
+                    device.stopping = False
             return reply(dict(devices=devices, invited=bool(self.invite),
                               canCaption=data.get("route", {}).get("enabled", False), active=data["session"], stop=stop,
                               share=any("captions" in d.scopes and d.session == data["session"]
@@ -117,6 +124,8 @@ class Pairing:
             if server.authorized(request, device.token):
                 break
         else:
+            if action in ("leave", "status"):
+                return reply({"error": "Acceso caducado", "expired": True}, 403)
             return denied()
         if action == "leave":
             await self.revoke(key)

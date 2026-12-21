@@ -1524,8 +1524,16 @@ function drawDevices({devices,active,invited,canCaption}){
   actions.append(remove);card.append(actions);list.append(card);
  }
 }
+let inviteBusy=false;
 async function pairAction(body){
  if(!pairEnabled)return;
+ const changingInvite=body.op==="invite"||body.op==="cancel";
+ if(changingInvite){
+  if(inviteBusy)return;
+  inviteBusy=true;
+  $("pair-create").disabled=$("pair-cancel").disabled=true;
+  if(body.op==="invite")hideInvite();
+ }
  if(body.op==="sync"&&pairBusy)return;
  if(body.op==="sync")pairBusy=true;
  try{
@@ -1540,7 +1548,13 @@ async function pairAction(body){
   }else if(body.op==="cancel"||body.op==="approve")hideInvite();
   $("pair-feedback").textContent=body.op==="approve"?"Móvil autorizado.":body.op==="revoke"?"Acceso retirado.":"";
  }catch(e){$("pair-feedback").textContent=e.message;}
- finally{if(body.op==="sync")pairBusy=false;}
+ finally{
+  if(body.op==="sync")pairBusy=false;
+  if(changingInvite){
+   inviteBusy=false;
+   $("pair-create").disabled=$("pair-cancel").disabled=false;
+  }
+ }
 }
 $("pair-create").onclick=()=>pairAction({op:"invite"});
 $("pair-cancel").onclick=()=>pairAction({op:"cancel"});
