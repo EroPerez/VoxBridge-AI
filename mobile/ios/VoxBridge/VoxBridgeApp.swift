@@ -263,10 +263,7 @@ struct CallWebView: UIViewRepresentable {
         // A failed load must never leave a silent dark screen: report the cause.
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                      withError error: Error) {
-            let frame = (navigation as? WKNavigation)?.targetFrame
-            if frame == nil || frame == webView.mainFrame {
-                onFailure?(isCertificateError(error))
-            }
+            onFailure?(isCertificateError(error))
         }
         private func isCertificateError(_ error: Error) -> Bool {
             let code = (error as NSError).code
