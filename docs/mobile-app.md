@@ -37,9 +37,11 @@ in application preferences. Saving does not test connectivity. If the first
 load fails — an untrusted local CA certificate, a stopped server or a wrong
 address — the host replaces the WebView with a clear error card ("Certificado
 no confiado" or "No se pudo conectar") that explains the cause and offers
-**Reintentar** and **Volver al inicio**; the dark background is never left
-silent. **Olvidar servidor** removes the saved address. Room IDs and peer
-tokens do not belong in this field.
+**Reintentar** and **Volver al inicio**; with an untrusted certificate it also
+offers **Descargar certificado**, which opens the server's /ca.crt in the
+phone browser instead of asking the user to type the address; the dark
+background is never left silent. **Olvidar servidor** removes the saved
+address. Room IDs and peer tokens do not belong in this field.
 
 - **Mi PC** connects to Studio with a one-use invitation. Both launchers
   normalize the exact /mobile/ path to the HTTPS origin. See the
