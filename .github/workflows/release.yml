@@ -48,11 +48,15 @@ jobs:
           # Native hosts per platform. ARM builds are experimental and need ARM runners
           # (not offered for private repositories on standard plans), so they are opt-in:
           # set the repository variable ENABLE_ARM_BUILDS=true to build them.
+          # macOS arm64 builds by default but is best-effort: GitHub's hosted Apple
+          # Silicon runners are capacity-constrained and queue for a long time, so a
+          # starved leg must not block the release (Apple Silicon Macs run the Intel
+          # build through Rosetta 2).
           include = [
               {"os": "ubuntu-22.04", "platform": "linux-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
               {"os": "windows-2022", "platform": "windows-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
               {"os": "macos-15-intel", "platform": "macos-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
-              {"os": "macos-15", "platform": "macos-arm64", "arch": "arm64", "vs_arch": "arm64", "optional": False},
+              {"os": "macos-15", "platform": "macos-arm64", "arch": "arm64", "vs_arch": "arm64", "optional": True},
           ]
           if os.environ.get("ENABLE_ARM") == "true":
               include += [

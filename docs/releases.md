@@ -85,6 +85,10 @@ Actions → Variables) to add them. They never block the release: if a leg fails
 release continues without that platform's assets, and a platform that produced any
 asset must have produced all of them. Python wheels for Windows ARM64 (for example
 CTranslate2) may be missing; the leg then fails and the other assets are unaffected.
+macOS arm64 (`macos-15`) builds by default on every tag release but is best-effort in
+the same sense: GitHub's hosted Apple Silicon runners are capacity-constrained, and a
+leg that never acquires a runner drops only the macOS arm64 assets. Apple Silicon Macs
+can install the Intel build through Rosetta 2.
 
 Desktop packages are not developer-signed/notarized. Windows may show
 SmartScreen and macOS Gatekeeper may block unsigned software. Do not bypass
