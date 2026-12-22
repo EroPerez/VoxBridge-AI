@@ -22,6 +22,7 @@ def discovery_path():
     return Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share"))/"hex/local-api.json"
 
 class Hex:
+    streams_audio=False  # transcription only; TTS is always local
     def __init__(self,cfg,base):
         path=(base/cfg["discovery"]).resolve() if cfg.get("discovery") else discovery_path()
         st=path.stat()

@@ -19,7 +19,7 @@ Valores de [BACKENDS](../voxbridge/studio.py). Las opciones adicionales como JAC
 | Parámetro | Valor | Unidad |
 |---|---:|---|
 | [`FRAME`](../voxbridge/pipeline.py) | 640 | bytes por trama |
-| [`MAX_SEGMENT_FRAMES`](../voxbridge/pipeline.py) | 300 | tramas por segmento |
+| [`MAX_SEGMENT_FRAMES`](../voxbridge/pipeline.py) | 200 | tramas por segmento |
 | [`SILENCE_FRAMES`](../voxbridge/pipeline.py) | 20 | tramas de silencio por defecto |
 | [`MAX_QUEUE`](../voxbridge/live.py) | 4 | elementos en cola |
 | [`MAX_AGE`](../voxbridge/live.py) | 20 | segundos |

@@ -272,13 +272,13 @@ class StudioTest(unittest.TestCase):
         class Child:
             stdout=io.StringIO("\n".join([
                 'VB_EVENT {"type":"diagnostic","code":"engine_loading"}',
-                'VB_EVENT {"type":"diagnostic","code":"engine_ready"}',
+                'VB_EVENT {"type":"diagnostic","code":"engine_ready","audio_streaming":true}',
                 'ACTIVE — phrase interpretation',
                 'Call speaker: voxbridge_test_call_audio',
                 'Cleanup warning: test warning',
                 'VoxBridge: device unavailable',
                 'VB_EVENT {"type":"caption","channel":0,"original":"private","translated":"privado"}',
-                'VB_EVENT {"type":"metrics","channel":0,"asr_ms":24,"latency_ms":55}',
+                'VB_EVENT {"type":"metrics","channel":0,"asr_ms":24,"latency_ms":55,"first_audio_ms":310}',
                 'VB_EVENT {"type":"caption","channel":1,"original":"private broken event"}',
             ]))
             def wait(self):return 1
@@ -288,6 +288,10 @@ class StudioTest(unittest.TestCase):
                          ["engine_loading","engine_ready","capture_active","route_speaker"])
         self.assertEqual([e["level"] for e in logs[:6]],
                          ["info","success","success","info","warning","error"])
+        # The ready diagnostic carries the real streaming capability.
+        self.assertIs(logs[1]["audio_streaming"],True)
+        metrics=[e for e in session.events if e["kind"]=="metrics"]
+        self.assertEqual(metrics[0]["first_audio_ms"],310)
         self.assertEqual(logs[-1]["exit_code"],1)
         self.assertNotIn("private broken event",json.dumps(logs))
         self.assertEqual(session.status,"error")

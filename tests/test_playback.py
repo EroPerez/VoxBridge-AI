@@ -89,3 +89,14 @@ class PlaybackTest(unittest.TestCase):
         self.assertEqual(q.dropped_bytes,5)
         q.extend(b"ok")
         self.assertEqual(q.peek(4),b"ok")
+    def test_consumed_bytes_are_not_replayed_but_pending_bytes_remain(self):
+        # Reconnect keeps the same queue: already-played bytes were consumed and
+        # must not be sent again; only not-yet-played bytes remain.
+        q=PlaybackQueue(100)
+        q.extend(b"hello",phrase="p1")
+        self.assertEqual(q.peek(2),b"he")
+        q.consume(2)
+        self.assertEqual(q.peek(10),b"llo")
+        q.consume(3)
+        self.assertEqual(q.peek(10),b"")
+        self.assertEqual(len(q),0)

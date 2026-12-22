@@ -196,7 +196,7 @@ def make_args(**overrides):
         confirm_processed_audio=False, confirm_original_audio=False,
         my_language="es", their_language="en", allow_cloud=False,
         vad_threshold=350, vad_silence_ms=400, show_captions=False,
-        json_events=False, library=None, stream_captions=False)
+        json_events=False, library=None, stream_captions=False, max_segment_ms=4000)
     for key, value in overrides.items():
         setattr(args, key, value)
     return args
@@ -245,6 +245,13 @@ class StartValidationTest(unittest.TestCase):
             with self.assertRaises(bridge.JackError) as caught:
                 bridge.start(args, server=self.server())
             self.assertIn("100–1000", str(caught.exception))
+
+    def test_max_segment_out_of_range_fails_closed(self):
+        for bad in (100, 9000):
+            args = make_args(max_segment_ms=bad, confirm_original_audio=True)
+            with self.assertRaises(bridge.JackError) as caught:
+                bridge.start(args, server=self.server())
+            self.assertIn("160–8000", str(caught.exception))
 
     def test_echo_filter_is_wired_into_the_session_and_closed(self):
         from voxbridge.echo import AcousticFilter

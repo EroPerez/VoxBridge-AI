@@ -405,6 +405,8 @@ def start(args, server=None, core=None):
             raise JackError(str(exc)) from exc
     if not 100 <= args.vad_silence_ms <= 1000:
         raise JackError("VAD silence window must be 100–1000 ms")
+    if not 160 <= args.max_segment_ms <= 8000:
+        raise JackError("Max segment length must be 160–8000 ms")
     server = server or JackServer(load_library())
     devices = discover(server)
     sources = {d["id"] for d in devices["sources"]}
@@ -440,7 +442,8 @@ def start(args, server=None, core=None):
         processor = LiveProcessor(args.config, args.allow_cloud, routes,
                                   args.vad_threshold, args.show_captions,
                                   args.json_events, silence_ms=args.vad_silence_ms,
-                                  stream_captions=args.stream_captions)
+                                  stream_captions=args.stream_captions,
+                                  max_segment_ms=args.max_segment_ms)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: session.stopped.set())
     print("ACTIVE — " + ("phrase interpretation" if processor else "original audio")
@@ -527,6 +530,8 @@ def main(argv=None) -> int:
     parser.add_argument("--vad-threshold", type=int, default=350)
     parser.add_argument("--vad-silence-ms", type=int, default=400,
                         help="Trailing silence that closes a phrase (100-1000 ms)")
+    parser.add_argument("--max-segment-ms", type=int, default=4000,
+                        help="Maximum phrase length before a forced cut (160-8000 ms)")
     parser.add_argument("--stream-captions", action="store_true",
                         help="Emit live partial transcripts while a phrase is still being spoken")
     parser.add_argument("--show-captions", action="store_true")

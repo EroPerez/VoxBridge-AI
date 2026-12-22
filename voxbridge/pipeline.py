@@ -7,7 +7,7 @@ import time
 from .providers import ProviderError
 
 FRAME=640
-MAX_SEGMENT_FRAMES=300  # six seconds
+MAX_SEGMENT_FRAMES=200  # four seconds: bounded phrase length keeps latency predictable
 MIN_VOICE=8
 SILENCE_FRAMES=20       # default trailing silence: 400 ms (20 ms frames)
 MAX_RESULT=16000*2*25
@@ -33,13 +33,19 @@ class Segmenter:
     ``silence_ms`` trades responsiveness against cut-offs: a shorter window
     dispatches phrases sooner after the speaker pauses, but intra-phrase
     pauses longer than the window split the phrase. Range 100–1000 ms.
+
+    ``max_frames`` bounds the phrase length (default four seconds); a longer
+    utterance is force-flushed so latency stays predictable.
     """
 
-    def __init__(self,threshold=350,silence_ms=SILENCE_FRAMES*20):
+    def __init__(self,threshold=350,silence_ms=SILENCE_FRAMES*20,max_frames=MAX_SEGMENT_FRAMES):
         if not 1<=threshold<=32767:raise ValueError("Invalid VAD threshold")
         if not 100<=silence_ms<=1000:raise ValueError("VAD silence window must be 100–1000 ms")
+        if not isinstance(max_frames,int) or not MIN_VOICE<=max_frames<=400:
+            raise ValueError("Segment length must be 8–400 frames")
         self.threshold=threshold
         self.silence_frames=max(1,silence_ms//20)
+        self.max_frames=max_frames
         self.pre=deque(maxlen=5)
         self.data=[]
         self.voiced=self.quiet=0
@@ -54,7 +60,7 @@ class Segmenter:
         self.data.append(frame)
         self.voiced+=int(active)
         self.quiet=0 if active else self.quiet+1
-        if self.quiet>=self.silence_frames or len(self.data)>=MAX_SEGMENT_FRAMES:
+        if self.quiet>=self.silence_frames or len(self.data)>=self.max_frames:
             return self.flush()
         return None
     def flush(self):
@@ -82,7 +88,7 @@ def process(providers,pcm,route,metrics=None):
         if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
     return text,translated,audio
 
-def process_stream(providers,pcm,route,metrics=None):
+def process_stream(providers,pcm,route,metrics=None,*,deadline=None):
     """Stream phrase interpretation as (original, translation, chunk) tuples.
 
     ``chunk`` is None once the text is ready (captions can render before any
@@ -97,6 +103,7 @@ def process_stream(providers,pcm,route,metrics=None):
     text=providers.asr.transcribe(pcm,route.source).strip()
     metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
     if not text:return
+    if deadline is not None and time.monotonic()>deadline:return
     translated=text
     if route.target!=route.source:
         before=time.perf_counter()
@@ -112,6 +119,7 @@ def process_stream(providers,pcm,route,metrics=None):
         audio=providers.tts.speak(translated,route.target)
         metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
         if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
+        metrics["first_audio_ms"]=metrics["tts_ms"]  # one-shot synthesis: first audio is the whole phrase
         yield text,translated,audio
         return
     yield text,translated,None
@@ -123,5 +131,8 @@ def process_stream(providers,pcm,route,metrics=None):
         total+=len(data)
         if total>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
         metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
+        if "first_audio_ms" not in metrics:
+            # Time from phrase end to the first synthesized PCM piece.
+            metrics["first_audio_ms"]=round((time.perf_counter()-before)*1000,1)
         yield text,translated,data
     if not total:raise ProviderError("Invalid TTS audio size")

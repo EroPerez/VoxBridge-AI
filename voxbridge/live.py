@@ -5,19 +5,17 @@ import queue
 import re
 import struct
 import time
-from .pipeline import Route,Segmenter,process_stream,SILENCE_FRAMES
-from .providers import load_providers,ProviderError
+from .pipeline import Route,Segmenter,process_stream,SILENCE_FRAMES,MAX_SEGMENT_FRAMES
+from .providers import Cloud,CLOUD_TIMEOUT,load_providers,ProviderError,TemporaryProviderError
 
 MAX_AGE=20
 MAX_QUEUE=4
-# Partial previews are best effort: they back off while the queue already
-# carries pending work so they can never push a phrase segment into a
-# queue.Full session stop.
+# Reserve space for complete phrases ahead of optional previews.
 PARTIAL_HEADROOM=2
 # A full queue means content arrives faster than it can be interpreted (a
 # video or music has no pauses). The newest phrase is skipped and reported;
 # the session only stops when the worker makes no progress for this long.
-STALL_SECONDS=MAX_AGE
+STALL_SECONDS=MAX_AGE+15
 
 def safe_detail(exc,limit=160):
     """Curated ProviderError text only; other exception types never leak their message."""
@@ -39,7 +37,21 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
                 if r.source!=r.target:needs.add("translator")
                 if r.mode in ("translate","normalize"):needs.add("tts")
         p=load_providers(config,cloud,needs)
-        results.put(("ready",),timeout=2)
+        # Declare the real capabilities so diagnostics never overstate them:
+        # only a streaming TTS contract can start audio before the phrase ends.
+        tts=getattr(p,"tts",None)
+        def _name(obj):
+            if obj is None:return "none"
+            n=type(obj).__name__
+            return "cloud" if n=="Cloud" else "hex" if n=="Hex" else "local"
+        route_info={"asr":_name(getattr(p,"asr",None)),
+                    "translator":_name(getattr(p,"translator",None)),
+                    "tts":_name(tts),
+                    "tts_streaming":bool(getattr(tts,"streams_audio",False))}
+        results.put(("ready",isinstance(getattr(p,"asr",None),Cloud),
+                     bool(getattr(tts,"streams_audio",False)),route_info),timeout=2)
+        failures=0
+        resume_at=0
         while True:
             job=requests.get()
             if job is None:break
@@ -55,32 +67,42 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
                         except queue.Full:pass
                 except Exception:pass
                 continue
-            if time.monotonic()-created>max_age:raise ProviderError("Speech backlog exceeded deadline")
-            metrics={"queue_ms":round((time.monotonic()-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
-            total=0
-            canceled=False
-            for original,translation,chunk in process_stream(p,pcm,routes[ch],metrics):
-                if time.monotonic()-created>max_age:
-                    # Closing the generator stops in-flight synthesis mid-phrase.
-                    canceled=True
-                    break
-                if chunk is None:
-                    # Text travels ahead of audio so captions render during synthesis.
-                    results.put(("text",ch,created,original,translation,dict(metrics)),timeout=2)
-                elif chunk:
-                    total+=len(chunk)
-                    results.put(("chunk",ch,created,chunk),timeout=2)
-            if canceled or time.monotonic()-created>max_age:
-                # Stale phrases are canceled instead of killing the session;
-                # newer speech keeps flowing and nothing stale can play out.
-                results.put(("canceled",ch,created,round((time.monotonic()-created)*1000,1)),timeout=2)
+            if time.monotonic()<resume_at:
+                results.put(("unavailable",ch,created),timeout=2)
                 continue
-            metrics["output_ms"]=round(total/32,1)
-            results.put(("done",ch,created,dict(metrics)),timeout=2)
+            try:
+                _phrase(p,routes[ch],ch,created,pcm,results,max_age)
+            except TemporaryProviderError:
+                # Never resend speech. After repeated failures, probe with new
+                # phrases at increasing intervals, without blocking capture.
+                failures=min(failures+1,6)
+                if failures>1:resume_at=time.monotonic()+2**(failures-2)
+                results.put(("unavailable",ch,created),timeout=2)
+            else:
+                failures=0
     except Exception as exc:
         # Never put raw audio or provider exception text into diagnostics.
         try:results.put(("error",type(exc).__name__,safe_detail(exc)),timeout=1)
         except queue.Full:pass
+
+def _phrase(p,route,ch,created,pcm,results,max_age):
+    deadline=created+max_age
+    now=time.monotonic()
+    if now<=deadline:
+        metrics={"queue_ms":round((now-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
+        total=0
+        for original,translation,chunk in process_stream(p,pcm,route,metrics,deadline=deadline):
+            if time.monotonic()>deadline:break
+            if chunk is None:
+                results.put(("text",ch,created,original,translation,dict(metrics)),timeout=2)
+            elif chunk:
+                total+=len(chunk)
+                results.put(("chunk",ch,created,chunk),timeout=2)
+        if time.monotonic()<=deadline:
+            metrics["output_ms"]=round(total/32,1)
+            results.put(("done",ch,created,dict(metrics)),timeout=2)
+            return
+    results.put(("canceled",ch,created,round((time.monotonic()-created)*1000,1)),timeout=2)
 
 class AudioChunk(tuple):
     """``(channel, pcm)`` tuple carrying the phrase token it belongs to."""
@@ -92,12 +114,17 @@ class AudioChunk(tuple):
 
 class LiveProcessor:
     dropped=0
-    last_progress=None
-    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20,stream_captions=False,stream_interval_ms=1000):
+    full_since=None
+    stall_seconds=STALL_SECONDS
+    def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20,stream_captions=False,stream_interval_ms=1000,max_segment_ms=None):
         if len(routes)!=2:raise ValueError("Two routes required")
         if not 200<=stream_interval_ms<=5000:raise ValueError("Stream interval must be 200–5000 ms")
+        if max_segment_ms is None:max_segment_ms=MAX_SEGMENT_FRAMES*20
+        if not isinstance(max_segment_ms,int) or not 160<=max_segment_ms<=8000:
+            raise ValueError("Max segment length must be 160–8000 ms")
         self.routes=routes
-        self.segmenters=[Segmenter(threshold,silence_ms),Segmenter(threshold,silence_ms)]
+        max_frames=max(1,max_segment_ms//20)
+        self.segmenters=[Segmenter(threshold,silence_ms,max_frames),Segmenter(threshold,silence_ms,max_frames)]
         self.stream_captions=stream_captions
         # Partials only make sense where a route transcribes (not original/mute).
         self.streams=[r.mode not in ("original","mute") for r in routes]
@@ -114,7 +141,10 @@ class LiveProcessor:
         self.results=ctx.Queue(MAX_QUEUE)
         self.process=ctx.Process(target=worker,args=(str(config),allow_cloud,routes,self.requests,self.results),daemon=True)
         self.closed=False
-        self.last_progress=time.monotonic()
+        # Whether the loaded TTS actually streams (declared by the worker).
+        self.audio_streaming=False
+        # A request can start just before a phrase expires.
+        if allow_cloud:self.stall_seconds+=CLOUD_TIMEOUT
         if self.json_events:
             print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_loading"}),flush=True)
         self.process.start()
@@ -130,8 +160,16 @@ class LiveProcessor:
                     kind=str(msg[1])[:60] if msg[0]=="error" and len(msg)>1 and isinstance(msg[1],str) else "unexpected"
                     detail=msg[2] if msg[0]=="error" and len(msg)>2 and isinstance(msg[2],str) else ""
                     raise ProviderError("Inference worker initialization failed ("+kind+")"+(": "+detail if detail else "; see the engine log"))
+                # A remote preview competes with the final ASR request on
+                # the same serial worker, often taking longer than its interval.
+                if len(msg)>1 and msg[1]:self.stream_captions=False
+                self.audio_streaming=bool(len(msg)>2 and msg[2])
+                self.route_info=msg[3] if len(msg)>3 and isinstance(msg[3],dict) else {}
                 if self.json_events:
-                    print("VB_EVENT "+json.dumps({"type":"diagnostic","code":"engine_ready"}),flush=True)
+                    event={"type":"diagnostic","code":"engine_ready",
+                           "audio_streaming":self.audio_streaming}
+                    if self.route_info:event["route"]=self.route_info
+                    print("VB_EVENT "+json.dumps(event),flush=True)
                 break
         except BaseException:
             self.close()
@@ -146,10 +184,12 @@ class LiveProcessor:
                 now=time.monotonic()
                 self.acc[ch].clear()
                 self.next_partial[ch]=now
-                try:self.requests.put_nowait(("segment",ch,now,segment))
+                try:
+                    self.requests.put_nowait(("segment",ch,now,segment))
+                    self.full_since=None
                 except queue.Full:
-                    if self.last_progress is None:self.last_progress=now
-                    if now-self.last_progress>STALL_SECONDS:
+                    if self.full_since is None:self.full_since=now
+                    if now-self.full_since>self.stall_seconds:
                         raise ProviderError("Speech worker stalled; session stopped") from None
                     self.dropped+=1
                     if self.json_events:
@@ -165,7 +205,9 @@ class LiveProcessor:
                 self.acc[ch].extend(frame)
                 now=time.monotonic()
                 if now-self.next_partial[ch]>=self.partial_interval:
-                    if self.requests.qsize()<MAX_QUEUE-PARTIAL_HEADROOM:
+                    try:headroom=self.requests.qsize()<MAX_QUEUE-PARTIAL_HEADROOM
+                    except NotImplementedError:headroom=False
+                    if headroom:
                         self.next_partial[ch]=now
                         try:self.requests.put_nowait(("partial",ch,now,bytes(self.acc[ch])))
                         except queue.Full:pass  # best effort, never fatal
@@ -181,16 +223,20 @@ class LiveProcessor:
             try:msg=self.results.get_nowait()
             except queue.Empty:break
             kind=msg[0]
-            self.last_progress=time.monotonic()
+            self.full_since=None
             if kind=="error":
                 # The worker already sends the exception type and a curated
                 # detail (see safe_detail); surface them instead of dropping them.
                 etype=str(msg[1])[:60] if len(msg)>1 and isinstance(msg[1],str) else "unknown"
                 detail=msg[2] if len(msg)>2 and isinstance(msg[2],str) else ""
                 raise ProviderError("Inference worker failed ("+etype+")"+(": "+detail if detail else "")+"; session stopped")
+            if kind in ("text","chunk","done") and time.monotonic()-msg[2]>MAX_AGE:
+                # Only report once, on the terminal event for this phrase.
+                if kind!="done":continue
+                kind="canceled"
+                msg=(kind,msg[1],msg[2],round((time.monotonic()-msg[2])*1000,1))
             if kind=="text":
                 _,ch,created,original,translation,_metrics=msg
-                if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
                 self.partial_text[ch]=""  # the final caption supersedes any partial
                 if original and self.show_captions:
                     if self.json_events:
@@ -210,12 +256,16 @@ class LiveProcessor:
                     print(f"[{'YOU' if ch==0 else 'THEM'}~] {safe_text(text)}",flush=True)
             elif kind=="chunk":
                 _,ch,created,data=msg
-                if time.monotonic()-created>MAX_AGE:raise ProviderError("Stale speech result discarded; session stopped")
                 yield AudioChunk(ch,data,("phrase",ch,created))
-            elif kind=="canceled":
-                _,ch,created,latency=msg
+            elif kind in ("canceled","unavailable"):
+                ch=msg[1]
+                self.partial_text[ch]=""
                 if self.json_events:
-                    print("VB_EVENT "+json.dumps({"type":"canceled","channel":ch,"latency_ms":latency}),flush=True)
+                    event={"type":kind,"channel":ch}
+                    if kind=="canceled":event["latency_ms"]=msg[3]
+                    print("VB_EVENT "+json.dumps(event),flush=True)
+                elif self.show_captions:
+                    print("[skipped] "+kind,flush=True)
             elif kind=="done":
                 _,ch,created,metrics=msg
                 if self.json_events:

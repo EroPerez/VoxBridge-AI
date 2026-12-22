@@ -476,6 +476,8 @@ def run(args):
         raise BridgeError("Raw mode requires --confirm-original-audio")
     if not 100<=args.vad_silence_ms<=1000:
         raise BridgeError("VAD silence window must be 100–1000 ms")
+    if not 160<=args.max_segment_ms<=8000:
+        raise BridgeError("Max segment length must be 160–8000 ms")
     core=None
     processor=None
     echo=None
@@ -494,7 +496,7 @@ def run(args):
             from voxbridge.pipeline import Route
             routes=(Route(args.my_language,args.their_language,args.out_mode),
                     Route(args.their_language,args.my_language,args.in_mode))
-            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events,silence_ms=args.vad_silence_ms,stream_captions=args.stream_captions)
+            processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events,silence_ms=args.vad_silence_ms,stream_captions=args.stream_captions,max_segment_ms=args.max_segment_ms)
         if args.echo_delay_ms is not None:
             from voxbridge.echo import AcousticFilter
             echo=AcousticFilter(args.echo_delay_ms)
@@ -562,6 +564,8 @@ def main():
     parser.add_argument("--vad-threshold",type=int,default=350)
     parser.add_argument("--vad-silence-ms",type=int,default=400,
                         help="Trailing silence that closes a phrase (100-1000 ms); shorter is snappier but splits intra-phrase pauses")
+    parser.add_argument("--max-segment-ms",type=int,default=4000,
+                        help="Maximum phrase length before a forced cut (160-8000 ms); bounds worst-case latency")
     parser.add_argument("--stream-captions",action="store_true",
                         help="Emit live partial transcripts while a phrase is still being spoken (best effort)")
     parser.add_argument("--show-captions",action="store_true")
