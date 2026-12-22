@@ -1683,6 +1683,7 @@ function signalingUi(sig){
  note.textContent="Este servidor no tiene procesamiento privado: los móviles solo harán llamadas con audio original. Para vincular el móvil, compartir subtítulos y usar el micrófono traducido, detén el servidor y elige un perfil local en Procesamiento privado.";
  $("pair-trust").hidden=!sig.caUrl;
  $("signaling-ca-status").textContent="";
+ const caQr=$("signaling-ca-qr-img");caQr.hidden=true;caQr.removeAttribute("src");
  $("signaling-url").textContent=sig.running?(sig.url||""):"";
  if(sig.running&&!$("signaling-bind").value.trim()&&sig.lanIp)$("signaling-bind").value=sig.lanIp;
  showSignalingError(sig.error||"");
@@ -1794,6 +1795,16 @@ $("signaling-ca-copy").onclick=async()=>{
    status.textContent="Certificado copiado. Pásatelo al teléfono y guárdalo como archivo .crt.";
   }catch(e){status.textContent="No se pudo copiar el certificado.";}
  }catch(e){status.textContent="Inicia el servidor primero: el certificado local se crea al iniciarlo.";}
+};
+$("signaling-ca-qr").onclick=async()=>{
+ const status=$("signaling-ca-status");
+ const img=$("signaling-ca-qr-img");
+ try{
+  const ca=await api("signaling-ca-qr");
+  img.src=ca.qr;
+  img.hidden=false;
+  status.textContent="Código listo: escanéalo con el teléfono para capturar el certificado público y guárdalo como archivo .crt.";
+ }catch(e){img.hidden=true;status.textContent=e.message||"No se pudo generar el código QR.";}
 };
 const profileNames={
  "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small",

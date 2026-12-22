@@ -713,6 +713,8 @@ class StudioTest(unittest.TestCase):
                             timedelta(days=398))
             with self.request("/api/signaling-ca") as response:
                 self.assertIn("BEGIN CERTIFICATE", json.load(response)["pem"])
+            with self.request("/api/signaling-ca-qr") as response:
+                self.assertTrue(json.load(response)["qr"].startswith("data:image/png;base64,"))
             with self.request("/api/signaling-stop", {}):
                 pass
             first = cert.stat().st_mtime_ns

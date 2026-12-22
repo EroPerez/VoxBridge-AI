@@ -1603,6 +1603,28 @@ class Handler(BaseHTTPRequestHandler):
                 if not ca_path.is_file():
                     return self.reply(404, {"error": "El certificado local se crea al iniciar el servidor"})
                 return self.reply(200, {"pem": ca_path.read_text(encoding="utf-8")})
+            if self.path == "/api/signaling-ca-qr":
+                ca_path = ROOT / "certs" / "local-ca.pem"
+                if not ca_path.is_file():
+                    return self.reply(404, {"error": "El certificado local se crea al iniciar el servidor"})
+                try:
+                    import segno
+                except ImportError:
+                    return self.reply(500, {"error": "Actualiza las dependencias de locks/signaling.txt"})
+                # Level M keeps the code scannable from a screen; L is the
+                # capacity fallback for a larger certificate. The PEM is public
+                # by definition — same data as /api/signaling-ca, no key here.
+                pem = ca_path.read_text(encoding="utf-8")
+                qr = None
+                for level in ("M", "L"):
+                    try:
+                        qr = segno.make_qr(pem, error=level)
+                        break
+                    except Exception:
+                        continue
+                if qr is None:
+                    return self.reply(500, {"error": "El certificado no cabe en un código QR; copia el certificado y transfiérelo como archivo"})
+                return self.reply(200, {"qr": qr.png_data_uri(scale=5)})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status
                 return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
