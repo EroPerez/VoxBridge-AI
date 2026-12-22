@@ -105,6 +105,14 @@ def main():
     if args.onefile:
         return  # No _internal folder to inspect; scripts/frozen_smoke.py exercises the binary.
     contents = target / "VoxBridge" / "_internal"
+    # Never ship the build host's libstdc++: on the ubuntu-22.04 CI image it only
+    # carries GLIBCXX_3.4.30, and the bundled copy shadows the host system's newer
+    # one through the loader path. Fedora/Arch Mesa needs GLIBCXX_3.4.32+ for
+    # libEGL_mesa/libgallium/libSPIRV-Tools, so a stale bundled copy breaks EGL,
+    # GLX and Vulkan init at once (native window never renders). Every supported
+    # system provides its own libstdc++, as PyInstaller assumes by default.
+    for stale in contents.glob("libstdc++.so.6*"):
+        stale.unlink()
     if not any((contents / package / "espeak-ng-data" / "phontab").is_file()
                for package in ("piper_tts", "piper")):
         raise RuntimeError("Frozen Piper is missing espeak-ng-data/phontab")
