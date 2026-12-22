@@ -60,4 +60,7 @@ class CloneDependenciesTest(unittest.TestCase):
         with patch("voxbridge.hex_api.Hex"), patch("voxbridge.providers.missing_xtts_packages") as probe:
             worker(self.cfg, False, [Route("en", "en", "captions")]*2, requests, results)
             probe.assert_not_called()
-        self.assertEqual(results.get_nowait(), ("ready",))
+        msg = results.get_nowait()
+        self.assertEqual(msg[:3], ("ready", False, False))
+        # Caption-only routes load neither translator nor TTS.
+        self.assertEqual(msg[3], {"asr": "local", "translator": "none", "tts": "none", "tts_streaming": False})

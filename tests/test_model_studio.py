@@ -127,6 +127,18 @@ class ModelStudioTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "100–1000"):
                 build_command("start", dict(base, vadSilenceMs=bad))
 
+    def test_max_segment_passthrough_and_validation(self):
+        from voxbridge.studio import build_command
+        base = dict(config="installed.example", mine="es", theirs="en", mic="m",
+                    headphones="h", outMode="translate", inMode="translate", consent=True)
+        command = build_command("start", dict(base, maxSegmentMs=3000))
+        self.assertIn("--max-segment-ms", command)
+        self.assertIn("3000", command)
+        self.assertNotIn("--max-segment-ms", build_command("start", base))
+        for bad in (100, 9000, "x"):
+            with self.assertRaisesRegex(ValueError, "160–8000"):
+                build_command("start", dict(base, maxSegmentMs=bad))
+
     def test_stream_captions_passthrough_and_validation(self):
         from voxbridge.studio import build_command
         base = dict(config="installed.example", mine="es", theirs="en", mic="m",

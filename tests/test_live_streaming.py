@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from voxbridge.live import MAX_AGE, MAX_QUEUE, PARTIAL_HEADROOM, LiveProcessor, worker
 from voxbridge.pipeline import Route, Segmenter, process, process_stream
-from voxbridge.providers import ProviderError, Providers
+from voxbridge.providers import ProviderError, Providers, TemporaryProviderError
 from voxbridge.studio import Session
 
 
@@ -132,6 +132,20 @@ class ProcessStreamTest(unittest.TestCase):
                             bytes(640), Route("es", "en", "translate"), metrics))
         self.assertTrue({"asr_ms", "translation_ms", "tts_ms"} <= set(metrics))
 
+    def test_first_audio_metric_measures_time_to_first_chunk(self):
+        metrics = {}
+        list(process_stream(fake_providers(tts=StreamTTS([b"\x01\x00" * 100, b"\x02\x00" * 100])),
+                            bytes(640), Route("es", "en", "translate"), metrics))
+        # First audio is timed from the first synthesized piece, not the last.
+        self.assertIn("first_audio_ms", metrics)
+        self.assertLessEqual(metrics["first_audio_ms"], metrics["tts_ms"])
+
+    def test_one_shot_fallback_reports_first_audio_equal_to_tts(self):
+        metrics = {}
+        list(process_stream(fake_providers(tts=BatchTTS(b"\x03\x00" * 50)),
+                            bytes(640), Route("es", "en", "translate"), metrics))
+        self.assertEqual(metrics["first_audio_ms"], metrics["tts_ms"])
+
 
 class WorkerProtocolTest(unittest.TestCase):
     def run_worker(self, tts_chunks):
@@ -153,6 +167,29 @@ class WorkerProtocolTest(unittest.TestCase):
         self.assertEqual(messages[1][3:5], ("Hola", "Hello"))
         self.assertEqual(messages[2][3], b"\x01\x00" * 100)
         self.assertEqual(messages[4][3]["output_ms"], round(400 / 32, 1))
+
+    def test_ready_message_declares_the_real_streaming_capability(self):
+        # The fake TTS above streams; a one-shot provider must report False.
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers(tts=BatchTTS(b"\x01\x00" * 10))
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        msg = results.get_nowait()
+        self.assertEqual(msg[:3], ("ready", False, False))
+        self.assertEqual(msg[3]["tts_streaming"], False)
+        self.assertEqual(msg[3]["asr"], "local")
+
+    def test_ready_message_reports_true_for_a_streaming_tts(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
+        fake.tts.streams_audio = True  # declared capability, like Piper
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            requests.put(None)
+            worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
+        msg = results.get_nowait()
+        self.assertEqual(msg[:3], ("ready", False, True))
+        self.assertEqual(msg[3]["tts_streaming"], True)
 
     def test_worker_reports_errors_without_audio(self):
         requests, results = queue.Queue(), queue.Queue()
@@ -198,17 +235,50 @@ class WorkerProtocolTest(unittest.TestCase):
                    requests, results, max_age=0.05)
         messages = [results.get_nowait() for _ in range(results.qsize())]
         self.assertEqual([message[0] for message in messages], ["ready", "canceled"])
+        fake.translator.translate.assert_not_called()
 
-    def test_stale_backlog_before_inference_still_stops_session(self):
+    def test_outage_backs_off_then_resumes_on_new_audio(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers()
+        fake.asr.transcribe.side_effect = [TemporaryProviderError(), TemporaryProviderError(), "Hello"]
+        clock = [10]
+        def next_job():
+            clock[0] = next(times)
+            return ("segment", 1, clock[0], bytes(640)) if clock[0] else None
+        times = iter([10, 11, 11.5, 13, 0])
+        with patch("voxbridge.live.load_providers", return_value=fake), \
+                patch("voxbridge.live.time.monotonic", side_effect=lambda: clock[0]), \
+                patch.object(requests, "get", side_effect=next_job):
+            worker("unused", True, [Route("en","es","captions")]*2, requests, results)
+        self.assertEqual([m[0] for m in results.queue],
+                         ["ready","unavailable","unavailable","unavailable","text","done"])
+        self.assertEqual(fake.asr.transcribe.call_count,3)
+
+    def test_stale_backlog_skips_inference_and_serves_fresh_speech(self):
         requests, results = queue.Queue(), queue.Queue()
         fake = fake_providers(tts=StreamTTS([b"\x01\x00" * 10]))
         with patch("voxbridge.live.load_providers", return_value=fake):
             requests.put(("segment", 0, time.monotonic() - MAX_AGE - 1, bytes(640)))
+            requests.put(("segment", 1, time.monotonic(), bytes(640)))
             requests.put(None)
             worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
         messages = [results.get_nowait() for _ in range(results.qsize())]
-        self.assertEqual(messages[-1][0], "error")
-        self.assertEqual(messages[-1][1], "ProviderError")
+        self.assertEqual([m[0] for m in messages], ["ready","canceled","text","chunk","done"])
+        fake.asr.transcribe.assert_called_once()
+
+    def test_transient_failure_does_not_replay_audio_or_stop_next_phrase(self):
+        requests, results = queue.Queue(), queue.Queue()
+        fake = fake_providers()
+        fake.asr.transcribe.side_effect = [TemporaryProviderError("private"), "Hello"]
+        with patch("voxbridge.live.load_providers", return_value=fake):
+            for ch in (0, 1):
+                requests.put(("segment", ch, time.monotonic(), bytes(640)))
+            requests.put(None)
+            worker("unused", True, [Route("en","es","captions")]*2, requests, results)
+        messages = list(results.queue)
+        self.assertEqual([m[0] for m in messages], ["ready","unavailable","text","done"])
+        self.assertNotIn("private",repr(messages))
+        self.assertEqual(fake.asr.transcribe.call_count,2)
 
     def test_worker_emits_partial_transcripts(self):
         requests, results = queue.Queue(), queue.Queue()
@@ -265,6 +335,44 @@ class PartialGateTest(unittest.TestCase):
         self.assertEqual(len(proc.acc[0]), 640)
 
 
+class MaxSegmentConfigTest(unittest.TestCase):
+    """The adjustable phrase cap reaches both segmenters and fails closed."""
+
+    def processor(self, **kwargs):
+        from voxbridge.live import LiveProcessor
+        ctx = Mock()
+        class MpQueue(queue.Queue):
+            def cancel_join_thread(self): pass
+            def close(self): pass
+            def join_thread(self): pass
+        ctx.Queue.side_effect = lambda size=0: MpQueue()
+        def process_factory(target, args, daemon):
+            # args: (config, allow_cloud, routes, requests, results); the fake
+            # worker announces readiness on the results queue when started.
+            proc = Mock()
+            proc.is_alive.return_value = True
+            proc.start.side_effect = lambda: args[4].put(("ready", False, False))
+            return proc
+        ctx.Process.side_effect = process_factory
+        with patch("voxbridge.live.mp.get_context", return_value=ctx), \
+                patch.object(LiveProcessor, "close"):
+            return LiveProcessor("unused-config", False,
+                                 [Route("es", "en", "translate")] * 2, **kwargs)
+
+    def test_default_cap_is_four_seconds(self):
+        proc = self.processor()
+        self.assertTrue(all(s.max_frames == 200 for s in proc.segmenters))
+
+    def test_custom_cap_reaches_the_segmenters(self):
+        proc = self.processor(max_segment_ms=2000)
+        self.assertTrue(all(s.max_frames == 100 for s in proc.segmenters))
+
+    def test_out_of_range_caps_fail_closed(self):
+        for bad in (100, 9000, "x"):
+            with self.assertRaises(ValueError):
+                self.processor(max_segment_ms=bad)
+
+
 class DrainTest(unittest.TestCase):
     def test_chunks_are_yielded_and_events_emitted_in_order(self):
         proc = make_processor(json_events=True)
@@ -306,8 +414,11 @@ class DrainTest(unittest.TestCase):
         for message in (("text", 0, stale, "Hola", "Hello", {}), ("chunk", 0, stale, b"\x01\x00" * 10)):
             proc = make_processor()
             proc.results.put(message)
-            with self.assertRaisesRegex(ProviderError, "Stale speech"):
-                list(proc.drain())
+            proc.results.put(("done",0,stale,{}))
+            proc.results.put(("chunk",1,time.monotonic(),b"\x02\x00"))
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(list(proc.drain()),[(1,b"\x02\x00")])
+            self.assertNotIn("Hola",out.getvalue())
 
     def test_canceled_events_emit_diagnostics_without_audio(self):
         proc = make_processor(json_events=True)
@@ -522,7 +633,7 @@ class PartialStreamTest(unittest.TestCase):
         from voxbridge.live import STALL_SECONDS
         proc = self.processor()
         proc.requests.put_nowait.side_effect = queue.Full
-        proc.last_progress = 0.0
+        proc.full_since = 0.0
         voiced = struct.pack("<320h", *([1000] * 320))
         silence = bytes(640)
         with patch("voxbridge.live.time.monotonic", return_value=STALL_SECONDS + 5.0):

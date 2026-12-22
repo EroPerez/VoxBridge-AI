@@ -18,6 +18,25 @@ MAX_TEXT=4000
 MAX_AUDIO=RATE*2*60
 
 class ProviderError(RuntimeError): pass
+class TemporaryProviderError(ProviderError): pass
+
+CLOUD_TIMEOUT = 120
+
+
+def temporary_status(status):
+    return status in (408, 429) or 500 <= status < 600
+
+
+def openai_call(method, **kwargs):
+    try:
+        return method(**kwargs)
+    except Exception as exc:
+        from openai import APIConnectionError, APIStatusError
+        if isinstance(exc, APIConnectionError):
+            raise TemporaryProviderError("Sin conexión con el proveedor externo") from None
+        if isinstance(exc, APIStatusError) and temporary_status(exc.status_code):
+            raise TemporaryProviderError(f"Proveedor externo: HTTP {exc.status_code}") from None
+        raise
 
 def local_path(value,base,kind="file"):
     p=(base/str(value)).resolve()
@@ -108,6 +127,7 @@ def asr_threads(cfg):
 
 
 class Whisper:
+    streams_audio=False  # transcription only; TTS is always local
     def __init__(self,cfg,base):
         require_model_python()
         from faster_whisper import WhisperModel
@@ -124,6 +144,7 @@ class Whisper:
         return " ".join(s.text.strip() for s in segments).strip()
 
 class Marian:
+    streams_audio=False  # translation only; TTS is always local
     def __init__(self,cfg,base,glossaries=None):
         require_model_python()
         import ctranslate2
@@ -168,6 +189,7 @@ class Marian:
         return translated
 
 class Piper:
+    streams_audio=True  # synthesize() yields PCM pieces as the voice renders them
     def __init__(self,cfg,base,rate=1.0):
         require_model_python()
         self.rate=valid_rate(rate)
@@ -199,6 +221,7 @@ class Piper:
 
 class Flite:
     """Built-in English voice using FFmpeg/libflite; Linux anonymous RAM file."""
+    streams_audio=False  # one-shot synthesis: audio arrives only when complete
     def __init__(self,rate=1.0):
         self.rate=valid_rate(rate)
     def speak_stream(self,text,language):
@@ -242,6 +265,7 @@ def missing_xtts_packages():
 
 class VoiceClone:
     """Explicit local XTTS model and authorized reference WAV; never downloads a model."""
+    streams_audio=False  # one-shot synthesis: audio arrives only when complete
     def speak_stream(self,text,language):
         """One-shot XTTS synthesis exposed as a streaming contract."""
         yield self.speak(text,language)
@@ -376,20 +400,21 @@ def cloud_http_json(url, headers, payload):
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json", **headers}, method="POST")
     try:
-        with _CLOUD_OPENER.open(request, timeout=30) as response:
+        with _CLOUD_OPENER.open(request, timeout=CLOUD_TIMEOUT) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise ProviderError("El proveedor cloud respondió %d: %s" % (exc.code, exc.read().decode("utf-8", "replace")[:200])) from None
-    except urllib.error.URLError as exc:
-        raise ProviderError("Sin conexión con el proveedor cloud: " + str(exc.reason)) from None
-    except OSError as exc:
-        raise ProviderError("Sin conexión con el proveedor cloud: " + str(exc)) from None
+        exc.close()
+        error = TemporaryProviderError if temporary_status(exc.code) else ProviderError
+        raise error(f"El proveedor cloud respondió HTTP {exc.code}") from None
+    except OSError:
+        raise TemporaryProviderError("Sin conexión con el proveedor cloud") from None
     except ValueError:
         raise ProviderError("Respuesta no válida del proveedor cloud") from None
 
 
 class Cloud:
     """Explicit cloud API processing, no fallback from local. Key from keyring or env."""
+    streams_audio=False  # request/response only; TTS is always local
     def __init__(self,cfg):
         self.cfg=cfg
         self.provider=cfg.get("provider","openai")
@@ -404,7 +429,7 @@ class Cloud:
                 from openai import OpenAI
             except ImportError:
                 raise ProviderError("El proveedor "+self.provider+" requiere el paquete 'openai' instalado en este equipo") from None
-            self.client=OpenAI(base_url=self.base,api_key=self.key,timeout=30,max_retries=0)
+            self.client=OpenAI(base_url=self.base,api_key=self.key,timeout=CLOUD_TIMEOUT,max_retries=0)
     def transcribe(self,pcm,language):
         if self.provider=="gemini":
             payload={"contents":[{"parts":[{"text":"Transcribe the audio verbatim in "+language+". Return only the transcription."},
@@ -414,7 +439,7 @@ class Cloud:
             raise ProviderError("El proveedor "+self.provider+" no transcribe audio")
         model=self.cfg.get("asr_model","gpt-transcribe")
         hints={"extra_body":{"languages":[language]}} if model=="gpt-transcribe" else {"language":language}
-        r=self.client.audio.transcriptions.create(model=model,
+        r=openai_call(self.client.audio.transcriptions.create,model=model,
                     file=("speech.wav",wav_bytes(pcm),"audio/wav"),**hints)
         return r.text.strip()
     def translate(self,text,source,target):
@@ -432,7 +457,7 @@ class Cloud:
             if not isinstance(parts,list):raise ProviderError("Respuesta no válida del proveedor cloud")
             return "".join(part.get("text","") for part in parts if isinstance(part,dict)).strip()
         if self.client is None:raise ProviderError("Proveedor de nube desconocido: "+self.provider)
-        r=self.client.responses.create(model=self.cfg.get("translation_model","gpt-4.1-mini"),
+        r=openai_call(self.client.responses.create,model=self.cfg.get("translation_model","gpt-4.1-mini"),
             instructions=prompt,input=text_limit(text),store=False,max_output_tokens=1500)
         return text_limit(r.output_text)
     def _gemini_text(self,model,payload):

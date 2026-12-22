@@ -25,7 +25,7 @@ adapter's pin).
    and an SSE event consumer in `voxbridge/hex_api.py`.
 3. **Lease/heartbeat: the adapter is safe by design.** Streams end after 10 s
    without audio or heartbeat. VoxBridge opens one short stream per phrase
-   (≤6 s) and pushes audio in 1 s chunks — every push renews the lease, so no
+   (≤4 s) and pushes audio in 1 s chunks — every push renews the lease, so no
    heartbeat is needed.
 4. **Endpoints and error codes match.** The adapter uses exactly the
    documented routes (`/streams`, `/audio`, `/finish`, `/cancel`,

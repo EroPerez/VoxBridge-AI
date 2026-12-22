@@ -129,7 +129,7 @@ class CloudAdapterTest(unittest.TestCase):
     def record(self, payload):
         def run(request, timeout=None):
             self.calls.append(request)
-            assert timeout == 30
+            assert timeout == providers.CLOUD_TIMEOUT
             return self.FakeResponse(payload)
         return run
 

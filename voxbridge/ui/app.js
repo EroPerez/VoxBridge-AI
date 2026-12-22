@@ -437,14 +437,21 @@ $("export").onclick=async()=>{const captions=lastEvents.filter(e=>e.kind==="capt
 const logLevels={success:"Correcto",info:"Información",warning:"Advertencia",error:"Error"};
 const logComponents={session:"Sesión",engine:"Motor IA",audio:"Audio",routing:"Rutas",runtime:"Sistema",result:"Resultado"};
 const logMessages={
- session_start:"Operación iniciada",engine_loading:"Cargando los modelos de IA…",engine_ready:"Modelos de IA inicializados",
- capture_active:"Captura de audio activa · sin grabación automática",stop_requested:"Deteniendo la sesión",
- invalid_event:"Evento interno inválido descartado",
- phrase_dropped:"El audio llega más rápido de lo que se interpreta; se omitieron frases para no detener la sesión. Prueba un modelo más ligero o desactiva los subtítulos en curso.",watchdog:"Studio desconectado durante 30 s; deteniendo captura"
+ session_start:"Operación iniciada",engine_loading:"Cargando los modelos de IA…",engine_ready:"Modelos de IA inicializados", capture_active:"Captura de audio activa · sin grabación automática",stop_requested:"Deteniendo la sesión", invalid_event:"Evento interno inválido descartado",
+  phrase_dropped:"La cola está llena. Se omitieron frases para mantener la sesión activa. Prueba un modelo más rápido.",
+  phrase_expired:"Se descartó una frase con más de 20 s de retraso. La sesión continúa.",
+  provider_unavailable:"El proveedor externo no está disponible. Se omitió una frase y se volverá a probar con audio nuevo.",
+  watchdog:"Studio desconectado durante 30 s; deteniendo captura"
 };
 function logMessage(e){
  if(e.code==="route_microphone")return "Micrófono virtual: "+e.text.slice("Call microphone:".length).trim();
  if(e.code==="route_speaker")return "Salida virtual: "+e.text.slice("Call speaker:".length).trim();
+ if(e.code==="engine_ready"){
+  const mode=e.audio_streaming?"Modelos de IA inicializados · voz en streaming (el audio sale por fragmentos)":"Modelos de IA inicializados · voz de bloque completo (el audio espera a la frase entera)";
+  const r=e.extra&&e.extra.route;
+  const parts=r&&typeof r==="object"?[r.asr&&("ASR "+r.asr),r.translator&&r.translator!=="none"&&("TR "+r.translator),r.tts&&r.tts!=="none"&&("TTS "+r.tts+(r.tts_streaming?" streaming":" bloque"))].filter(Boolean):[];
+  return parts.length?mode+" ["+parts.join(" · ")+"]":mode;
+ }
  if(e.code==="session_finished")return (e.exit_code===0?"Operación finalizada":"Operación terminada con error")+" (código "+e.exit_code+"). Captura apagada.";
  return logMessages[e.code]||e.text||"";
 }
@@ -477,7 +484,7 @@ function renderLogs(){
 }
 function displayMetrics(state){
  const metrics=state.events.filter(e=>e.kind==="metrics"),latest=metrics.at(-1);
- const fields={"metric-latency":"latency_ms","metric-asr":"asr_ms","metric-translation":"translation_ms","metric-tts":"tts_ms","metric-queue":"queue_ms"};
+ const fields={"metric-latency":"latency_ms","metric-first-audio":"first_audio_ms","metric-asr":"asr_ms","metric-translation":"translation_ms","metric-tts":"tts_ms","metric-queue":"queue_ms"};
  for(const [id,key] of Object.entries(fields)){
   const amount=latest?.[key];$(id).textContent=Number.isFinite(amount)?Math.round(amount).toLocaleString("es-ES")+" ms":"—";
  }
@@ -508,7 +515,7 @@ $("log-copy").onclick=async()=>{
  if(!entries.length)return;
  const body=entries.map(e=>logTime(e)+" | "+logLevels[logLevel(e)]+" | "+logComponent(e)+" | "+logMessage(e)).join("\n");
  const latest=lastEvents.filter(e=>e.kind==="metrics").at(-1);
- const timing=latest?["latency_ms","asr_ms","translation_ms","tts_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):"Sin mediciones";
+ const timing=latest?["latency_ms","first_audio_ms","asr_ms","translation_ms","tts_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):"Sin mediciones";
  const report="VoxBridge Studio · diagnóstico local\n"+timing+"\n"+body;
  const fallback=$("log-copy-fallback");fallback.hidden=true;
  try{await navigator.clipboard.writeText(report);$("copy-status").textContent="Diagnóstico copiado. Revisa los identificadores y rutas locales antes de compartirlo.";}
@@ -798,7 +805,9 @@ function renderModels(){
   button.type="button";button.className="mode-card";button.disabled=sessionBusy;
   button.setAttribute("aria-pressed",active);
   button.innerHTML='<span class="picker-icon" aria-hidden="true">◈</span><span class="mode-copy"><strong></strong><small></small><small></small></span><span class="mode-check" aria-hidden="true">✓</span>';
-  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?m.voice.toUpperCase():m[stage];
+  const configured=stage==="engine"&&m.remoteAsr?prefs.cloud?.asr_model:
+   stage==="translation"&&m.remoteTranslation?prefs.cloud?.translation_model:null;
+  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?m.voice.toUpperCase():configured||m[stage];
   const [detail,status]=button.querySelectorAll("small");
   const remote=stage==="engine"?m.remoteAsr:stage==="translation"&&m.remoteTranslation;
   const hex=stage==="engine"&&m.hex;

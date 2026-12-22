@@ -1,7 +1,7 @@
 /* Pure mobile audio helpers, shared with the AudioWorklet. */
 export const FRAME_SAMPLES = 320;
-export const MAX_FRAMES = 300;
-export const MAX_PCM_BYTES = 192000;
+export const MAX_FRAMES = 200;  // four seconds, matching the desktop segmenter cap
+export const MAX_PCM_BYTES = 128000;
 
 export class Resampler {
   constructor(inputRate) {

@@ -27,8 +27,16 @@ class PipelineTests(unittest.TestCase):
     def test_forced_segment_limit(self):
         s=Segmenter()
         voiced=struct.pack("<320h",*([1000]*320))
-        for _ in range(299):self.assertIsNone(s.feed(voiced))
-        self.assertEqual(len(s.feed(voiced)),300*640)
+        for _ in range(199):self.assertIsNone(s.feed(voiced))
+        self.assertEqual(len(s.feed(voiced)),200*640)
+    def test_configurable_segment_length(self):
+        s=Segmenter(max_frames=50)  # one-second cap, adjustable per deployment
+        voiced=struct.pack("<320h",*([1000]*320))
+        for _ in range(49):self.assertIsNone(s.feed(voiced))
+        self.assertEqual(len(s.feed(voiced)),50*640)
+    def test_invalid_segment_length_rejected(self):
+        for bad in (7,401,"x"):
+            with self.assertRaises(ValueError):Segmenter(max_frames=bad)
     def test_configurable_silence_window(self):
         voiced=struct.pack("<320h",*([1000]*320))
         silence=bytes(640)

@@ -329,6 +329,11 @@ def build_command(action, data):
             if type(silence) is not int or not 100 <= silence <= 1000:
                 raise ValueError("VAD silence window must be 100–1000 ms")
             args += ["--vad-silence-ms", str(silence)]
+        segment = data.get("maxSegmentMs")
+        if segment is not None:
+            if type(segment) is not int or not 160 <= segment <= 8000:
+                raise ValueError("Max segment length must be 160–8000 ms")
+            args += ["--max-segment-ms", str(segment)]
         stream = data.get("streamCaptions", False)
         if not isinstance(stream, bool):
             raise ValueError("streamCaptions must be a boolean")
@@ -376,7 +381,7 @@ def test_cloud_connection(data):
     else:
         headers = {"Authorization": "Bearer " + key}
     connection = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-    client = connection(url.hostname, url.port, timeout=6)
+    client = connection(url.hostname, url.port, timeout=30)
     try:
         client.request("GET", url.path.rstrip("/") + "/models", headers=headers)
         response = client.getresponse()
@@ -636,7 +641,15 @@ class Session:
                                 code=event.get("code")
                                 if isinstance(code,str) and code in ENGINE_DIAGNOSTICS:
                                     level,component,message=ENGINE_DIAGNOSTICS[code]
-                                    self.log(message,level,component,code)
+                                    extra={}
+                                    if code=="engine_ready" and type(event.get("audio_streaming")) is bool:
+                                        # Show the real synthesis path instead of implying
+                                        # streaming where the provider only does one-shot.
+                                        extra["audio_streaming"]=event["audio_streaming"]
+                                        route=event.get("route")
+                                        if isinstance(route,dict):
+                                            extra["route"]={k:v for k,v in route.items() if isinstance(k,str) and isinstance(v,(str,bool))}
+                                    self.log(message,level,component,code,**extra)
                                 continue
                             if event.get("type") == "levels":
                                 peaks=event.get("peaks")
@@ -666,7 +679,7 @@ class Session:
                                            latency=event.get("latency_ms"))
                                 continue
                             if event.get("type") == "metrics" and event.get("channel") in (0,1):
-                                keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms")
+                                keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms","first_audio_ms")
                                 values={k:event[k] for k in keys if type(event.get(k)) in (int,float) and 0<=event[k]<=120000}
                                 self.append("metrics",channel=event["channel"],**values)
                                 continue
@@ -677,7 +690,10 @@ class Session:
                                     self.log("A phrase was skipped because speech backlog is full","warning","engine","phrase_dropped")
                                 continue
                             if event.get("type") == "canceled":
-                                self.append("log", text="Stale phrase canceled mid-synthesis; session continues.")
+                                self.log("Stale phrase canceled; session continues.","warning","engine","phrase_expired")
+                                continue
+                            if event.get("type") == "unavailable":
+                                self.log("External provider temporarily unavailable; phrase skipped.","warning","engine","provider_unavailable")
                                 continue
                         except (ValueError, KeyError, TypeError):
                             self.log("Invalid structured event", "warning", "runtime", "invalid_event")
