@@ -4,7 +4,10 @@ import android.Manifest;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -452,10 +455,32 @@ public final class MainActivity extends Activity {
         TextView title = label(certificate ? "Certificado no confiado" : "No se pudo conectar", 22, Color.WHITE, true);
         add(layout, title, 0);
         TextView detail = label(certificate
-                        ? "El teléfono todavía no confía en el certificado del servidor. Abre la dirección del servidor seguida de /ca.crt en el navegador del teléfono e instala el certificado para darle confianza."
+                        ? "El teléfono todavía no confía en el certificado del servidor. Descárgalo con el botón siguiente, comprueba su origen en el PC e instálalo para darle confianza."
                         : "Revisa que el servidor esté iniciado y que la dirección sea correcta.", 15, 0xffc1d3eb, false);
         detail.setGravity(Gravity.START);
         add(layout, detail, 12);
+        if (certificate && origin != null) {
+            // One tap instead of typing the address: the browser opens the
+            // server's public certificate URL and handles the download itself.
+            final URI from = origin;
+            Button download = new Button(this);
+            download.setText("Descargar certificado");
+            download.setAllCaps(false);
+            download.setTextColor(Color.WHITE);
+            download.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            download.setMinHeight(dp(52));
+            download.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x33ffffff),
+                    rounded(0xff0665dc, 0xff409cff, 12), null));
+            download.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(from + "/ca.crt")));
+                } catch (ActivityNotFoundException noBrowser) {
+                    // No browser to hand off to; the card stays for retry or back.
+                }
+            });
+            add(layout, download, 16);
+        }
         Button retry = new Button(this);
         retry.setText("Reintentar");
         retry.setAllCaps(false);

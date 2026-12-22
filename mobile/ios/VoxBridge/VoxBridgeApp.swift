@@ -21,6 +21,7 @@ struct LauncherView: View {
     @State private var message = ""
     @State private var loadFailure: Bool?
     @State private var connecting = 0
+    @Environment(\.openURL) private var openURL
 
     private let navy = Color(red: 6/255, green: 18/255, blue: 38/255)
     @FocusState private var editing: Bool
@@ -138,10 +139,17 @@ struct LauncherView: View {
             Text(certificate ? "Certificado no confiado" : "No se pudo conectar")
                 .font(.title3.bold())
             Text(certificate
-                    ? "El teléfono todavía no confía en el certificado del servidor. Abre la dirección del servidor seguida de /ca.crt en el navegador del teléfono e instala el certificado para darle confianza."
+                    ? "El teléfono todavía no confía en el certificado del servidor. Descárgalo con el botón siguiente, comprueba su origen en el PC e instálalo para darle confianza."
                     : "Revisa que el servidor esté iniciado y que la dirección sea correcta.")
                 .font(.subheadline).multilineTextAlignment(.center)
                 .foregroundStyle(Color(red: 193/255, green: 211/255, blue: 235/255))
+            if certificate, let origin {
+                // One tap instead of typing the address: the browser opens the
+                // server's public certificate URL and handles the download itself.
+                Button("Descargar certificado") { openURL(origin.appendingPathComponent("ca.crt")) }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Color(red: 6/255, green: 101/255, blue: 220/255), in: RoundedRectangle(cornerRadius: 12))
+            }
             Button("Reintentar", action: retry)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Color(red: 6/255, green: 101/255, blue: 220/255), in: RoundedRectangle(cornerRadius: 12))
