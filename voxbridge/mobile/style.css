@@ -41,6 +41,11 @@ button { font: inherit; font-weight: 700; min-height: 48px; border-radius: 12px;
 button:disabled { opacity: .5; cursor: not-allowed; }
 .icon-button { display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-right: -8px; padding: 0; border: 0; background: transparent; color: #d3e2f5; }
 .icon-button[aria-pressed=true] { color: var(--cyan); }
+.back-button { display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-left: -10px; border-radius: 12px; color: #d3e2f5; text-decoration: none; }
+.back-button:active { filter: brightness(.9); }
+.back-button:focus-visible { outline: 2px solid #a4dcff; outline-offset: 3px; }
+.back-button+.brand { margin-right: auto; }
+.back::before { content: ""; position: absolute; width: 9px; height: 9px; left: 6px; top: 4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 1.5px; transform: rotate(45deg); }
 .language-section { margin: 19px 0 14px; }
 .language-section h2 { margin-bottom: 12px; }
 .languages { display: grid; grid-template-columns: minmax(0,1fr) 40px minmax(0,1fr); align-items: stretch; gap: 9px; }
@@ -75,6 +80,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .eye::after { content: ""; position: absolute; width: 5px; height: 5px; background: currentColor; border-radius: 50%; top: 1.5px; left: 5px; }
 .mic::before { content: ""; position: absolute; top: 0; left: 6px; width: 7px; height: 13px; border: 1.5px solid currentColor; border-radius: 9px; }
 .mic::after { content: ""; position: absolute; top: 6px; left: 2px; width: 15px; height: 11px; border: 1.5px solid currentColor; border-top: 0; border-radius: 0 0 10px 10px; box-shadow: 0 7px 0 -5px currentColor; }
+.mute-slash { display: none; position: absolute; left: 8.5px; top: -2px; width: 2px; height: 23px; border-radius: 2px; background: currentColor; transform: rotate(45deg); }
+#mute[aria-pressed="true"] .mute-slash { display: block; }
 .caption { width: 18px; height: 15px; border: 1.5px solid currentColor; border-radius: 4px; }
 .caption::after { content: ""; position: absolute; width: 10px; height: 1.5px; top: 4px; left: 3px; background: currentColor; box-shadow: 0 4px currentColor; }
 .phone { width: 20px; height: 20px; }
@@ -257,4 +264,5 @@ main[data-view="call"] footer { display: none; }
   #home-trust summary{color:#122342}
   #home-copy-status{color:#52647e}
   .icon-button{color:#435675}
+  .back-button{color:#435675}
 }

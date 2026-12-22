@@ -11,6 +11,7 @@
 <body>
 <main id="mobile-app" data-view="setup">
   <header class="app-header">
+    <a class="back-button" href="/mobile/" aria-label="Volver al menú"><span class="symbol back" aria-hidden="true"></span></a>
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>VoxBridge</span></div>
     <div class="pill" id="status" role="status" data-state="idle">Sin conexión</div>
   </header>
@@ -88,7 +89,7 @@
     <div class="call-actions">
       <p class="notice">Usa auriculares. Salir de la app finaliza la llamada.</p>
       <div class="buttons">
-        <button id="mute" class="secondary" type="button" aria-pressed="false"><span class="symbol mic" aria-hidden="true"></span><span id="mute-label">Silenciar</span></button>
+        <button id="mute" class="secondary" type="button" aria-pressed="false"><span class="symbol mic" aria-hidden="true"><i class="mute-slash"></i></span><span id="mute-label">Silenciar</span></button>
         <button id="end" class="danger" type="button"><span class="symbol phone hangup" aria-hidden="true"></span>Finalizar</button>
       </div>
     </div>
