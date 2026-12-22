@@ -83,8 +83,8 @@ class ReleaseRuntimeTests(unittest.TestCase):
         # transitive dependencies (namespace packages at runtime); the whole
         # runtime closure must be collected explicitly.
         for package in ("torch", "torchaudio", "torchcodec", "TTS", "numpy", "packaging",
-                        "typing-extensions", "transformers", "certifi", "regex", "soundfile",
-                        "monotonic-alignment-search", "coqui-tts-trainer", "torchgen"):
+                        "typing_extensions", "transformers", "certifi", "regex", "soundfile",
+                        "monotonic_alignment_search", "trainer", "torchgen"):
             self.assertIn(package, flags)
         self.assertIn("--collect-all", flags)
         self.assertIn("coqui-tts", flags)

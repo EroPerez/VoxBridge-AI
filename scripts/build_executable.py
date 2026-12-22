@@ -18,10 +18,12 @@ from voxbridge.runtime import MODULES
 # them land in _internal as partial directories (no __init__.py), which the
 # import system then treats as namespace packages (verified: rc.9 clone
 # failed on packaging, numpy, certifi, monotonic_alignment_search, regex).
-CLONE_COLLECTIONS = ("torch", "torchaudio", "torchcodec", "TTS", "coqui-tts-trainer",
-                     "numpy", "scipy", "packaging", "typing-extensions", "tqdm", "anyascii",
-                     "coqpit-config", "einops", "fsspec", "inflect", "ko-speech-tools",
-                     "monotonic-alignment-search", "num2words", "pysbd", "certifi", "regex",
+# --collect-all takes IMPORT names; distribution names (typing-extensions,
+# coqui-tts-trainer, …) silently collect nothing and rely on static analysis.
+CLONE_COLLECTIONS = ("torch", "torchaudio", "torchcodec", "TTS", "trainer",
+                     "numpy", "scipy", "packaging", "typing_extensions", "tqdm", "anyascii",
+                     "coqpit", "einops", "fsspec", "inflect", "ko_speech_tools",
+                     "monotonic_alignment_search", "num2words", "pysbd", "certifi", "regex",
                      "soundfile", "audioread", "dateutil", "decorator", "joblib", "lazy_loader",
                      "sympy", "mpmath", "networkx", "filelock", "jinja2", "markupsafe",
                      "platformdirs", "pyparsing", "pooch", "threadpoolctl", "more_itertools",
@@ -105,14 +107,18 @@ def main():
     if args.onefile:
         return  # No _internal folder to inspect; scripts/frozen_smoke.py exercises the binary.
     contents = target / "VoxBridge" / "_internal"
-    # Never ship the build host's libstdc++: on the ubuntu-22.04 CI image it only
-    # carries GLIBCXX_3.4.30, and the bundled copy shadows the host system's newer
-    # one through the loader path. Fedora/Arch Mesa needs GLIBCXX_3.4.32+ for
-    # libEGL_mesa/libgallium/libSPIRV-Tools, so a stale bundled copy breaks EGL,
-    # GLX and Vulkan init at once (native window never renders). Every supported
-    # system provides its own libstdc++, as PyInstaller assumes by default.
-    for stale in contents.glob("libstdc++.so.6*"):
-        stale.unlink()
+    # Never ship the build host's system C libraries: on the ubuntu-22.04 CI image
+    # they are old (GLIBCXX_3.4.30, OpenSSL 3.0, GNUTLS 30.42) and the bundled
+    # copies shadow the host system's newer ones through the loader path. That
+    # breaks consumers with newer symbol requirements — Mesa needs GLIBCXX_3.4.32+
+    # (blank native window), system FFmpeg needs the newer GNUTLS (file decoding
+    # dies inside the app). Every supported system provides its own, newer copies,
+    # which is what PyInstaller assumes by default. Hashed auditwheel copies inside
+    # package subdirectories (RPATH-targeted) are left alone.
+    for pattern in ("libstdc++.so.6*", "libcrypto.so.3*", "libssl.so.3*",
+                    "libgnutls.so.30*", "libgcc_s.so.1*", "libgomp.so.1*"):
+        for stale in contents.glob(pattern):
+            stale.unlink()
     if not any((contents / package / "espeak-ng-data" / "phontab").is_file()
                for package in ("piper_tts", "piper")):
         raise RuntimeError("Frozen Piper is missing espeak-ng-data/phontab")

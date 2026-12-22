@@ -256,8 +256,12 @@ class VoiceClone:
             self._load(cfg, base)
         except ImportError as exc:
             module = (exc.name or "").split(".")[0]
-            package = XTTS_PACKAGES.get(module, "una dependencia")
-            raise ProviderError(f"XTTS: no se pudo importar {package}. Revisa el motor en Model Studio → Clonación.") from exc
+            # Name the failing module — or the library the dynamic loader could
+            # not open — so a frozen-bundle gap is diagnosable instead of an
+            # anonymous "una dependencia". Library names carry no user paths.
+            detail = (XTTS_PACKAGES.get(module) or module
+                      or str(exc).split(":")[0].strip() or "una dependencia")
+            raise ProviderError(f"XTTS: no se pudo importar {detail}. Revisa el motor en Model Studio → Clonación.") from exc
 
     def _load(self, cfg, base):
         from TTS.api import TTS
