@@ -15,7 +15,7 @@ class ReleaseRuntimeTests(unittest.TestCase):
         self.assertIn("-m", runtime.command("voxbridge", "process"))
         self.assertEqual(runtime.command("voxbridge.clone_download")[1:3],
                          ["-m", "voxbridge.clone_download"])
-        self.assertTrue(runtime.command("adapters.linux.bridge", "devices")[1].endswith("adapters/linux/bridge.py"))
+        self.assertTrue(Path(runtime.command("adapters.linux.bridge", "devices")[1]).as_posix().endswith("adapters/linux/bridge.py"))
         with self.assertRaises(ValueError):
             runtime.command("os")
 
@@ -30,7 +30,7 @@ class ReleaseRuntimeTests(unittest.TestCase):
         args = ("--destination", "models/phoneme", "--consent")
         command = runtime.command("scripts.create_phoneme_model", *args)
         self.assertEqual(command[0], runtime.sys.executable)
-        self.assertTrue(command[1].endswith("scripts/create_phoneme_model.py"))
+        self.assertTrue(Path(command[1]).as_posix().endswith("scripts/create_phoneme_model.py"))
         self.assertEqual(command[2:], list(args))
         with patch.object(runtime.sys, "frozen", True, create=True):
             self.assertEqual(runtime.command("scripts.create_phoneme_model", *args),
@@ -45,7 +45,7 @@ class ReleaseRuntimeTests(unittest.TestCase):
             template.write_text("default", encoding="utf-8")
             data = root / "user-data"
             with patch.object(runtime.sys, "frozen", True, create=True), patch.object(runtime.sys, "_MEIPASS", str(resources), create=True), patch.dict(os.environ, {"VOXBRIDGE_DATA_DIR": str(data)}):
-                self.assertEqual(runtime.initialize_data(), data)
+                self.assertEqual(runtime.initialize_data(), data.resolve())
                 user = data / "configs/example.json"
                 self.assertEqual(user.read_text(), "default")
                 user.write_text("custom", encoding="utf-8")
@@ -91,7 +91,7 @@ class ReleaseRuntimeTests(unittest.TestCase):
 
     def test_clone_stack_check_is_dispatchable(self):
         self.assertIn("scripts.check_clone_stack", runtime.MODULES)
-        self.assertTrue(runtime.command("scripts.check_clone_stack")[1].endswith("scripts/check_clone_stack.py"))
+        self.assertTrue(Path(runtime.command("scripts.check_clone_stack")[1]).as_posix().endswith("scripts/check_clone_stack.py"))
         with patch.object(runtime.sys, "frozen", True, create=True):
             self.assertEqual(runtime.command("scripts.check_clone_stack"),
                              [runtime.sys.executable, "--vb-run", "scripts.check_clone_stack"])
