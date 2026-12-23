@@ -100,6 +100,7 @@ class CloudProviderConfigTest(unittest.TestCase):
 
         module = types.ModuleType("openai")
         module.OpenAI = FakeOpenAI
+        module.DefaultHttpxClient = dict
         with patch.dict(sys.modules, {"openai": module}), \
                 patch("voxbridge.voice_vault.trusted_keyring", return_value=FakeRing("ring-key")):
             cloud = providers.Cloud({"provider": "openai-compatible", "base_url": "https://gw.example/v1"})
@@ -107,6 +108,30 @@ class CloudProviderConfigTest(unittest.TestCase):
         self.assertEqual(captured["base_url"], "https://gw.example/v1")
         self.assertEqual(captured["api_key"], "ring-key")
         self.assertEqual(captured["max_retries"], 0)
+        self.assertEqual(captured["http_client"], {"follow_redirects": False})
+
+    def test_saved_key_is_bound_to_its_endpoint(self):
+        class Ring(FakeRing):
+            secrets = {"openai": "official"}
+
+            def get_password(self, service, user):
+                return self.secrets.get(user)
+
+        official = dict(providers.CLOUD_DEFAULTS)
+        moved = {**official, "base_url": "https://gw.example/v1"}
+        with patch("voxbridge.voice_vault.trusted_keyring", return_value=Ring()), \
+                patch.dict(os.environ, {"OPENAI_API_KEY": "vendor"}, clear=True):
+            self.assertEqual(providers.cloud_api_key(official), ("official", "keyring"))
+            with self.assertRaises(providers.ProviderError):
+                providers.cloud_api_key(moved)
+            with patch.dict(os.environ, {"VOXBRIDGE_CLOUD_API_KEY": "gateway"}):
+                self.assertEqual(providers.cloud_api_key(moved), ("gateway", "env"))
+
+    def test_oversized_response_is_rejected(self):
+        body = CloudAdapterTest.FakeResponse({"x": "y" * providers.MAX_CLOUD_RESPONSE})
+        with patch("voxbridge.providers._CLOUD_OPENER.open", return_value=body):
+            with self.assertRaisesRegex(providers.ProviderError, "demasiado grande"):
+                providers.cloud_http_json("https://gw.example/v1", {}, {})
 
 
 class CloudAdapterTest(unittest.TestCase):
@@ -114,8 +139,8 @@ class CloudAdapterTest(unittest.TestCase):
         def __init__(self, payload):
             self.payload = json.dumps(payload).encode()
 
-        def read(self):
-            return self.payload
+        def read(self, limit=-1):
+            return self.payload if limit < 0 else self.payload[:limit]
 
         def __enter__(self):
             return self

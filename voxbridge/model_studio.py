@@ -7,6 +7,8 @@ import tempfile
 import shutil
 
 from .providers import load_config, cloud_config_valid, missing_xtts_packages, XTTS_PACKAGES
+from .remote_tts import is_external, voice_problem
+from .remote_s2s import is_external_s2s, s2s_problem
 
 PRESETS = {"fast": (1, 1), "balanced": (1, 2), "quality": (4, 4)}
 
@@ -61,7 +63,7 @@ def practice_voices(root, configs, platform):
             languages = ["en"]
         elif provider == "piper" and spec.get("voices"):
             languages = sorted(set(spec["voices"]) & {"en", "es"})
-        elif provider == "xtts":
+        elif provider in ("xtts", "remote"):
             languages = ["en", "es"]
         else:
             continue
@@ -90,6 +92,10 @@ def voice_requirements(voice, base):
         if not files or any(not (base / (path + suffix)).is_file()
                             for path in files.values() for suffix in ("", ".json")):
             missing.append("Piper")
+    elif kind == "remote":
+        problem = voice_problem(voice, base)
+        if problem:
+            missing.append(problem)
     elif kind == "xtts":
         if voice.get("consent") != "own_or_authorized_voice":
             missing.append("autorización")
@@ -107,7 +113,8 @@ def inventory(root, configs):
         cfg, base = load_config(root / path)
         cloud = cfg.get("cloud", {}) if cfg.get("profile") == "hybrid" else {}
         asr, voice = cfg.get("asr", {}), cfg.get("tts", {})
-        if not asr and not cloud.get("asr"):
+        server = cfg.get("s2st")
+        if not asr and not cloud.get("asr") and server is None:
             continue
         kind = voice.get("provider", "piper")
         hex_engine = asr.get("provider") == "hex"
@@ -130,11 +137,19 @@ def inventory(root, configs):
         missing.extend(voice_requirements(voice, base))
         packages = missing_xtts_packages() if kind == "xtts" else []
         missing.extend(packages)
-        result.append(dict(id=name, engine=engine, hex=hex_engine, missing=missing, missing_packages=packages,
+        if server is not None:
+            # One model covers every stage; the optional ASR only adds captions.
+            engine, kind = "Voz a voz (S2ST)", "s2st"
+            problem = s2s_problem(server)
+            if problem:
+                missing.append(problem)
+        result.append(dict(s2st=server is not None, id=name, engine=engine, hex=hex_engine, missing=missing, missing_packages=packages,
                            hybrid=cfg.get("profile") == "hybrid", voice=kind,
                            remoteAsr=cloud.get("asr") is True,
+                           remoteVoice=is_external(voice) or is_external_s2s(server),
                            remoteTranslation=cloud.get("translation") is True,
-                           translation=cloud.get("translation_model", "Cloud") if cloud.get("translation")
+                           translation="Incluida en S2ST" if server is not None else
+                           cloud.get("translation_model", "Cloud") if cloud.get("translation")
                            else "OPUS-MT · " + " / ".join(cfg.get("translation", {}))))
     phoneme = phoneme_status(root)
     if phoneme["installed"]:
@@ -192,6 +207,133 @@ def delete_clone_profile(root, name):
     return {"removed": name}
 
 
+SERVER_PROFILE_RE = re.compile(r"server-[\w-]+\Z")
+SERVER_KINDS = ("s2st", "tts-gufo", "tts-openai")
+
+
+def _local_stages(translate=True):
+    stages = {"asr": {"model": "../models/whisper-base"}}
+    if translate:
+        stages["translation"] = {
+            pair: {"model": f"../models/{pair}/ct2", "source_spm": f"../models/{pair}/source.spm",
+                   "target_spm": f"../models/{pair}/target.spm"} for pair in ("en-es", "es-en")}
+    return stages
+
+
+def server_profiles(root):
+    """Editable fields of the server profiles created in Model Studio (no secrets)."""
+    profiles = []
+    for path in sorted((root / "configs").glob("server-*.json")):
+        if path.is_symlink() or not SERVER_PROFILE_RE.fullmatch(path.stem):
+            continue
+        try:
+            cfg, _ = load_config(path)
+            if "s2st" in cfg:
+                spec, kind = cfg["s2st"], "s2st"
+            else:
+                spec = cfg["tts"]
+                kind = "tts-" + spec.get("format", "openai")
+            if kind not in SERVER_KINDS:
+                continue
+            profiles.append(dict(
+                id=path.stem, kind=kind, name=path.stem.removeprefix("server-"),
+                base_url=spec.get("base_url", ""), model=spec.get("model", ""),
+                voice=spec.get("voice", ""), speaker=spec.get("speaker", 0),
+                reference=spec.get("reference_wav", ""), reference_text=spec.get("reference_text", ""),
+                consent=spec.get("consent") == "own_or_authorized_voice",
+                api_key_env=spec.get("api_key_env", ""), allow_lan=spec.get("allow_insecure_lan") is True,
+                send_off_device=spec.get("send_reference_off_device") is True,
+                transcripts=kind == "s2st" and "asr" in cfg))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return profiles
+
+
+def voice_samples(root):
+    return [str(path.resolve()) for path in sorted((root / "voice-samples").glob("*.wav"), reverse=True)][:50]
+
+
+def save_server_profile(root, data):
+    """Create a server profile, or replace the one named by ``id``."""
+    if not isinstance(data, dict) or data.get("kind") not in SERVER_KINDS:
+        raise ValueError("Elige el tipo de servidor")
+
+    def text(key, limit=512):
+        value = data.get(key, "")
+        if not isinstance(value, str) or len(value) > limit or "\x00" in value:
+            raise ValueError("Campo no válido: " + key)
+        return value.strip()
+
+    kind = data["kind"]
+    spec = {"base_url": text("base_url").rstrip("/")}
+    env = text("api_key_env", 128)
+    if env:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", env):
+            raise ValueError("Escribe el nombre de la variable de entorno, no la clave")
+        spec["api_key_env"] = env
+    if data.get("allow_lan") is True:
+        spec["allow_insecure_lan"] = True
+    folder = (root / "configs").resolve()
+    if kind == "s2st":
+        speaker = data.get("speaker", 0)
+        spec.update(provider="gufo-s2st", format="gufo-s2st", speaker=speaker)
+        problem = s2s_problem(spec)
+        external = is_external_s2s(spec)
+        cfg = _local_stages(translate=False) if data.get("transcripts") is True else {}
+        cfg["s2st"] = spec
+    else:
+        spec.update(provider="remote", format=kind.removeprefix("tts-"), model=text("model", 128))
+        if text("voice", 128):
+            spec["voice"] = text("voice", 128)
+        reference = text("reference", 4096)
+        if reference and kind == "tts-gufo":
+            path = Path(reference).expanduser()
+            if not path.is_file() or path.suffix.lower() != ".wav":
+                raise ValueError("Selecciona un archivo WAV de muestra que exista")
+            spec["reference_wav"] = str(path.resolve())
+            spec["reference_text"] = text("reference_text", 2000)
+            if data.get("consent") is True:
+                spec["consent"] = "own_or_authorized_voice"
+            if data.get("send_off_device") is True:
+                spec["send_reference_off_device"] = True
+        problem = voice_problem(spec, folder)
+        external = is_external(spec)
+        cfg = _local_stages()
+        cfg["tts"] = spec
+    if problem:
+        raise ValueError(problem)
+    cfg = {"profile": "hybrid" if external else "local", **cfg}
+    current = data.get("id")
+    if current:
+        if not isinstance(current, str) or not SERVER_PROFILE_RE.fullmatch(current):
+            raise ValueError("Perfil de servidor no válido")
+        out = folder / (current + ".json")
+        if out.is_symlink() or not out.is_file():
+            raise ValueError("El perfil ya no existe")
+    else:
+        slug = "".join(c.lower() if c.isalnum() else "-" for c in text("name", 80)).strip("-")[:40] or "mi-servidor"
+        out, number = folder / f"server-{slug}.json", 2
+        while out.exists():
+            out, number = folder / f"server-{slug}-{number}.json", number + 1
+    with tempfile.NamedTemporaryFile(mode="w", dir=folder, suffix=".tmp", delete=False, encoding="utf-8") as tmp:
+        json.dump(cfg, tmp, ensure_ascii=False, indent=2)  # owner-only by construction
+    try:
+        os.replace(tmp.name, out)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+    return {"config": out.stem, "kind": kind}
+
+
+def delete_server_profile(root, name):
+    if not isinstance(name, str) or not SERVER_PROFILE_RE.fullmatch(name):
+        raise ValueError("Perfil de servidor no válido")
+    path = (root / "configs").resolve() / (name + ".json")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("El perfil ya no existe")
+    path.unlink()
+    return {"removed": name}
+
+
 def hex_catalog():
     from .hex_api import Hex
     from .providers import ProviderError
@@ -231,6 +373,11 @@ def compose(root, configs, data):
     names = (data["config"], data.get("translation", data["config"]), data.get("voice", data["config"]))
     if any(not isinstance(n, str) or n not in configs for n in names):
         raise ValueError("Selecciona perfiles válidos")
+    whole = load_config(root / configs[names[0]])[0]
+    if "s2st" in whole:
+        return whole  # one model covers every stage: the other selectors do not apply
+    if any("s2st" in load_config(root / configs[n])[0] for n in names[1:]):
+        raise ValueError("Un perfil de voz a voz se elige como motor, no como traducción o voz")
     if len(set(names)) == 1:
         return load_config(root / configs[names[0]])[0]
     result = {"profile": "local"}
@@ -250,6 +397,8 @@ def compose(root, configs, data):
             if not cfg.get(key):
                 raise ValueError("El perfil no incluye " + key)
             result[key] = cfg[key]
+            if key == "tts" and is_external(cfg[key]):
+                result["profile"] = "hybrid"
             if cfg.get("manifest"):
                 if result.setdefault("manifest", cfg["manifest"]) != cfg["manifest"]:
                     raise ValueError("Los manifiestos de los motores son incompatibles")

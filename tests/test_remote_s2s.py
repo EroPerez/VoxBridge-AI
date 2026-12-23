@@ -1,0 +1,104 @@
+import io
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from voxbridge.model_studio import save_server_profile, server_profiles, delete_server_profile
+from voxbridge.pipeline import NO_ORIGINAL, Route, process, process_stream
+from voxbridge.providers import ProviderError, load_providers
+
+
+class Handler(BaseHTTPRequestHandler):
+    seen = []
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.seen.append(self.path)
+        speech = "speech-to-speech" in self.path
+        if speech:
+            out = io.BytesIO()
+            with wave.open(out, "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16000)
+                audio.writeframes(b"\x01\x00" * 1600)
+            body = out.getvalue()
+        else:
+            body = json.dumps({"text": "hello"}).encode()
+        self.send_response(200)
+        if speech:
+            self.send_header("X-Text", "hello%20there")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+class SpeechServerTests(unittest.TestCase):
+    def setUp(self):
+        Handler.seen.clear()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "configs").mkdir()
+        self.url = "http://127.0.0.1:%d" % self.server.server_port
+
+    def create(self, **changes):
+        data = dict(kind="s2st", name="Local S2ST", base_url=self.url, transcripts=False, **changes)
+        return save_server_profile(self.root, data)["config"]
+
+    def providers(self):
+        return load_providers(self.root / "configs" / (self.create() + ".json"))
+
+    def test_one_server_covers_the_whole_route(self):
+        original, translated, audio = process(self.providers(), b"\0\0" * 1600, Route("es", "en", "translate"))
+        self.assertEqual((original, translated), (NO_ORIGINAL, "hello there"))
+        self.assertEqual(len(audio), 3200)
+        self.assertEqual(Handler.seen, ["/v1/audio/speech-to-speech?language=eng&speaker=0"])
+
+    def test_captions_use_the_text_endpoint_and_stream(self):
+        providers = self.providers()
+        route = Route("es", "en", "captions")
+        self.assertEqual(process(providers, b"\0\0", route), (NO_ORIGINAL, "hello", b""))
+        self.assertEqual(list(process_stream(providers, b"\0\0", route)), [(NO_ORIGINAL, "hello", None)])
+        self.assertEqual(Handler.seen[0], "/v1/audio/translations?language=eng")
+
+    def test_normalize_needs_local_stages(self):
+        with self.assertRaises(ProviderError):
+            process(self.providers(), b"\0\0", Route("en", "en", "normalize"))
+
+    def test_server_off_this_machine_requires_hybrid_and_https(self):
+        with self.assertRaises(ValueError):
+            save_server_profile(self.root, dict(kind="s2st", base_url="http://speech.example.com"))
+        name = save_server_profile(self.root, dict(kind="s2st", base_url="https://speech.example.com"))["config"]
+        cfg = json.loads((self.root / "configs" / (name + ".json")).read_text())
+        self.assertEqual(cfg["profile"], "hybrid")
+
+    def test_profiles_can_be_listed_edited_and_deleted(self):
+        name = self.create()
+        self.assertEqual(self.create(id=name, speaker=3), name)
+        self.assertEqual([(p["id"], p["speaker"]) for p in server_profiles(self.root)], [(name, 3)])
+        self.assertNotEqual(self.create(), name)
+        delete_server_profile(self.root, name)
+        self.assertEqual(len(server_profiles(self.root)), 1)
+        for bad in ("local.example", "server-../x", None):
+            with self.assertRaises(ValueError):
+                delete_server_profile(self.root, bad)
+
+    def test_key_field_takes_a_variable_name_only(self):
+        with self.assertRaises(ValueError):
+            self.create(api_key_env="sk-not-a-name")
+
+
+if __name__ == "__main__":
+    unittest.main()

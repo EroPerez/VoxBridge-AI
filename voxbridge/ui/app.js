@@ -34,7 +34,8 @@ function stagesFor(use){
  return {config,translation:prefs[use+"Translation"]||config,voice:prefs[use+"Voice"]||config};
 }
 function settings(use=value("session-mode")){return {...stagesFor(use),preset:prefs[use+"Preset"]||"balanced",mine:value("mine"),theirs:value("theirs"),cloud:$("cloud").checked,strict:$("strict").checked};}
-function usesCloud(data){return info.models.some(m=>(data.config===m.id&&m.remoteAsr)||(data.translation===m.id&&m.remoteTranslation));}
+function wholeFlow(data){return info.models.find(m=>m.id===data.config&&m.s2st);}
+function usesCloud(data){const whole=wholeFlow(data);if(whole)return !!whole.remoteVoice;return info.models.some(m=>(data.config===m.id&&m.remoteAsr)||(data.translation===m.id&&m.remoteTranslation)||(data.voice===m.id&&m.remoteVoice));}
 function cloudAllowed(data){
  if(usesCloud(data)&&!data.cloud){showError("Autoriza explícitamente el perfil híbrido en Configuración antes de continuar.");return false;}
  return true;
@@ -80,10 +81,12 @@ function askConfirmation({title,description,summary=[],privacyTitle="",privacyTe
 function selectedLabel(id){const el=$(id);return el.selectedOptions?.[0]?.textContent?.trim()||el.value;}
 function engineRows(data){
  const find=id=>info.models.find(m=>m.id===id);
+ const whole=wholeFlow(data);
+ if(whole)return [["Voz a voz",profileName(whole.id),whole.remoteVoice]];
  const asr=find(data.config),mt=find(data.translation),tts=find(data.voice);
  return [["Transcripción",asr?.remoteAsr&&prefs.cloud?.asr_model||asr?.engine||data.config,asr?.remoteAsr],
          ["Traducción",mt?.remoteTranslation&&prefs.cloud?.translation_model||mt?.translation||data.translation,mt?.remoteTranslation],
-         ["Voz",(tts?.voice||data.voice).toUpperCase(),false]];
+         ["Voz",tts?.voice==="remote"?profileName(tts.id):(tts?.voice||data.voice).toUpperCase(),!!tts?.remoteVoice]];
 }
 function engineSummary(data){
  return engineRows(data).map(([label,name,remote])=>[label,name+(remote?" · Nube":" · Local")]);
@@ -780,14 +783,18 @@ function renderModels(){
  });
  $("preset-details").textContent=({fast:"1 candidato por etapa para reducir la demora.",balanced:"1 candidato en Whisper y 2 en OPUS-MT.",quality:"4 candidatos por etapa. Puede aumentar la latencia."})[preset]+" Solo afecta a Whisper local y OPUS-MT.";
  document.querySelectorAll("[data-stage]").forEach(b=>b.setAttribute("aria-pressed",stage===b.dataset.stage));
- $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz",phoneme:"Modelo fonético"})[stage];
+ $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz",phoneme:"Modelo fonético",server:"Modelos en servidor"})[stage];
  $("hex-tools").hidden=stage!=="engine";
  $("clone-tools").hidden=stage!=="clone";
  if(stage==="clone") refreshClone();
+ $("remote-tools").hidden=stage!=="server";
+ $("model-count").hidden=stage==="server";
+ if(stage==="server") renderServers();
  refreshTest();
  const entries=info.models.filter(m=>{
   if(stage==="phoneme")return m.voice==="phoneme";
-  if(m.voice==="phoneme")return false;
+  if(m.voice==="phoneme"||stage==="server")return false;
+  if(m.s2st&&stage!=="engine")return false;
   if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
   if(m.id===chain[key] && key!=="voice")return true;
   if(stage==="clone")return m.voice==="xtts";
@@ -807,13 +814,13 @@ function renderModels(){
   button.innerHTML='<span class="picker-icon" aria-hidden="true">◈</span><span class="mode-copy"><strong></strong><small></small><small></small></span><span class="mode-check" aria-hidden="true">✓</span>';
   const configured=stage==="engine"&&m.remoteAsr?prefs.cloud?.asr_model:
    stage==="translation"&&m.remoteTranslation?prefs.cloud?.translation_model:null;
-  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?m.voice.toUpperCase():configured||m[stage];
+  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?(m.voice==="remote"?"Servidor de voz":m.voice.toUpperCase()):configured||m[stage];
   const [detail,status]=button.querySelectorAll("small");
-  const remote=stage==="engine"?m.remoteAsr:stage==="translation"&&m.remoteTranslation;
+  const remote=stage==="engine"?(m.s2st?m.remoteVoice:m.remoteAsr):stage==="voice"?m.remoteVoice:stage==="translation"&&m.remoteTranslation;
   const hex=stage==="engine"&&m.hex;
   button.querySelector(".picker-icon").innerHTML=iconFor(stage,remote,hex);
   button.title=m.id;
-  detail.textContent=stage==="phoneme"?"ONNX · wav2vec2 · espeak":stage==="clone"?"Clonación local":profileName(m.id)+" · "+(remote?"Nube":hex?"API local":stage==="voice"?"ONNX":"CPU · INT8");
+  detail.textContent=stage==="phoneme"?"ONNX · wav2vec2 · espeak":stage==="clone"?"Clonación local":profileName(m.id)+" · "+(remote?"Nube":m.s2st||(stage==="voice"&&m.voice==="remote")?"Servidor":hex?"API local":stage==="voice"?"ONNX":"CPU · INT8");
   const option=stage==="engine"&&Object.hasOwn(whisperOptions,m.id)&&whisperOptions[m.id];
   const component=option&&info.bundle.items.find(item=>item.id===option[0]);
   if(option)detail.textContent=option[1]+" · ES / EN · CPU INT8"+(component?.complete?" · "+(component.bytes/1048576).toFixed(1)+" MiB":"");
@@ -920,6 +927,86 @@ async function reloadProfiles(removed){
   renderModels();
   refreshCloneProfiles();
 }
+let serverEditing="";
+const SERVER_DEFAULTS={s2st:{url:"http://127.0.0.1:8095",model:""},
+ "tts-gufo":{url:"http://127.0.0.1:8084/v1",model:"gufo/qwen3-tts-tts"},"tts-openai":{url:"",model:""}};
+function serverFields(){
+ const kind=value("remote-kind");
+ document.querySelectorAll("#remote-tools [data-kind]").forEach(node=>node.hidden=!node.dataset.kind.split(" ").includes(kind));
+}
+function fillServer(profile){
+ serverEditing=profile?.id||"";
+ const kind=profile?.kind||value("remote-kind"),defaults=SERVER_DEFAULTS[kind];
+ $("remote-kind").value=kind;$("remote-kind").disabled=!!profile;
+ $("remote-name").value=profile?.name||"";$("remote-name").disabled=!!profile;
+ $("remote-url").value=profile?.base_url??defaults.url;
+ $("remote-model").value=profile?.model??defaults.model;
+ for(const [field,key] of [["voice","voice"],["reference","reference"],["reference-text","reference_text"],["env","api_key_env"]])$("remote-"+field).value=profile?.[key]||"";
+ $("remote-speaker").value=profile?.speaker??0;
+ $("remote-transcripts").checked=profile?profile.transcripts:true;
+ $("remote-consent").checked=!!profile?.consent;
+ $("remote-off-device").checked=!!profile?.send_off_device;
+ $("remote-lan").checked=!!profile?.allow_lan;
+ $("remote-form-title").textContent=profile?"Editar "+profile.name:"Nuevo perfil de servidor";
+ $("remote-result").textContent="";
+ serverFields();
+}
+function useServer(profile){
+ const use=value("model-use");
+ if(profile.kind==="s2st"){
+  prefs[use]=profile.id;delete prefs[use+"Translation"];delete prefs[use+"Voice"];
+  if(use===value("session-mode"))$("config").value=profile.id;
+ }else{
+  if(info.models.find(m=>m.id===prefs[use])?.s2st){
+   prefs[use]=profile.id;if(use===value("session-mode"))$("config").value=profile.id;
+  }
+  prefs[use+"Voice"]=profile.id;
+ }
+ renderModels();savePreferences();
+}
+function renderServers(){
+ $("remote-samples").replaceChildren(...(info.voiceSamples||[]).map(path=>{const o=document.createElement("option");o.value=path;return o;}));
+ const chain=stagesFor(value("model-use"));
+ const rows=(info.serverProfiles||[]).map(profile=>{
+  const row=document.createElement("div");row.className="clone-profile-row";row.setAttribute("role","listitem");
+  const copy=document.createElement("div");copy.className="clone-profile-copy";
+  const title=document.createElement("strong");title.textContent=profile.name;
+  const detail=document.createElement("small");
+  const active=profile.kind==="s2st"?chain.config===profile.id:!wholeFlow(chain)&&chain.voice===profile.id;
+  detail.textContent=(active?"En uso · ":"")+(profile.kind==="s2st"?"Voz a voz":"Voz remota")+" · "+profile.base_url;
+  copy.append(title,detail);
+  const button=(label,action)=>{const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=label;b.disabled=sessionBusy||jobActive;b.onclick=action;return b;};
+  const actions=document.createElement("div");actions.className="clone-actions";
+  row.append(copy,actions);
+  actions.append(button("Usar",()=>useServer(profile)),button("Editar",()=>fillServer(profile)),button("Eliminar",async()=>{
+   const ok=await askConfirmation({title:"Eliminar perfil de servidor",description:"Se eliminará este perfil. Tu muestra de voz y el servidor no se tocan.",summary:[["Perfil",profile.name]],privacyTitle:"Antes de continuar",privacyText:"Si está seleccionado, se usará la configuración base.",accept:"Eliminar"});
+   if(!ok||sessionBusy)return;
+   try{await saving;await api("server-profile-delete",{profile:profile.id});if(serverEditing===profile.id)fillServer();await reloadProfiles(profile.id);}
+   catch(e){$("remote-result").textContent=e.message;}
+  }));
+  return row;
+ });
+ $("remote-profiles").replaceChildren(...rows);
+}
+$("remote-kind").onchange=()=>fillServer();
+$("remote-reset").onclick=()=>{$("remote-kind").disabled=false;fillServer();};
+$("remote-save").onclick=async()=>{
+ if(sessionBusy||jobActive){$("remote-result").textContent="Detén la sesión antes de cambiar perfiles.";return;}
+ const data={kind:value("remote-kind"),id:serverEditing,name:value("remote-name"),base_url:value("remote-url"),
+  model:value("remote-model"),voice:value("remote-voice"),speaker:Number(value("remote-speaker")),
+  reference:value("remote-reference"),reference_text:value("remote-reference-text"),api_key_env:value("remote-env"),
+  consent:$("remote-consent").checked,send_off_device:$("remote-off-device").checked,
+  allow_lan:$("remote-lan").checked,transcripts:$("remote-transcripts").checked};
+ $("remote-save").disabled=true;
+ try{
+  const saved=await api("server-profile",data);
+  await reloadProfiles();
+  fillServer(info.serverProfiles.find(p=>p.id===saved.config));
+  $("remote-result").textContent="Perfil guardado. Pulsa «Usar» para seleccionarlo.";
+ }catch(e){$("remote-result").textContent="No se pudo guardar: "+e.message;}
+ finally{$("remote-save").disabled=false;}
+};
+fillServer();
 function refreshCloneProfiles(){
   const box=$("clone-profiles");
   if(!box)return;
@@ -1812,7 +1899,7 @@ const profileNames={
  "voice-vault.example":"Muestra cifrada","voice-clone.example":"Muestra local",
  "local.example":"Perfil local","flite-en":"Inglés integrado"
 };
-function profileName(id){return Object.hasOwn(profileNames,id)?profileNames[id]:id;}
+function profileName(id){return Object.hasOwn(profileNames,id)?profileNames[id]:id.replace(/^server-/,"");}
 function openStage(use,next){
  $("model-use").value=use;
  stage=next;
@@ -1827,6 +1914,7 @@ $("file-return").onclick=()=>{
 $("hex-models").onclick=()=>openStage(value("hex-use"),"engine");
 function missingFor(model,part){
  if(!model)return ["perfil no disponible"];
+ if(model.s2st)return part==="engine"?model.missing:[];
  return model.missing.filter(x=>x==="manifiesto"||(part==="engine"?x==="Whisper":
   part==="translation"?["en-es","es-en"].includes(x):
   !["Whisper","en-es","es-en"].includes(x)));
@@ -1851,6 +1939,7 @@ function checkProfile(id,use){
  let next;
  for(const [part,key] of parts){
   if(id==="live-check"&&!stageNeeded(use,part))continue;
+  if(part!=="engine"&&wholeFlow(chain))continue;
   const model=info.models.find(m=>m.id===key);
   const missing=missingFor(model,part);
   if(!missing.length)continue;

@@ -21,6 +21,7 @@ class ProviderError(RuntimeError): pass
 class TemporaryProviderError(ProviderError): pass
 
 CLOUD_TIMEOUT = 120
+MAX_CLOUD_RESPONSE = 4 * 1024**2
 
 
 def temporary_status(status):
@@ -365,17 +366,47 @@ def cloud_base_url(cfg):
     return url
 
 
+VENDOR_KEY_ENV = {"OPENAI_API_KEY": "openai", "ANTHROPIC_API_KEY": "anthropic", "GEMINI_API_KEY": "gemini"}
+
+
+def url_origin(url):
+    parts = urlsplit(url)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    return "%s://%s:%d" % (parts.scheme, parts.hostname, port)
+
+
+def cloud_key_user(cfg):
+    """Keyring entry for a key: it is bound to the endpoint it was saved for.
+
+    The vendor's own endpoint keeps the historical provider-only name; any other
+    origin gets its own entry, so changing the URL never forwards a saved key.
+    """
+    provider = cfg.get("provider", "openai")
+    origin = url_origin(cloud_base_url(cfg))
+    official = CLOUD_PROVIDERS.get(provider)
+    return provider if official and url_origin(official) == origin else provider + "@" + origin
+
+
+def vendor_env_allowed(env_name, base_url):
+    """A vendor's standard variable only ever goes to that vendor."""
+    vendor = VENDOR_KEY_ENV.get(env_name)
+    return vendor is None or url_origin(CLOUD_PROVIDERS[vendor]) == url_origin(base_url)
+
+
 def cloud_api_key(cfg):
     """Resolve the cloud API key: native keyring first, explicit env var second. Fail closed."""
     provider = cfg.get("provider", "openai")
     env_name = str(cfg.get("api_key_env") or CLOUD_KEY_ENV.get(provider, ""))
+    base = cloud_base_url(cfg)
     try:
         from .voice_vault import trusted_keyring
-        secret = trusted_keyring().get_password(CLOUD_KEY_SERVICE, provider)
+        secret = trusted_keyring().get_password(CLOUD_KEY_SERVICE, cloud_key_user(cfg))
         if secret:
             return secret, "keyring"
     except ValueError:
         pass  # no native vault on this host; fall through to the explicit env var
+    if env_name and not vendor_env_allowed(env_name, base):
+        env_name = "VOXBRIDGE_CLOUD_API_KEY"
     if env_name:
         secret = os.environ.get(env_name)
         if secret:
@@ -401,7 +432,10 @@ def cloud_http_json(url, headers, payload):
                                      headers={"Content-Type": "application/json", **headers}, method="POST")
     try:
         with _CLOUD_OPENER.open(request, timeout=CLOUD_TIMEOUT) as response:
-            return json.loads(response.read().decode("utf-8"))
+            body = response.read(MAX_CLOUD_RESPONSE + 1)
+            if len(body) > MAX_CLOUD_RESPONSE:
+                raise ProviderError("Respuesta demasiado grande del proveedor cloud")
+            return json.loads(body.decode("utf-8"))
     except urllib.error.HTTPError as exc:
         exc.close()
         error = TemporaryProviderError if temporary_status(exc.code) else ProviderError
@@ -426,10 +460,11 @@ class Cloud:
         self.client=None
         if self.provider in ("openai","openai-compatible"):
             try:
-                from openai import OpenAI
+                from openai import OpenAI, DefaultHttpxClient
             except ImportError:
                 raise ProviderError("El proveedor "+self.provider+" requiere el paquete 'openai' instalado en este equipo") from None
-            self.client=OpenAI(base_url=self.base,api_key=self.key,timeout=CLOUD_TIMEOUT,max_retries=0)
+            self.client=OpenAI(base_url=self.base,api_key=self.key,timeout=CLOUD_TIMEOUT,max_retries=0,
+                               http_client=DefaultHttpxClient(follow_redirects=False))
     def transcribe(self,pcm,language):
         if self.provider=="gemini":
             payload={"contents":[{"parts":[{"text":"Transcribe the audio verbatim in "+language+". Return only the transcription."},
@@ -474,6 +509,7 @@ class Providers:
     asr:object=None
     translator:object=None
     tts:object=None
+    s2s:object=None  # one server covering transcription-translation-synthesis
 
 def load_config(path):
     path=Path(path).resolve()
@@ -489,13 +525,25 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
     cloud_cfg=cfg.get("cloud",{})
     if profile=="hybrid":
         if not allow_cloud:raise ProviderError("Cloud processing requires --allow-cloud")
-        cloud=Cloud(cloud_cfg)
+        # A hybrid profile may only send speech synthesis out: no vendor key then.
+        if cloud_cfg.get("asr") is True or cloud_cfg.get("translation") is True:
+            cloud=Cloud(cloud_cfg)
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
     if cfg.get("manifest"):
         from .manifest import verify_manifest
         verify_manifest(local_path(cfg["manifest"],base).parent)
     result=Providers()
+    spec=cfg.get("s2st")
+    if spec is not None and "asr" in needs:
+        from .remote_s2s import SpeechServer,is_external_s2s
+        if is_external_s2s(spec) and profile!="hybrid":
+            raise ProviderError("Un servidor de voz a voz fuera de este equipo requiere un perfil híbrido")
+        result.s2s=SpeechServer(spec,cfg.get("tts",{}).get("rate",1.0))
+        # The server translates. A local ASR is optional (original captions) and
+        # a voice is only needed for same-language pronunciation.
+        needs=tuple(n for n in needs if n!="translator" and (n!="asr" or "asr" in cfg)
+                    and (n!="tts" or "tts" in cfg))
     if "asr" in needs:
         if cloud and cloud_cfg.get("asr") is True:result.asr=cloud
         else:
@@ -516,6 +564,11 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
         if kind=="flite":result.tts=Flite(rate)
         elif kind=="piper":result.tts=Piper(voice["voices"],base,rate)
         elif kind=="xtts":result.tts=VoiceClone(voice,base)
+        elif kind=="remote":
+            from .remote_tts import RemoteVoice,is_external
+            if is_external(voice) and profile!="hybrid":
+                raise ProviderError("Una voz fuera de este equipo requiere un perfil híbrido")
+            result.tts=RemoteVoice(voice,base,rate)
         else:raise ProviderError("Unknown TTS provider")
     return result
 

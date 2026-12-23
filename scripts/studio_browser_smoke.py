@@ -288,7 +288,7 @@ def main(screenshots=None):
             assert desktop.locator("#model-use").input_value()=="listen"
             assert desktop.locator("#config").input_value()=="installed.example"
             desktop.locator('[data-tab="practice"]').click()
-            assert desktop.locator(".path-picker").count() == 6
+            assert desktop.locator(".path-picker").count() == 7
             with patch("voxbridge.studio.pick_path", side_effect=["/tmp/Mi modelo", "/tmp/Frase 1.wav", None]):
                 for field, selected in [("phone-model", "/tmp/Mi modelo"), ("phone-reference", "/tmp/Frase 1.wav")]:
                     desktop.locator("#"+field+"-browse").click()

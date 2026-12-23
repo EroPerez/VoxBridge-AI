@@ -133,10 +133,11 @@ class EgressContractTest(unittest.TestCase):
         # first packet must belong to an explicit transcribe/translate call.
         fake = types.ModuleType("openai")
         fake.OpenAI = lambda **kwargs: None
+        fake.DefaultHttpxClient = dict
         with tempfile.TemporaryDirectory() as tmp:
             for provider, base in CLOUD_PROVIDERS.items():
                 cfg = dict(CLOUD_DEFAULTS, provider=provider, base_url=base or "https://gw.example/v1")
-                env = {cfg["api_key_env"]: "test-key"}
+                env = {cfg["api_key_env"]: "test-key", "VOXBRIDGE_CLOUD_API_KEY": "test-key"}
                 modules = {"openai": fake} if provider.startswith("openai") else {}
                 with self.subTest(provider=provider), EgressGuard() as guard, \
                         patch("voxbridge.voice_vault.trusted_keyring", side_effect=ValueError), \

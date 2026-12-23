@@ -43,12 +43,16 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         def _name(obj):
             if obj is None:return "none"
             n=type(obj).__name__
+            if getattr(obj,"external",False) is True:return "cloud"
             return "cloud" if n=="Cloud" else "hex" if n=="Hex" else "local"
         route_info={"asr":_name(getattr(p,"asr",None)),
                     "translator":_name(getattr(p,"translator",None)),
                     "tts":_name(tts),
                     "tts_streaming":bool(getattr(tts,"streams_audio",False))}
-        results.put(("ready",isinstance(getattr(p,"asr",None),Cloud),
+        server=getattr(p,"s2s",None)
+        if server is not None:route_info["s2st"]=_name(server)
+        # Partial captions need a local transcriber.
+        results.put(("ready",isinstance(getattr(p,"asr",None),Cloud) or (server is not None and p.asr is None),
                      bool(getattr(tts,"streams_audio",False)),route_info),timeout=2)
         failures=0
         resume_at=0

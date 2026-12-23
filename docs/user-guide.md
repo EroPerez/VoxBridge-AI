@@ -130,7 +130,50 @@ MCP client configuration example:
 Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
 
 ## Optional cloud
-Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Cloud voice synthesis is deliberately not included because the legacy cloud speech endpoint is scheduled for retirement; TTS remains local.
+Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Speech synthesis stays local unless you configure a speech server (below).
+
+## Server profiles in Model Studio
+
+**Model Studio → Servidores** creates, edits, selects and deletes these profiles; no
+JSON editing is needed. Three kinds exist:
+
+| Kind | What it replaces | Typical URL |
+|---|---|---|
+| Speech to speech (`gufo-s2st`, the Gufo `seamless_server`) | Transcription, translation and voice | `http://127.0.0.1:8095` |
+| Gufo speech with a reference sample | Voice only | the URL shown by `strix-serve ps` |
+| OpenAI-compatible speech | Voice only | your server's `/v1` |
+
+With a speech-to-speech profile the server translates and speaks. Ticking the local
+transcription box adds Whisper only to show the original captions; without it they
+appear as `—`. The model chooses its own voice (`speaker`), so it cannot imitate your
+sample, and it cannot normalize pronunciation in the same language. SeamlessM4T is
+licensed CC-BY-NC (non-commercial).
+
+Saved profiles are `configs/server-*.json` (ignored by git). Keys are never written
+to them, only the name of an environment variable. `strix-serve` may move a model to
+another port when models are added or removed; edit the profile if that happens.
+
+## Speech server and reference voice
+
+`tts.provider: "remote"` sends each translated phrase to `POST {base_url}/audio/speech`. Copy `configs/tts-remote-gufo.example.json` or `configs/tts-remote-openai.example.json` to a new name in `configs/` and restart Studio; the profile appears in the voice selector. Studio has no form for it yet.
+
+| Field | Meaning |
+| --- | --- |
+| `format` | `openai` (model, input, voice) or `gufo` (adds `language`, `reference_audio`, `reference_text`) |
+| `voice` | A voice the server already knows; optional with a reference sample |
+| `reference_wav` or `reference_vault` + `keyring_profile` | Your sample (`gufo` format only) |
+| `reference_text` | The exact words spoken in the sample |
+| `consent` | Must be `own_or_authorized_voice` to send a sample |
+| `api_key_env` | Variable holding the server key, if it needs one |
+| `timeout` | 1–30 seconds, default 15 |
+
+A loopback `base_url` is local processing and also works for mobile calls. Any other host needs `"profile": "hybrid"` and cloud permission, plus `"send_reference_off_device": true` before your voice sample leaves the computer. HTTPS is required off loopback; `"allow_insecure_lan": true` permits plain HTTP to a private IP address, which anyone on that network can read. Redirects are refused, there is no fallback to a local voice, and strict network isolation cannot use a speech server.
+
+To serve voice cloning with Gufo on this computer (Qwen3-TTS Base checkpoint):
+
+```bash
+gufo serve --host 127.0.0.1 --port 8085 tts --model /path/to/qwen3-tts
+```
 
 ## Privacy and limitations
 Local mode requests local models only, does not automatically download models, and does not intentionally send audio to the internet. This does not constitute OS-enforced offline isolation; dependency code must be trusted, and egress sandboxing is still an open task. The call application itself sends audio to its service. Audio recording requires separate consent; persistent transcript history is disabled unless explicitly enabled, then encrypted locally with retention. Captions are visible only when requested, but terminals/GUI can be captured by other software. GUI output is held in memory; clear it when done. Linux sound server routing can change asynchronously as explained in docs/linux-audio.md. See [hardware acceptance](hardware-validation.md) for physical routing checks and [Linux isolation](../voxbridge/offline.py) for the optional network namespace launcher.
@@ -320,7 +363,10 @@ local models. It is always explicit and never silent:
 * API keys live in the OS keyring (Guardar clave / Quitar clave) or fall back
   to the provider environment variable (`OPENAI_API_KEY`,
   `VOXBRIDGE_CLOUD_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`). Keys are
-  never written to config files and never returned by the Studio API.
+  never written to config files and never returned by the Studio API. A saved
+  key belongs to the endpoint it was saved for: after changing the base URL,
+  save it again. A vendor variable is only sent to that vendor; a custom
+  gateway uses `VOXBRIDGE_CLOUD_API_KEY`. Redirects are refused.
 * Anthropic does not expose audio transcription: enabling cloud ASR with
   Anthropic fails closed at startup. Keep transcription local in that case.
 * There is no silent fallback to local or to another provider: a provider

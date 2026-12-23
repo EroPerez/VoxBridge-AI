@@ -5,11 +5,17 @@ import binascii
 from concurrent.futures import ThreadPoolExecutor
 import multiprocessing as mp
 import queue
+import threading
 from .pipeline import Route, process, MAX_SEGMENT_FRAMES, FRAME
 from .providers import load_config, load_providers
 
 MAX_PCM = MAX_SEGMENT_FRAMES * FRAME
 MAX_REQUEST = 4 * ((MAX_PCM + 2) // 3) + 4096
+MAX_RESTART_DELAY = 60
+
+
+class PhraseError(RuntimeError):
+    """One phrase failed; the worker stays healthy."""
 
 
 def parse_phrase(data):
@@ -46,7 +52,12 @@ def model_worker(config, requests, results):
             if job is None:
                 return
             route, pcm = job
-            results.put(("result", infer_result(providers, route, pcm)), timeout=2)
+            try:
+                reply = ("result", infer_result(providers, route, pcm))
+            except Exception:
+                # Never forward provider text: it may quote the phrase or paths.
+                reply = ("failed",)
+            results.put(reply, timeout=2)
     except BaseException:
         try: results.put(("error",), timeout=1)
         except queue.Full: pass
@@ -58,69 +69,109 @@ class MobileInference:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vox-mobile")
         self.deadline = deadline
         self.active = 0
-        self.failed = False
+        self.config = None
+        self.closed = threading.Event()
+        self.restarting = False
+        self.lock = threading.Lock()
         self.worker = self.requests = self.results = None
         if providers is None:
             cfg, _ = load_config(config)
             if cfg.get("profile", "local") != "local":
                 raise ValueError("Mobile private-host inference must use a local profile")
-            ctx = mp.get_context("spawn")
-            self.requests = ctx.Queue(1)
-            self.results = ctx.Queue(1)
-            self.worker = ctx.Process(target=model_worker, args=(str(config), self.requests,self.results),daemon=True)
-            self.worker.start()
+            self.config = str(config)
             try:
-                reply = self.results.get(timeout=120)
-                if reply != ("ready",):raise RuntimeError("Private inference model initialization failed")
+                self._spawn()
             except BaseException:
                 self.close()
                 raise
 
+    def _spawn(self):
+        ctx = mp.get_context("spawn")
+        self.requests = ctx.Queue(1)
+        self.results = ctx.Queue(1)
+        self.worker = ctx.Process(target=model_worker, args=(self.config, self.requests,self.results),daemon=True)
+        self.worker.start()
+        if self.results.get(timeout=120) != ("ready",):
+            raise RuntimeError("Private inference model initialization failed")
+
     def _infer(self, route, pcm):
-        if self.failed:raise RuntimeError("Private inference unavailable")
+        if self.closed.is_set() or self.restarting:
+            raise RuntimeError("Private inference unavailable")
         if self.providers is not None:
             return infer_result(self.providers,route,pcm)
-        self.requests.put((route,pcm), timeout=1)
-        reply = self.results.get(timeout=self.deadline)
+        try:
+            self.requests.put((route,pcm), timeout=1)
+            reply = self.results.get(timeout=self.deadline)
+        except Exception:
+            self._recover()  # hung or dead worker
+            raise RuntimeError("Private inference worker failed") from None
+        if reply[0] == "failed":
+            raise PhraseError("Private inference rejected the phrase")
         if reply[0] != "result":
+            self._recover()
             raise RuntimeError("Private inference worker failed")
         return reply[1]
 
+    def _recover(self):
+        """Replace a broken worker without blocking the request that found it."""
+        with self.lock:
+            if self.closed.is_set() or self.restarting:
+                return
+            self.restarting = True
+        self._release()
+        threading.Thread(target=self._respawn, daemon=True).start()
+
+    def _respawn(self):
+        delay = 1
+        while not self.closed.wait(delay):
+            try:
+                self._spawn()
+                break
+            except Exception:
+                self._release()
+                delay = min(delay * 2, MAX_RESTART_DELAY)
+        if self.closed.is_set():
+            self._release()
+        self.restarting = False
+
     def _stop_worker(self):
-        if self.worker is not None and self.worker.is_alive():
-            self.worker.terminate()
-            self.worker.join(2)
-            if self.worker.is_alive():self.worker.kill();self.worker.join(2)
+        worker = self.worker
+        if worker is not None and worker.is_alive():
+            worker.terminate()
+            worker.join(2)
+            if worker.is_alive():worker.kill();worker.join(2)
+
+    def _release(self):
+        self._stop_worker()
+        for channel in (self.requests,self.results):
+            if channel is not None:
+                channel.cancel_join_thread();channel.close()
 
     async def run(self, route, pcm):
-        if self.failed or self.active >= 2:
+        if self.closed.is_set() or self.restarting or self.active >= 2:
             raise RuntimeError("Private inference busy or unavailable")
         self.active += 1
         future = None
         try:
             loop = asyncio.get_running_loop()
             future = loop.run_in_executor(self.executor, self._infer, route, pcm)
+            # The thread applies its own deadline to the worker, so a timeout or
+            # a disconnected caller never has to tear the worker down here.
             return await asyncio.wait_for(asyncio.shield(future), self.deadline)
-        except (Exception, asyncio.CancelledError):
-            self.failed = True
-            if future is not None:
-                future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
-            await asyncio.to_thread(self._stop_worker)
-            raise
         finally:
+            if future is not None and not future.done():
+                future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
             self.active -= 1
 
     def close(self):
-        if not self.failed and self.worker is not None and self.worker.is_alive() and not self.active:
+        idle = not self.restarting and not self.active
+        self.closed.set()
+        if idle and self.worker is not None and self.worker.is_alive():
             # Give an idle model process time to release native inference resources.
             try:
                 self.requests.put_nowait(None)
                 self.worker.join(3)
-            except queue.Full:
+            except (queue.Full, ValueError):
                 pass
-        self.failed = True
-        self._stop_worker()
         self.executor.shutdown(wait=False, cancel_futures=True)
-        for channel in (self.requests,self.results):
-            if channel is not None:
-                channel.cancel_join_thread();channel.close()
+        self._release()
