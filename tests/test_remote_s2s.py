@@ -1,3 +1,4 @@
+import importlib.util
 import io
 import json
 import os
@@ -112,6 +113,7 @@ class SpeechServerTests(unittest.TestCase):
         entry = next(m for m in inventory(self.root, {name: "configs/%s.json" % name}) if m["id"] == name)
         self.assertEqual(entry["missing"], [])
 
+    @unittest.skipUnless(importlib.util.find_spec("openai"), "optional openai SDK not installed")
     def test_sdk_responses_are_size_limited(self):
         providers_config = {"provider": "openai-compatible", "asr": True, "base_url": self.url + "/v1"}
         with patch.dict(os.environ, {"VOXBRIDGE_CLOUD_API_KEY": "test-key"}):
