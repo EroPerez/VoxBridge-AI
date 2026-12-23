@@ -28,6 +28,7 @@ from .model_studio import (PRESETS, inventory, practice_voices, preferences, hex
                            hex_preflight, compose, bundle_info, xtts_ready)
 from .pipeline import Route
 from .path_picker import pick_path
+from .version import app_version
 from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
                         CLOUD_KEY_SERVICE, cloud_api_key, cloud_key_user, cloud_config_valid, cloud_base_url,
                         hex_cli_path, missing_xtts_packages)
@@ -1644,7 +1645,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"qr": qr.png_data_uri(scale=5)})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status, server_profiles, voice_samples
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "serverProfiles": server_profiles(ROOT), "voiceSamples": voice_samples(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "version": app_version(), "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "serverProfiles": server_profiles(ROOT), "voiceSamples": voice_samples(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":

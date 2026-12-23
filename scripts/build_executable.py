@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from voxbridge.python_compat import require_model_python
 from voxbridge.runtime import MODULES
+from voxbridge.version import build_version
 
 # The clone stack (torch/Coqui) stays out of normal builds; the optional
 # installer variant bundles it, so only the analysis exclusions change.
@@ -78,6 +79,12 @@ def main():
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
         cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
     cmd += ["--add-data", f"{ROOT / 'LICENSE'}:."]
+    version = build_version(ROOT)
+    if version:
+        stamp = ROOT / "build" / "version" / "VERSION"
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(version + "\n", encoding="utf-8")
+        cmd += ["--add-data", f"{stamp}:voxbridge"]
     # Preserve a host Python's rejected-CA policy if it includes one.
     trust_policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
     if trust_policy.is_file():
