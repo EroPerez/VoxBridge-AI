@@ -120,7 +120,8 @@ def mobile_profile_problem(root, configs, name):
         if is_external_s2s(server):
             return "El móvil solo admite un servidor de voz a voz en este equipo"
         model = base / (cfg.get("asr") or {}).get("model", "")
-        if cfg.get("asr") and not (model / "model.bin").is_file():
+        if cfg.get("asr") and not all((model / item).is_file()
+                                      for item in ("model.bin", "config.json", "tokenizer.json")):
             return "Falta el modelo Whisper del perfil"
         return s2s_problem(server)
     asr = cfg.get("asr") or {}

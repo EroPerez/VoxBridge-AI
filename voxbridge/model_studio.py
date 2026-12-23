@@ -123,6 +123,8 @@ def inventory(root, configs):
             engine = cloud.get("asr_model", "Cloud")
         elif hex_engine:
             engine = "Hex · modelo activo"
+        elif server is not None and "asr" not in cfg:
+            engine = ""
         else:
             model = base / asr.get("model", "")
             engine = "Faster Whisper · " + model.name.removeprefix("whisper-")
@@ -134,7 +136,8 @@ def inventory(root, configs):
             for pair, spec in cfg.get("translation", {}).items():
                 if not (base / spec["model"] / "model.bin").is_file():
                     missing.append(pair)
-        missing.extend(voice_requirements(voice, base))
+        if server is None or "tts" in cfg:
+            missing.extend(voice_requirements(voice, base))
         packages = missing_xtts_packages() if kind == "xtts" else []
         missing.extend(packages)
         if server is not None:
@@ -311,7 +314,7 @@ def save_server_profile(root, data):
         if out.is_symlink() or not out.is_file():
             raise ValueError("El perfil ya no existe")
     else:
-        slug = "".join(c.lower() if c.isalnum() else "-" for c in text("name", 80)).strip("-")[:40] or "mi-servidor"
+        slug = "".join(c if c.isalnum() else "-" for c in text("name", 80).lower()).strip("-")[:40] or "mi-servidor"
         out, number = folder / f"server-{slug}.json", 2
         while out.exists():
             out, number = folder / f"server-{slug}-{number}.json", number + 1

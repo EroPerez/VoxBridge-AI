@@ -34,7 +34,11 @@ MAX_TIMEOUT = 30  # below the live worker's stall limit
 
 
 def is_loopback(url):
-    return urlsplit(str(url)).hostname in ("localhost", "127.0.0.1")
+    host = urlsplit(str(url)).hostname
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def is_external(voice):

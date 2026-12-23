@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import multiprocessing as mp
 import queue
 import threading
+import time
 from .pipeline import Route, process, MAX_SEGMENT_FRAMES, FRAME
 from .providers import load_config, load_providers
 
@@ -91,8 +92,17 @@ class MobileInference:
         self.results = ctx.Queue(1)
         self.worker = ctx.Process(target=model_worker, args=(self.config, self.requests,self.results),daemon=True)
         self.worker.start()
-        if self.results.get(timeout=120) != ("ready",):
+        if self._ready(time.monotonic() + 120) != ("ready",):
             raise RuntimeError("Private inference model initialization failed")
+
+    def _ready(self, limit):
+        """Wait for the model to load, giving up at once when closing."""
+        while True:
+            try:
+                return self.results.get(timeout=0.5)
+            except queue.Empty:
+                if self.closed.is_set() or time.monotonic() > limit:
+                    raise RuntimeError("Private inference model initialization failed") from None
 
     def _infer(self, route, pcm):
         if self.closed.is_set() or self.restarting:
@@ -151,17 +161,33 @@ class MobileInference:
         if self.closed.is_set() or self.restarting or self.active >= 2:
             raise RuntimeError("Private inference busy or unavailable")
         self.active += 1
-        future = None
+        loop = asyncio.get_running_loop()
+
+        def settled(_job):
+            try:
+                loop.call_soon_threadsafe(self._free_slot)
+            except RuntimeError:  # the event loop is already closed
+                pass
+
         try:
-            loop = asyncio.get_running_loop()
-            future = loop.run_in_executor(self.executor, self._infer, route, pcm)
+            job = self.executor.submit(self._infer, route, pcm)
+        except BaseException:
+            self._free_slot()
+            raise
+        # The slot is held until the job settles, not until the caller gives up.
+        job.add_done_callback(settled)
+        future = asyncio.wrap_future(job)
+        try:
             # The thread applies its own deadline to the worker, so a timeout or
             # a disconnected caller never has to tear the worker down here.
             return await asyncio.wait_for(asyncio.shield(future), self.deadline)
         finally:
-            if future is not None and not future.done():
+            if not future.done():
+                job.cancel()  # only a job that has not started yet
                 future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
-            self.active -= 1
+
+    def _free_slot(self):
+        self.active -= 1
 
     def close(self):
         idle = not self.restarting and not self.active

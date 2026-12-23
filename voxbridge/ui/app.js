@@ -319,7 +319,7 @@ function refreshFile(){
  const direction=selectedLabel("file-source")+" → "+selectedLabel("file-target");
  $("file-direction").textContent=direction+" · "+(usesCloud(data)?"Híbrido":"Local");
  const labels=engineSummary(data);
- ["engine","translation","voice"].forEach((part,i)=>$("file-"+part).textContent=labels[i][1]);
+ ["engine","translation","voice"].forEach((part,i)=>$("file-"+part).textContent=labels[i]?.[1]??"Incluida en voz a voz · "+(usesCloud(data)?"Nube":"Local"));
  syncFileButtons();
 }
 $("file-source").onchange=$("file-target").onchange=refreshFile;
@@ -843,8 +843,10 @@ function renderModels(){
     return;
    }
    if(key==="config"){
-    prefs[use+"Translation"]=chain.translation;
-    prefs[use+"Voice"]=chain.voice;
+    // A speech-to-speech profile is only an engine: do not keep it in the other stages.
+    const keep=id=>info.models.find(x=>x.id===id)?.s2st?m.id:id;
+    prefs[use+"Translation"]=keep(chain.translation);
+    prefs[use+"Voice"]=keep(chain.voice);
     prefs[use]=m.id;
     if(use===value("session-mode"))$("config").value=m.id;
    }else prefs[use+(key==="translation"?"Translation":"Voice")]=m.id;

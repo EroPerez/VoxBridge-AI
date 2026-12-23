@@ -1,15 +1,18 @@
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from voxbridge.model_studio import save_server_profile, server_profiles, delete_server_profile
+from voxbridge.model_studio import (save_server_profile, server_profiles, delete_server_profile,
+                                    inventory)
 from voxbridge.pipeline import NO_ORIGINAL, Route, process, process_stream
-from voxbridge.providers import ProviderError, load_providers
+from voxbridge.providers import Cloud, ProviderError, load_providers
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -94,6 +97,28 @@ class SpeechServerTests(unittest.TestCase):
         for bad in ("local.example", "server-../x", None):
             with self.assertRaises(ValueError):
                 delete_server_profile(self.root, bad)
+
+    def test_non_ascii_names_stay_listed(self):
+        name = save_server_profile(self.root, dict(kind="s2st", name="\u0130stanbul", base_url=self.url))["config"]
+        self.assertEqual([p["id"] for p in server_profiles(self.root)], [name])
+
+    def test_ipv6_loopback_is_local(self):
+        name = save_server_profile(self.root, dict(kind="s2st", base_url="http://[::1]:8095"))["config"]
+        cfg = json.loads((self.root / "configs" / (name + ".json")).read_text())
+        self.assertEqual(cfg["profile"], "local")
+
+    def test_server_without_local_stages_requires_no_local_model(self):
+        name = self.create()
+        entry = next(m for m in inventory(self.root, {name: "configs/%s.json" % name}) if m["id"] == name)
+        self.assertEqual(entry["missing"], [])
+
+    def test_sdk_responses_are_size_limited(self):
+        providers_config = {"provider": "openai-compatible", "asr": True, "base_url": self.url + "/v1"}
+        with patch.dict(os.environ, {"VOXBRIDGE_CLOUD_API_KEY": "test-key"}):
+            cloud = Cloud(providers_config)
+            self.assertEqual(cloud.transcribe(b"\0\0" * 160, "en"), "hello")
+            with patch("voxbridge.providers.MAX_CLOUD_RESPONSE", 4), self.assertRaises(Exception):
+                cloud.transcribe(b"\0\0" * 160, "en")
 
     def test_key_field_takes_a_variable_name_only(self):
         with self.assertRaises(ValueError):

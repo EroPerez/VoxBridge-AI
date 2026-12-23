@@ -446,6 +446,20 @@ def cloud_http_json(url, headers, payload):
         raise ProviderError("Respuesta no válida del proveedor cloud") from None
 
 
+def _bound_response(response):
+    """Apply MAX_CLOUD_RESPONSE to the SDK's requests, error bodies included."""
+    import httpx
+    inner=response.stream
+    class Bounded(httpx.SyncByteStream):
+        def __iter__(self):
+            size=0
+            for chunk in inner:
+                size+=len(chunk)
+                if size>MAX_CLOUD_RESPONSE:raise ProviderError("Respuesta demasiado grande del proveedor")
+                yield chunk
+        def close(self):inner.close()
+    response.stream=Bounded()
+
 class Cloud:
     """Explicit cloud API processing, no fallback from local. Key from keyring or env."""
     streams_audio=False  # request/response only; TTS is always local
@@ -464,7 +478,8 @@ class Cloud:
             except ImportError:
                 raise ProviderError("El proveedor "+self.provider+" requiere el paquete 'openai' instalado en este equipo") from None
             self.client=OpenAI(base_url=self.base,api_key=self.key,timeout=CLOUD_TIMEOUT,max_retries=0,
-                               http_client=DefaultHttpxClient(follow_redirects=False))
+                               http_client=DefaultHttpxClient(follow_redirects=False,
+                                   event_hooks={"response":[_bound_response]}))
     def transcribe(self,pcm,language):
         if self.provider=="gemini":
             payload={"contents":[{"parts":[{"text":"Transcribe the audio verbatim in "+language+". Return only the transcription."},

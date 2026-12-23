@@ -155,7 +155,7 @@ another port when models are added or removed; edit the profile if that happens.
 
 ## Speech server and reference voice
 
-`tts.provider: "remote"` sends each translated phrase to `POST {base_url}/audio/speech`. Copy `configs/tts-remote-gufo.example.json` or `configs/tts-remote-openai.example.json` to a new name in `configs/` and restart Studio; the profile appears in the voice selector. Studio has no form for it yet.
+`tts.provider: "remote"` sends each translated phrase to `POST {base_url}/audio/speech`. Copy `configs/tts-remote-gufo.example.json` or `configs/tts-remote-openai.example.json` to a new name in `configs/` and restart Studio; the profile appears in the voice selector. **Model Studio → Servidores** creates the same profiles for both formats without editing JSON.
 
 | Field | Meaning |
 | --- | --- |
@@ -172,7 +172,7 @@ A loopback `base_url` is local processing and also works for mobile calls. Any o
 To serve voice cloning with Gufo on this computer (Qwen3-TTS Base checkpoint):
 
 ```bash
-gufo serve --host 127.0.0.1 --port 8085 tts --model /path/to/qwen3-tts
+gufo serve --host 127.0.0.1 --port 8084 tts --model /path/to/qwen3-tts
 ```
 
 ## Privacy and limitations

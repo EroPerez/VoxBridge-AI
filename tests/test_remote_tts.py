@@ -1,3 +1,4 @@
+import asyncio
 """Remote speech synthesis and mobile worker recovery, against local fakes only."""
 import base64
 import io
@@ -6,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from voxbridge.mobile_inference import MobileInference
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -175,6 +177,34 @@ class MobileRecoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await service.run(route, b""), 2)
             self.assertEqual(len(spawned), 2)
 
+
+class MobileAdmissionTest(unittest.TestCase):
+    def test_slots_are_held_until_late_jobs_settle(self):
+        release = threading.Event()
+        inference = MobileInference(providers=object(), deadline=0.2)
+        started = []
+
+        def slow(route, pcm):
+            started.append(pcm)
+            release.wait(5)
+
+        inference._infer = slow
+
+        async def scenario():
+            first = await asyncio.gather(inference.run(None, 1), inference.run(None, 2),
+                                         return_exceptions=True)
+            self.assertTrue(all(isinstance(e, TimeoutError) or isinstance(e, asyncio.TimeoutError) for e in first))
+            # The running job keeps its slot; the queued one was cancelled.
+            self.assertEqual((inference.active, started), (1, [1]))
+            release.set()
+            await asyncio.sleep(0.2)
+            self.assertEqual(inference.active, 0)
+
+        try:
+            asyncio.run(scenario())
+        finally:
+            release.set()
+            inference.close()
 
 if __name__ == "__main__":
     unittest.main()

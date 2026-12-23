@@ -108,7 +108,8 @@ class CloudProviderConfigTest(unittest.TestCase):
         self.assertEqual(captured["base_url"], "https://gw.example/v1")
         self.assertEqual(captured["api_key"], "ring-key")
         self.assertEqual(captured["max_retries"], 0)
-        self.assertEqual(captured["http_client"], {"follow_redirects": False})
+        self.assertEqual(captured["http_client"]["follow_redirects"], False)
+        self.assertTrue(captured["http_client"]["event_hooks"]["response"])
 
     def test_saved_key_is_bound_to_its_endpoint(self):
         class Ring(FakeRing):
