@@ -195,12 +195,17 @@ def import_meeting(args):
         raise ValueError("Invalid meeting audio file")
     needs = ("asr", "translator") if args.target and args.target != args.source else ("asr",)
     providers = load_providers(args.config, False, needs)
+    if providers.asr is None:
+        raise ValueError("Importing a meeting needs a profile with a local transcriber")
     text = providers.asr.transcribe(decode_audio(source.read_bytes()), args.source).strip()
     if not text:
         raise ValueError("No speech detected in the meeting file")
     translated = text
     if args.target and args.target != args.source:
-        translated = providers.translator.translate(text, args.source, args.target)
+        if providers.s2s is not None:
+            translated = providers.s2s.translate_text(decode_audio(source.read_bytes()), args.target)
+        else:
+            translated = providers.translator.translate(text, args.source, args.target)
     store = HistoryStore(Path(args.db) if args.db else default_db(),
                          unlock_passphrase(args.keyring_profile, args.passphrase_file))
     try:

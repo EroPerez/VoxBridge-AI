@@ -11,6 +11,7 @@ MAX_SEGMENT_FRAMES=200  # four seconds: bounded phrase length keeps latency pred
 MIN_VOICE=8
 SILENCE_FRAMES=20       # default trailing silence: 400 ms (20 ms frames)
 MAX_RESULT=16000*2*25
+NO_ORIGINAL="—"  # a speech-to-speech server without a local transcriber
 
 @dataclass(frozen=True)
 class Route:
@@ -68,9 +69,36 @@ class Segmenter:
         self.data.clear();self.pre.clear();self.voiced=self.quiet=0
         return data
 
+def _speech_server(providers,pcm,route,metrics):
+    """(original, translated, audio) through a speech-to-speech server."""
+    before=time.perf_counter()
+    audio=b""
+    if route.mode=="translate":
+        translated,audio=providers.s2s.translate_speech(pcm,route.target)
+    else:
+        translated=providers.s2s.translate_text(pcm,route.target)
+    metrics["s2st_ms"]=round((time.perf_counter()-before)*1000,1)
+    if not translated:return "", "", b""
+    if len(audio)%2 or len(audio)>MAX_RESULT or (route.mode=="translate" and not audio):
+        raise ProviderError("Invalid TTS audio size")
+    original=translated if route.source==route.target else NO_ORIGINAL
+    if route.source!=route.target and providers.asr is not None:
+        before=time.perf_counter()
+        original=providers.asr.transcribe(pcm,route.source).strip() or NO_ORIGINAL
+        metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
+    return original,translated,audio
+
+def _require_stages(providers,route):
+    missing=providers.asr is None or (route.mode=="normalize" and providers.tts is None)
+    if missing:raise ProviderError("El perfil de voz a voz necesita transcripción y voz para normalizar la pronunciación")
+
 def process(providers,pcm,route,metrics=None):
     metrics = {} if metrics is None else metrics
     if route.mode in ("original","mute"):return "", "", b""
+    if providers.s2s is not None:
+        if route.mode!="normalize" and (route.source!=route.target or providers.asr is None):
+            return _speech_server(providers,pcm,route,metrics)
+        _require_stages(providers,route)
     before=time.perf_counter()
     text=providers.asr.transcribe(pcm,route.source).strip()
     metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
@@ -99,6 +127,17 @@ def process_stream(providers,pcm,route,metrics=None,*,deadline=None):
     """
     metrics = {} if metrics is None else metrics
     if route.mode in ("original","mute"):return
+    if providers.s2s is not None:
+        if route.mode!="normalize" and (route.source!=route.target or providers.asr is None):
+            original,translated,audio=_speech_server(providers,pcm,route,metrics)
+            if not translated:return
+            if deadline is not None and time.monotonic()>deadline:return
+            yield original,translated,None
+            if audio:
+                metrics["first_audio_ms"]=metrics["s2st_ms"]
+                yield original,translated,audio
+            return
+        _require_stages(providers,route)
     before=time.perf_counter()
     text=providers.asr.transcribe(pcm,route.source).strip()
     metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)

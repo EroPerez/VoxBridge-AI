@@ -1,0 +1,16 @@
+{
+  "profile": "hybrid",
+  "asr": {"model": "../models/whisper-base"},
+  "translation": {
+    "en-es": {"model": "../models/en-es/ct2", "source_spm": "../models/en-es/source.spm", "target_spm": "../models/en-es/target.spm"},
+    "es-en": {"model": "../models/es-en/ct2", "source_spm": "../models/es-en/source.spm", "target_spm": "../models/es-en/target.spm"}
+  },
+  "tts": {
+    "provider": "remote",
+    "format": "openai",
+    "base_url": "https://tts.example.com/v1",
+    "model": "tts-model",
+    "voice": "voice-name",
+    "api_key_env": "VOXBRIDGE_TTS_API_KEY"
+  }
+}

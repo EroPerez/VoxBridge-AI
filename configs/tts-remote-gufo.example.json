@@ -1,0 +1,17 @@
+{
+  "profile": "local",
+  "asr": {"model": "../models/whisper-base"},
+  "translation": {
+    "en-es": {"model": "../models/en-es/ct2", "source_spm": "../models/en-es/source.spm", "target_spm": "../models/en-es/target.spm"},
+    "es-en": {"model": "../models/es-en/ct2", "source_spm": "../models/es-en/source.spm", "target_spm": "../models/es-en/target.spm"}
+  },
+  "tts": {
+    "provider": "remote",
+    "format": "gufo",
+    "base_url": "http://127.0.0.1:8084/v1",
+    "model": "qwen3-tts-12hz-1.7b-base",
+    "reference_wav": "../voice-samples/my-authorized-voice.wav",
+    "reference_text": "REPLACE_WITH_THE_EXACT_WORDS_IN_THE_SAMPLE",
+    "consent": "REPLACE_AFTER_AUTHORIZATION"
+  }
+}

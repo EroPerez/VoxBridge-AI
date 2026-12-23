@@ -29,6 +29,8 @@ def command(config,action,args):
         raise ProviderError("Strict offline mode requires a local profile")
     if cfg.get("asr",{}).get("provider")=="hex":
         raise ProviderError("Hex localhost is outside the isolated network namespace; use in-process ASR")
+    if cfg.get("tts",{}).get("provider")=="remote" or "s2st" in cfg:
+        raise ProviderError("A speech server is outside the isolated network namespace; use an in-process voice")
     if any(v=="--allow-cloud" or v.startswith("--allow-cloud=") or v=="--config" or v.startswith("--config=") for v in args):
         raise ProviderError("Cloud access and overriding configuration are forbidden")
     if action not in ("speak","translate","process","live"):

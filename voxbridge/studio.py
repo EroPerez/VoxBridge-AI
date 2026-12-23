@@ -29,7 +29,7 @@ from .model_studio import (PRESETS, inventory, practice_voices, preferences, hex
 from .pipeline import Route
 from .path_picker import pick_path
 from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
-                        CLOUD_KEY_SERVICE, cloud_api_key, cloud_config_valid, cloud_base_url,
+                        CLOUD_KEY_SERVICE, cloud_api_key, cloud_key_user, cloud_config_valid, cloud_base_url,
                         hex_cli_path, missing_xtts_packages)
 from .history import HistoryStore, default_db, unlock_passphrase
 
@@ -114,6 +114,16 @@ def mobile_profile_problem(root, configs, name):
         return "El procesamiento privado requiere un perfil local, no híbrido"
     if cfg.get("manifest") and not (base / cfg["manifest"]).is_file():
         return "Falta el manifiesto de modelos del perfil"
+    server = cfg.get("s2st")
+    if server is not None:
+        from .remote_s2s import is_external_s2s, s2s_problem
+        if is_external_s2s(server):
+            return "El móvil solo admite un servidor de voz a voz en este equipo"
+        model = base / (cfg.get("asr") or {}).get("model", "")
+        if cfg.get("asr") and not all((model / item).is_file()
+                                      for item in ("model.bin", "config.json", "tokenizer.json")):
+            return "Falta el modelo Whisper del perfil"
+        return s2s_problem(server)
     asr = cfg.get("asr") or {}
     if not asr:
         return "El perfil no incluye transcripción de voz"
@@ -154,6 +164,11 @@ def mobile_profile_problem(root, configs, name):
             return "Falta la muestra de voz del perfil XTTS"
         if missing_xtts_packages():
             return "Faltan paquetes del motor de clonación XTTS"
+    elif kind == "remote":
+        from .remote_tts import is_external, voice_problem
+        if is_external(tts):
+            return "El móvil solo admite una voz servida en este equipo"
+        return voice_problem(tts, base)
     elif kind != "flite":
         return "Proveedor de voz no admitido en el móvil"
     return ""
@@ -266,6 +281,8 @@ def build_command(action, data):
     cfg = compose(ROOT, CONFIGS, data)
     if data.get("strict") and cfg.get("asr", {}).get("provider") == "hex":
         raise ValueError("Hex requiere acceso local. Desactiva el aislamiento de red estricto o elige Whisper.")
+    if data.get("strict") and (cfg.get("tts", {}).get("provider") == "remote" or "s2st" in cfg):
+        raise ValueError("La voz remota usa la red. Desactiva el aislamiento de red estricto o elige una voz local.")
     hex_preflight(cfg, ROOT / "configs")
     cloud = cfg.get("profile") == "hybrid"
     if cloud and data.get("cloud") is not True:
@@ -1626,8 +1643,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(500, {"error": "El certificado no cabe en un código QR; copia el certificado y transfiérelo como archivo"})
                 return self.reply(200, {"qr": qr.png_data_uri(scale=5)})
             if self.path == "/api/info":
-                from .model_studio import clone_profiles, phoneme_status
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                from .model_studio import clone_profiles, phoneme_status, server_profiles, voice_samples
+                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "serverProfiles": server_profiles(ROOT), "voiceSamples": voice_samples(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":
@@ -1723,6 +1740,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = delete_clone_profile(ROOT, data.get("profile"))
                 CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
                 return self.reply(200, result)
+            if action in ("server-profile", "server-profile-delete"):
+                from .model_studio import save_server_profile, delete_server_profile
+                result = (save_server_profile(ROOT, data) if action == "server-profile"
+                          else delete_server_profile(ROOT, data.get("profile")))
+                CONFIGS = {p.stem: str(p.relative_to(ROOT)) for p in (ROOT / "configs").glob("*.json")}
+                return self.reply(200, result)
             if action == "cloud-test":
                 test_cloud_connection(data)
                 return self.reply(200, {"ok": True})
@@ -1762,9 +1785,9 @@ class Handler(BaseHTTPRequestHandler):
                     key = data.get("key")
                     if not isinstance(key, str) or not 1 <= len(key) <= 512 or any(ord(c) < 32 for c in key):
                         raise ValueError("Clave de API inválida: usa 1-512 caracteres sin saltos de línea")
-                    ring.set_password(CLOUD_KEY_SERVICE, cfg["provider"], key)
+                    ring.set_password(CLOUD_KEY_SERVICE, cloud_key_user(cfg), key)
                 else:
-                    ring.delete_password(CLOUD_KEY_SERVICE, cfg["provider"])
+                    ring.delete_password(CLOUD_KEY_SERVICE, cloud_key_user(cfg))
                 return self.reply(200, cloud_state())
             if action == "assess":
                 for key in ("model","reference","attempt"):

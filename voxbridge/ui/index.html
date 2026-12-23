@@ -141,7 +141,7 @@
   <div class="studio-row"><h3 id="catalog-title">Biblioteca de modelos</h3><small id="model-count"></small></div>
   <div class="stages" role="group" aria-label="Etapa del procesamiento">
    <button data-stage="engine">Transcripción</button><button data-stage="translation">Traducción</button>
-   <button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button><button data-stage="phoneme">Fonética</button>
+   <button data-stage="voice">Síntesis</button><button data-stage="clone">Clonación</button><button data-stage="phoneme">Fonética</button><button data-stage="server">Servidores</button>
   </div>
   <h4 id="stage-heading"></h4>
   <div id="model-cards"></div>
@@ -152,6 +152,51 @@
    <p id="hex-catalog-status" role="status" aria-live="polite"></p>
    <div id="hex-catalog" class="hex-models" role="list" aria-labelledby="hex-models-title" hidden></div>
    <p class="hex-models-note">Se gestionan en Hex; Studio solo los muestra y no permite eliminarlos.</p>
+  </div>
+  <div id="remote-tools" class="clone-panel" hidden>
+   <p class="help">Usa un modelo servido por HTTP, en este equipo o en otro. <strong>Voz a voz</strong> hace todo el proceso con un solo modelo; <strong>voz remota</strong> solo sintetiza y puede imitar tu muestra.</p>
+   <div id="remote-profiles" role="list" aria-label="Perfiles de servidor"></div>
+   <section class="clone-step" aria-labelledby="remote-form-title">
+    <h5 id="remote-form-title">Nuevo perfil de servidor</h5>
+    <label for="remote-kind">Tipo</label>
+    <select id="remote-kind">
+     <option value="s2st">Voz a voz completa (S2ST, seamless_server)</option>
+     <option value="tts-gufo">Voz remota Gufo, con muestra de referencia</option>
+     <option value="tts-openai">Voz remota compatible con OpenAI</option>
+    </select>
+    <label for="remote-name">Nombre del perfil</label>
+    <input id="remote-name" maxlength="80" placeholder="Mi servidor">
+    <label for="remote-url">URL del servidor</label>
+    <input id="remote-url" autocomplete="off">
+    <div data-kind="s2st">
+     <label for="remote-speaker">Voz del modelo (0–199)</label>
+     <input id="remote-speaker" type="number" min="0" max="199" value="0">
+     <label class="consent-check clone-consent"><input type="checkbox" id="remote-transcripts" checked><span>Transcribir también en este equipo (Whisper) para ver el texto original.</span></label>
+    </div>
+    <div data-kind="tts-gufo tts-openai">
+     <label for="remote-model">Modelo</label>
+     <input id="remote-model" maxlength="128" autocomplete="off">
+     <label for="remote-voice">Voz registrada en el servidor</label>
+     <input id="remote-voice" maxlength="128" autocomplete="off" placeholder="Opcional si usas una muestra">
+    </div>
+    <div data-kind="tts-gufo">
+     <label for="remote-reference">Muestra de tu voz (WAV)</label>
+     <input id="remote-reference" data-picker="audio" list="remote-samples" placeholder="Grábala en Clonación o elige un WAV">
+     <datalist id="remote-samples"></datalist>
+     <label for="remote-reference-text">Texto exacto que se dice en la muestra</label>
+     <input id="remote-reference-text" maxlength="2000">
+     <label class="consent-check clone-consent"><input type="checkbox" id="remote-consent"><span>Es mi voz o tengo autorización explícita, y avisaré a los participantes de que la voz es generada.</span></label>
+     <label class="consent-check clone-consent"><input type="checkbox" id="remote-off-device"><span>Permitir enviar la muestra a un servidor fuera de este equipo.</span></label>
+    </div>
+    <label for="remote-env">Variable de entorno con la clave (opcional)</label>
+    <input id="remote-env" maxlength="128" autocomplete="off" placeholder="VOXBRIDGE_TTS_API_KEY">
+    <label class="consent-check clone-consent"><input type="checkbox" id="remote-lan"><span>Permitir HTTP sin cifrar hacia una IP de mi red privada.</span></label>
+    <div class="clone-actions">
+     <button type="button" id="remote-save" class="primary">Guardar perfil</button>
+     <button type="button" id="remote-reset" class="secondary">Limpiar</button>
+    </div>
+    <p id="remote-result" role="status" aria-live="polite"></p>
+   </section>
   </div>
   <div id="clone-tools" class="clone-panel" hidden>
    <h4>Crear perfil de clonación</h4>
