@@ -74,20 +74,21 @@ class ReleaseRuntimeTests(unittest.TestCase):
                 runtime.initialize_data()
             self.assertTrue((Path(tmp) / "models").is_dir())
 
-    def test_clone_variant_flags_bundle_torch_and_narrow_the_exclusions(self):
-        self.assertEqual(freeze_exclusions(False), ["TTS", "torch", "tensorflow", "transformers"])
+    def test_clone_variant_flags_bundle_neutts_and_narrow_the_exclusions(self):
+        self.assertEqual(freeze_exclusions(False), ["neutts", "tensorflow"])
         self.assertEqual(freeze_exclusions(True), ["tensorflow"])
         flags = clone_flags(True)
         self.assertEqual(clone_flags(False), [])
-        # The rc.9 clone bundle shipped partial directories for Coqui's
-        # transitive dependencies (namespace packages at runtime); the whole
-        # runtime closure must be collected explicitly.
-        for package in ("torch", "torchaudio", "torchcodec", "TTS", "numpy", "packaging",
-                        "typing_extensions", "transformers", "certifi", "regex", "soundfile",
-                        "monotonic_alignment_search", "trainer", "torchgen"):
+        # The rc.9 clone bundle shipped partial directories for transitive
+        # dependencies (namespace packages at runtime); the whole runtime
+        # closure must be collected explicitly.
+        for package in ("neutts", "numpy", "soundfile", "huggingface_hub",
+                        "filelock", "fsspec", "requests", "tqdm", "yaml",
+                        "typing_extensions", "packaging", "certifi", "anyio",
+                        "httpx", "hf_xet"):
             self.assertIn(package, flags)
         self.assertIn("--collect-all", flags)
-        self.assertIn("coqui-tts", flags)
+        self.assertIn("huggingface_hub", flags)
 
     def test_clone_stack_check_is_dispatchable(self):
         self.assertIn("scripts.check_clone_stack", runtime.MODULES)

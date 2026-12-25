@@ -207,7 +207,7 @@
     <p id="clone-status" role="status" aria-live="polite"></p>
     <div class="clone-actions">
      <button type="button" id="clone-install-engine" class="secondary">Instalar motor de clonación</button>
-     <button type="button" id="clone-install-model" class="secondary">Descargar modelo XTTS</button>
+     <button type="button" id="clone-install-model" class="secondary">Descargar modelo de clonación</button>
     </div>
     <div id="clone-job" class="clone-job" hidden>
      <progress id="clone-job-bar" aria-label="Progreso de la descarga"></progress>
@@ -243,6 +243,8 @@
     <h5 id="clone-step3"><span class="clone-num" aria-hidden="true">3</span>Perfil</h5>
     <label for="clone-name">Nombre del perfil</label>
     <input id="clone-name" placeholder="Mi voz">
+    <label for="clone-transcript">Transcripción exacta de la muestra</label>
+    <textarea id="clone-transcript" rows="3" maxlength="2000" placeholder="Escribe exactamente lo que se dice en la grabación; la clonación de NeuTTS la necesita."></textarea>
     <label class="consent-check clone-consent"><input type="checkbox" id="clone-consent"><span>Confirmo que esta muestra es de mi voz o que tengo autorización explícita para usarla, y avisaré a los participantes de que la voz es generada.</span></label>
     <div class="clone-actions">
      <button type="button" id="clone-create" class="primary">Crear perfil de clonación</button>
@@ -303,7 +305,7 @@
    <dl id="current-profile"></dl>
    <button id="settings-models" class="secondary">Ajustar en Model Studio →</button>
    <details class="help"><summary>¿Qué es un perfil de modelos?</summary>
-    <p>Agrupa transcripción, traducción y voz. En Model Studio puedes cambiar cada motor por separado. No se descargan modelos durante una sesión. La clonación con XTTS requiere una muestra propia o autorizada.</p>
+    <p>Agrupa transcripción, traducción y voz. En Model Studio puedes cambiar cada motor por separado. No se descargan modelos durante una sesión. La clonación con NeuTTS requiere una muestra propia o autorizada y su transcripción exacta.</p>
     <a href="https://github.com/EroPerez/VoxBridge-AI/blob/main/docs/user-guide.md">Consultar la guía de uso</a>
    </details>
   </article>

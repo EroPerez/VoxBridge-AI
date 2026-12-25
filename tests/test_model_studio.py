@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from voxbridge.model_studio import preferences, inventory, hex_catalog, practice_voices, voice_requirements
-from voxbridge.providers import decoding_beams
+from voxbridge.providers import decoding_beams, NEUTTS_FILES
 from voxbridge.studio import CONFIGS, ROOT
 
 
@@ -26,11 +26,11 @@ class ModelStudioTest(unittest.TestCase):
             self.assertEqual(voice_requirements(piper, root), ["Piper"])
             (root / "voice.onnx.json").touch()
             self.assertEqual(voice_requirements(piper, root), [])
-            voice = dict(provider="xtts", model=".", config="config.json", reference_vault="vault")
-            self.assertEqual(voice_requirements(voice, root), ["autorización", "XTTS", "muestra de voz"])
-            (root / "config.json").write_text("{}")
-            (root / "model.pth").write_bytes(b"weights")
-            (root / "vocab.json").write_text("{}")
+            voice = dict(provider="neutts", model=".", reference_transcript="hola", reference_vault="vault")
+            self.assertEqual(voice_requirements(voice, root),
+                             ["autorización", "NeuTTS", "muestra de voz"])
+            for name in NEUTTS_FILES:
+                (root / name).write_bytes(b"weights")
             (root / "vault").touch()
             self.assertEqual(voice_requirements(voice, root), ["autorización"])
             voice["consent"] = "own_or_authorized_voice"
@@ -178,7 +178,7 @@ class ModelStudioTest(unittest.TestCase):
         cfg = compose(ROOT, CONFIGS, data)
         self.assertEqual(cfg["profile"], "local")
         self.assertEqual(cfg["asr"]["provider"], "hex")
-        self.assertEqual(cfg["tts"]["provider"], "xtts")
+        self.assertEqual(cfg["tts"]["provider"], "neutts")
         self.assertIn("manifest", cfg)
         self.assertIn("glossary", cfg)
         with self.assertRaisesRegex(ValueError, "Hex"):
@@ -329,7 +329,7 @@ class ModelStudioTest(unittest.TestCase):
                 try:
                     cfg = json.loads(snapshot.read_text())
                     self.assertEqual(cfg["asr"]["provider"],"hex")
-                    self.assertEqual(cfg["tts"]["provider"],"xtts")
+                    self.assertEqual(cfg["tts"]["provider"],"neutts")
                     self.assertIn("glossary",cfg)
                 finally:
                     session.cleanup_profile()
@@ -343,13 +343,16 @@ class CloneProfileTest(unittest.TestCase):
             (root / "configs").mkdir()
             ref = root / "my.wav"
             ref.write_bytes(b"RIFFxxxxWAVEfmt ")
-            out = create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref), "consent": True})
+            out = create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref),
+                                        "reference_transcript": "Hola, esta es mi voz.", "consent": True})
             self.assertTrue(out["config"].startswith("clone-mi-voz"))
             cfg = __import__("json").loads((root / "configs" / (out["config"] + ".json")).read_text())
-            self.assertEqual(cfg["tts"]["provider"], "xtts")
+            self.assertEqual(cfg["tts"]["provider"], "neutts")
             self.assertEqual(cfg["tts"]["consent"], "own_or_authorized_voice")
             self.assertEqual(cfg["tts"]["reference_wav"], str(ref.resolve()))
-            out2 = create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref), "consent": True})
+            self.assertEqual(cfg["tts"]["reference_transcript"], "Hola, esta es mi voz.")
+            out2 = create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref),
+                                        "reference_transcript": "Hola, esta es mi voz.", "consent": True})
             self.assertNotEqual(out["config"], out2["config"])
 
     def test_create_clone_profile_rejects_missing_consent_or_bad_reference(self):
@@ -360,13 +363,16 @@ class CloneProfileTest(unittest.TestCase):
             ref = root / "my.wav"
             ref.write_bytes(b"RIFFxxxxWAVEfmt ")
             with self.assertRaisesRegex(ValueError, "autorización"):
-                create_clone_profile(root, {"name": "x", "reference": str(ref), "consent": False})
+                create_clone_profile(root, {"name": "x", "reference": str(ref),
+                                            "reference_transcript": "hola", "consent": False})
             with self.assertRaisesRegex(ValueError, "WAV"):
                 bad = root / "my.mp3"
                 bad.write_bytes(b"nope")
-                create_clone_profile(root, {"name": "x", "reference": str(bad), "consent": True})
+                create_clone_profile(root, {"name": "x", "reference": str(bad),
+                                            "reference_transcript": "hola", "consent": True})
             with self.assertRaisesRegex(ValueError, "exista"):
-                create_clone_profile(root, {"name": "x", "reference": str(root / "missing.wav"), "consent": True})
+                create_clone_profile(root, {"name": "x", "reference": str(root / "missing.wav"),
+                                                "reference_transcript": "hola", "consent": True})
 
 
 
@@ -393,7 +399,8 @@ class CloneSampleTests(unittest.TestCase):
             self.assertEqual(Path(saved["path"]).parent, (root / "voice-samples").resolve())
             again = save_clone_sample(root, self.wav(7), now=0)
             self.assertNotEqual(saved["path"], again["path"])
-            profile = create_clone_profile(root, {"name": "Yo", "reference": saved["path"], "consent": True})
+            profile = create_clone_profile(root, {"name": "Yo", "reference": saved["path"],
+                                        "reference_transcript": "Hola, esta es mi voz.", "consent": True})
             self.assertTrue(profile["config"].startswith("clone-yo"))
 
     def test_rejects_bad_recordings(self):
@@ -412,39 +419,48 @@ class XttsListingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "models").mkdir()
-            item = [x for x in bundle_info(root)["items"] if x["id"] == "xtts"][0]
+            item = [x for x in bundle_info(root)["items"] if x["id"] == "neutts"][0]
             self.assertFalse(item["installed"])
             self.assertTrue(item["external"])
-            (root / "models" / "xtts").mkdir()
-            (root / "models" / "xtts" / "config.json").write_text("{}")
+            (root / "models" / "neutts").mkdir()
+            (root / "models" / "neutts" / "neutts-backbone-q8_0.gguf").write_bytes(b"x" * 10)
             from voxbridge.model_studio import clone_status
-            folder = root / "models" / "xtts"
-            for name in ("vocab.json", "model.pth"):
+            folder = root / "models" / "neutts"
+            for name in ("neutts-decoder-q8_0.gguf", "neutts-voice-encoder-q8_0.gguf"):
                 self.assertFalse(clone_status(root)["model"])
-                self.assertFalse(next(x for x in bundle_info(root)["items"] if x["id"] == "xtts")["complete"])
+                self.assertFalse(next(x for x in bundle_info(root)["items"] if x["id"] == "neutts")["complete"])
                 (folder / name).write_bytes(b"x" * 10)
             self.assertTrue(clone_status(root)["model"])
-            (folder / "model.pth").write_bytes(b"")
+            (folder / "neutts-decoder-q8_0.gguf").write_bytes(b"")
             self.assertFalse(clone_status(root)["model"])
-            (folder / "model.pth").write_bytes(b"x" * 10)
-            item = [x for x in bundle_info(root)["items"] if x["id"] == "xtts"][0]
+            (folder / "neutts-decoder-q8_0.gguf").write_bytes(b"x" * 10)
+            item = [x for x in bundle_info(root)["items"] if x["id"] == "neutts"][0]
             self.assertTrue(item["installed"] and item["complete"])
-            self.assertEqual(item["bytes"], 22)
+            self.assertEqual(item["bytes"], 30)
 
-    def test_clone_model_downloads_into_models_xtts(self):
+    def test_clone_model_downloads_into_models_neutts(self):
         from voxbridge.studio import Server, ROOT
         import inspect
         source = inspect.getsource(Server.manage_models)
-        self.assertIn('ROOT / "models" / "xtts"', source)
+        self.assertIn('ROOT / "models" / "neutts"', source)
 
     def test_clone_profile_list_and_delete(self):
         from voxbridge.model_studio import clone_profiles, delete_clone_profile, create_clone_profile
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "configs").mkdir()
-            ref = root / "my.wav"
+            (root / "voice-samples").mkdir()
+            ref = root / "voice-samples" / "my.wav"
             ref.write_bytes(b"RIFFxxxxWAVEfmt ")
-            create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref), "consent": True})
+            outside = root / "outside.wav"
+            outside.write_bytes(b"RIFFxxxxWAVEfmt ")
+            create_clone_profile(root, {"name": "Otra", "reference": str(outside),
+                                        "reference_transcript": "x", "consent": True})
+            self.assertEqual(delete_clone_profile(root, "clone-otra"),
+                             {"removed": "clone-otra", "sample_removed": False})
+            self.assertTrue(outside.is_file())  # not stored by Studio: kept
+            create_clone_profile(root, {"name": "Mi Voz", "reference": str(ref),
+                                        "reference_transcript": "Hola, esta es mi voz.", "consent": True})
             self.assertEqual([p["id"] for p in clone_profiles(root)], ["clone-mi-voz"])
             (root / "configs" / "clone-fake.json").write_text(
                 '{"tts": {"provider": "piper"}}', encoding="utf-8")
@@ -454,10 +470,11 @@ class XttsListingTests(unittest.TestCase):
                 delete_clone_profile(root, "clone-fake")
             with self.assertRaisesRegex(ValueError, "ya no existe"):
                 delete_clone_profile(root, "clone-nadie")
-            self.assertEqual(delete_clone_profile(root, "clone-mi-voz"), {"removed": "clone-mi-voz"})
+            self.assertEqual(delete_clone_profile(root, "clone-mi-voz"),
+                             {"removed": "clone-mi-voz", "sample_removed": True})
             self.assertFalse((root / "configs" / "clone-mi-voz.json").exists())
             self.assertEqual(clone_profiles(root), [])
-            self.assertTrue(ref.is_file())
+            self.assertFalse(ref.exists())
             self.assertTrue((root / "configs" / "clone-fake.json").exists())
 
     def test_profile_alias_cannot_remove_another_voice(self):

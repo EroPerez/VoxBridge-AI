@@ -8,7 +8,7 @@ Usage: ./scripts/install-linux.sh [--system-deps] [--models] [--pronunciation]
        [--voice-vault] [--clone] [--cloud] [--signaling] [--no-dependencies]
 --system-deps     Explicitly install packages using apt or dnf (sudo may prompt).
 --models          Download and verify local AI models, then run real model smoke.
---clone           Install the local voice-cloning engine (Coqui XTTS, heavy).
+--clone           Install the local voice-cloning engine (NeuTTS Mini 1, ligero).
 --no-dependencies Build only, no pip or model downloads.
 Set VOXBRIDGE_PYTHON to a Python 3.11/3.12 executable if needed.
 After installation: ./VoxBridge.sh

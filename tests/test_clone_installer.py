@@ -15,15 +15,14 @@ spec.loader.exec_module(installer)
 
 
 class CloneInstallerTests(unittest.TestCase):
-    def test_requirements_declare_audio_stack(self):
+    def test_requirements_declare_clone_engine(self):
         requirements = (ROOT / "requirements-clone.txt").read_text()
-        for package in ("torch", "torchaudio", "torchcodec", "coqui-tts"):
-            self.assertTrue(any(line.startswith(package + ">=")
-                                for line in requirements.splitlines()), package)
+        for package in ("neutts", "numpy", "soundfile", "huggingface_hub"):
+            self.assertTrue(any(line.startswith(package) for line in requirements.splitlines()), package)
 
-    def test_lock_pins_audio_stack_with_hashes(self):
+    def test_lock_pins_clone_engine_with_hashes(self):
         lock = (ROOT / "locks/clone.txt").read_text()
-        for package in ("torch", "torchaudio", "torchcodec", "coqui-tts"):
+        for package in ("neutts", "numpy", "soundfile", "huggingface-hub"):
             self.assertTrue(any(line.startswith(package + "==")
                                 for line in lock.splitlines()), package)
         self.assertIn("--hash=sha256:", lock)
@@ -63,7 +62,7 @@ class CloneInstallerTests(unittest.TestCase):
         self.assertEqual(commands[0][1:6], ["-m", "pip", "install", "--require-hashes", "-r"])
         self.assertEqual(commands[0][-1], str(ROOT / "locks/clone.txt"))
         self.assertEqual(commands[1][1:], ["-m", "pip", "check"])
-        self.assertIn("TTS.tts.models.xtts", commands[2][-1])
+        self.assertIn("from neutts import NeuTTSMini", commands[2][-1])
 
     @patch("voxbridge.providers.missing_xtts_packages", return_value=[])
     def test_check_does_not_install(self, _packages):
@@ -82,7 +81,7 @@ class CloneInstallerTests(unittest.TestCase):
                 installer.main(["--check"])
 
     def test_partial_engine_is_not_installed(self):
-        for missing in ("TTS", "torch", "torchaudio", "torchcodec"):
+        for missing in ("neutts", "numpy", "soundfile", "huggingface_hub"):
             with self.subTest(missing=missing), \
                     patch("importlib.util.find_spec",
                           side_effect=lambda name: None if name == missing else object()):

@@ -146,7 +146,7 @@ def main():
                         help="Single-file Windows executable to publish as the portable .exe")
     parser.add_argument("--output", type=Path, default=Path("release-assets"))
     parser.add_argument("--asset-suffix", default="",
-                        help="Extra stem suffix for variant assets, e.g. -clone for the XTTS variant")
+                        help="Extra stem suffix for variant assets, e.g. -clone for the NeuTTS variant")
     args = parser.parse_args()
     if not version_ok(args.version):
         parser.error("Use a semantic version such as 0.3.0 or 0.3.0-rc.1")

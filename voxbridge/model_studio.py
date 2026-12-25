@@ -6,7 +6,8 @@ import re
 import tempfile
 import shutil
 
-from .providers import load_config, cloud_config_valid, missing_xtts_packages, XTTS_PACKAGES
+from .providers import (load_config, cloud_config_valid, missing_xtts_packages,
+                        XTTS_PACKAGES, NEUTTS_PACKAGES, NEUTTS_FILES)  # NEUTTS_FILES redefined below with model constants
 from .remote_tts import is_external, voice_problem
 from .remote_s2s import is_external_s2s, s2s_problem
 
@@ -63,25 +64,30 @@ def practice_voices(root, configs, platform):
             languages = ["en"]
         elif provider == "piper" and spec.get("voices"):
             languages = sorted(set(spec["voices"]) & {"en", "es"})
-        elif provider in ("xtts", "remote"):
+        elif provider in ("neutts", "xtts", "remote"):
             languages = ["en", "es"]
         else:
             continue
         if languages:
             voices.append(dict(id=name, provider=provider, languages=languages,
-                               missing=voice_requirements(spec, base) + (missing_xtts_packages() if provider == "xtts" else [])))
+                               missing=voice_requirements(spec, base) + (missing_xtts_packages() if provider in ("neutts", "xtts") else [])))
     return voices
 
 
-def xtts_ready(folder, config):
-    """Require the local config, checkpoint and tokenizer before offering synthesis."""
+def neutts_ready(folder):
+    """Require the three local NeuTTS Mini 1 GGUF files before offering synthesis."""
     if folder.is_symlink():
         return False
     try:
         return all(path.is_file() and path.stat().st_size > 0
-                   for path in (config, folder / "model.pth", folder / "vocab.json"))
+                   for path in (folder / name for name in NEUTTS_FILES))
     except OSError:
         return False
+
+
+def xtts_ready(folder, config):
+    """Legacy XTTS check; the cloned engine is NeuTTS now."""
+    return neutts_ready(folder)
 
 
 def voice_requirements(voice, base):
@@ -96,11 +102,13 @@ def voice_requirements(voice, base):
         problem = voice_problem(voice, base)
         if problem:
             missing.append(problem)
-    elif kind == "xtts":
+    elif kind in ("neutts", "xtts"):
         if voice.get("consent") != "own_or_authorized_voice":
             missing.append("autorización")
-        if not voice.get("model") or not xtts_ready(base / voice["model"], base / voice.get("config", "")):
-            missing.append("XTTS")
+        if not voice.get("model") or not neutts_ready(base / voice["model"]):
+            missing.append("NeuTTS")
+        if not voice.get("reference_transcript"):
+            missing.append("transcripción de la muestra")
         reference = voice.get("reference_vault") or voice.get("reference_wav")
         if not reference or not (base / reference).is_file():
             missing.append("muestra de voz")
@@ -138,7 +146,7 @@ def inventory(root, configs):
                     missing.append(pair)
         if server is None or "tts" in cfg:
             missing.extend(voice_requirements(voice, base))
-        packages = missing_xtts_packages() if kind == "xtts" else []
+        packages = missing_xtts_packages() if kind in ("neutts", "xtts") else []
         missing.extend(packages)
         if server is not None:
             # One model covers every stage; the optional ASR only adds captions.
@@ -186,7 +194,7 @@ def clone_profiles(root):
             cfg, _ = load_config(path)
         except (OSError, ValueError, TypeError, KeyError):
             continue
-        if not isinstance(cfg.get("tts"), dict) or cfg["tts"].get("provider") != "xtts":
+        if not isinstance(cfg.get("tts"), dict) or cfg["tts"].get("provider") not in ("neutts", "xtts"):
             continue
         profiles.append({"id": path.stem,
                          "reference": str(cfg.get("tts", {}).get("reference_wav", ""))})
@@ -204,10 +212,34 @@ def delete_clone_profile(root, name):
     if not path.is_file():
         raise ValueError("El perfil ya no existe")
     cfg, _ = load_config(path)
-    if cfg.get("tts", {}).get("provider") != "xtts":
+    if cfg.get("tts", {}).get("provider") not in ("neutts", "xtts"):
         raise ValueError("Solo se pueden eliminar perfiles de clonación")
     path.unlink()
-    return {"removed": name}
+    return {"removed": name, "sample_removed": _remove_sample(root, cfg["tts"].get("reference_wav"))}
+
+
+def _remove_sample(root, reference):
+    """Delete the profile's sample only when Studio stored it and no other profile uses it."""
+    if not reference:
+        return False
+    try:
+        sample = Path(reference).expanduser()
+        folder = (root / "voice-samples").resolve()
+        if sample.is_symlink() or not sample.is_file() or sample.resolve().parent != folder:
+            return False
+        sample = sample.resolve()
+        for other in (root / "configs").glob("*.json"):
+            try:
+                cfg, _ = load_config(other)
+                used = cfg.get("tts", {}).get("reference_wav")
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+            if used and Path(used).expanduser().resolve() == sample:
+                return False
+        sample.unlink()
+        return True
+    except OSError:
+        return False
 
 
 SERVER_PROFILE_RE = re.compile(r"server-[\w-]+\Z")
@@ -412,24 +444,25 @@ def compose(root, configs, data):
     return result
 
 
-XTTS_MODEL = "coqui/XTTS-v2"
-XTTS_REVISION = "6c2b0d75eae4b7047358e3b6bd9325f857d43f77"
-XTTS_LICENSE = "Coqui Public Model License (CPML) — revisa términos antes de usar"
+NEUTTS_MODEL = "neuphonic/neutts-mini-1"
+NEUTTS_FILES = ("neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf",
+                "neutts-voice-encoder-q8_0.gguf")
+NEUTTS_LICENSE = "NeuTTS Open License 1.1 (modelo, gated en Hugging Face) — revisa términos antes de usar"
+# Backwards-compatible aliases.
+XTTS_MODEL, XTTS_LICENSE = NEUTTS_MODEL, NEUTTS_LICENSE
 
 
 def clone_status(root):
     """Read-only readiness report for local voice cloning (no downloads)."""
-    model = root / "models" / "xtts"
-    config = model / "config.json"
+    model = root / "models" / "neutts"
     missing = missing_xtts_packages()
     return {
-        "engine": not missing, "partial": bool(missing) and len(missing) < len(XTTS_PACKAGES),
+        "engine": not missing, "partial": bool(missing) and len(missing) < len(NEUTTS_PACKAGES),
         "missing_packages": missing,
-        "model": xtts_ready(model, config),
+        "model": neutts_ready(model),
         "model_dir": str(model),
-        "config_path": str(config),
-        "license": XTTS_LICENSE,
-        "repo": XTTS_MODEL,
+        "license": NEUTTS_LICENSE,
+        "repo": NEUTTS_MODEL,
     }
 
 
@@ -475,7 +508,7 @@ def save_clone_sample(root, audio, now=None):
 
 
 def create_clone_profile(root, data):
-    """Write a local XTTS config that references a user-chosen authorized sample.
+    """Write a local NeuTTS config that references a user-chosen authorized sample.
 
     The reference WAV is referenced in place (never uploaded/copied by the app).
     Consent is explicit and stored in the profile so runtime fails closed when
@@ -492,6 +525,9 @@ def create_clone_profile(root, data):
         raise ValueError("Selecciona un archivo WAV de muestra que exista")
     if ref.suffix.lower() != ".wav":
         raise ValueError("La muestra debe ser un archivo WAV")
+    transcript = str(data.get("reference_transcript", "")).strip()
+    if not 1 <= len(transcript) <= 2000:
+        raise ValueError("NeuTTS necesita la transcripción exacta de la muestra para clonar la voz")
     # Keep size bounded; cloning reads it locally but this avoids accidental huge picks.
     try:
         size = ref.stat().st_size
@@ -507,10 +543,10 @@ def create_clone_profile(root, data):
             "es-en": {"model": "../models/es-en/ct2", "source_spm": "../models/es-en/source.spm", "target_spm": "../models/es-en/target.spm"},
         },
         "tts": {
-            "provider": "xtts",
-            "model": "../models/xtts",
-            "config": "../models/xtts/config.json",
+            "provider": "neutts",
+            "model": "../models/neutts",
             "reference_wav": str(ref.resolve()),
+            "reference_transcript": transcript,
             "consent": "own_or_authorized_voice",
         },
     }
@@ -551,8 +587,8 @@ def bundle_info(root):
             else:
                 size += path.stat().st_size
         items.append(dict(id=component, installed=bool(paths), complete=complete, bytes=size))
-    xtts = directory / "xtts"
-    xtts_size, xtts_done = 0, xtts_ready(xtts, xtts / "config.json")
+    xtts = directory / "neutts"
+    xtts_size, xtts_done = 0, neutts_ready(xtts)
     if xtts.is_dir() and not xtts.is_symlink():
         for path in xtts.rglob("*"):
             try:
@@ -560,9 +596,9 @@ def bundle_info(root):
                     xtts_size += path.stat().st_size
             except OSError:
                 pass
-    # XTTS lives in models/xtts, outside the hashed manifest bundle, but it is
+    # The clone model lives in models/neutts, outside the hashed manifest bundle,
     # listed here so every local model shows up in one place.
-    items.append(dict(id="xtts", installed=xtts.is_dir(), complete=xtts_done, bytes=xtts_size, external=True))
+    items.append(dict(id="neutts", installed=xtts.is_dir(), complete=xtts_done, bytes=xtts_size, external=True))
     try:
         free = shutil.disk_usage(root).free
     except OSError:

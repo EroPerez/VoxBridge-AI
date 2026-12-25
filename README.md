@@ -208,7 +208,7 @@ class node_linux_bridge,node_jack_bridge,node_mac_bridge,node_windows_bridge,nod
 VoxBridge escucha tu micrófono y el audio de la otra persona, transcribe
 frases y las traduce entre **español e inglés** en tiempo casi real, y lee la
 traducción en voz alta con una voz sintética. Con tu consentimiento explícito
-puede usar **tu propia voz clonada** (XTTS local) como voz de salida.
+puede usar **tu propia voz clonada** (NeuTTS local) como voz de salida.
 
 - **Escritorio:** *VoxBridge Studio* es una interfaz local (solo loopback) que
   controla el pipeline real: dispositivos de audio, rutas, subtítulos
@@ -229,7 +229,7 @@ puede usar **tu propia voz clonada** (XTTS local) como voz de salida.
 - **CLI y núcleo de audio C++17** probado y sin dependencias externas.
 - **Studio** (interfaz web local) con pruebas automatizadas de sesión y navegador.
 - **Modelos locales:** Whisper (reconocimiento), OPUS-MT (traducción),
-  Piper (voz), Flite (inglés integrado) y XTTS (clonación, opcional).
+  Piper (voz), Flite (inglés integrado) y NeuTTS (clonación, opcional).
 - **Hex:** integración independiente como motor local de transcripción.
 - **Instaladores** para Linux, macOS y Windows, y pipeline de releases
   binarias multiplataforma.
@@ -254,7 +254,7 @@ bash scripts/install-macos.sh --system-deps --virtual-audio --models
 .\VoxBridge.cmd
 ```
 
-Opciones adicionales del instalador: `--clone` (motor de clonación XTTS),
+Opciones adicionales del instalador: `--clone` (motor de clonación NeuTTS),
 `--voice-vault`, `--cloud`, `--signaling` (servidor de llamadas móviles).
 La guía completa está en [docs/install-desktop.md](docs/install-desktop.md).
 
@@ -277,7 +277,7 @@ python -m pip check
 # 3. Opcionales: instala solo los locks de las funciones que vayas a usar
 python -m pip install --require-hashes -r locks/pronunciation.txt  # evaluación de pronunciación
 python -m pip install --require-hashes -r locks/voice-vault.txt    # perfil de voz cifrado
-python -m pip install --require-hashes -r locks/clone.txt          # clonación XTTS
+python -m pip install --require-hashes -r locks/clone.txt          # clonación NeuTTS
 python -m pip install --require-hashes -r locks/cloud.txt          # proveedores en la nube
 python -m pip install --require-hashes -r locks/signaling.txt      # señalización de llamadas móviles
 python -m pip install --require-hashes -r locks/model-install.txt  # descarga/verificación de modelos
@@ -303,7 +303,7 @@ Apple Silicon. Detalles y regeneración tras cambiar un rango:
 - ⚠️ **Windows/macOS:** adaptadores implementados. Falta validar las rutas en hardware físico.
 - ⚠️ **Móvil:** cliente y hosts Android/iOS implementados; validación en
   dispositivos físicos y tiendas pendientes.
-- ⚠️ **Clonación XTTS:** funciona en local; la latencia en CPU para llamadas
+- ⚠️ **Clonación NeuTTS:** funciona en local; la latencia en CPU para llamadas
   en vivo no está medida.
 - El núcleo de audio nativo está probado con PCM generado; las rutas de
   captura siempre exigen activación explícita.
@@ -328,7 +328,7 @@ Apple Silicon. Detalles y regeneración tras cambiar un rango:
 VoxBridge listens to your microphone and the other party's audio, transcribes
 phrases and translates them between **Spanish and English** in near real
 time, and speaks the translation aloud with a synthetic voice. With explicit
-consent it can use **your own cloned voice** (local XTTS) as the output voice.
+consent it can use **your own cloned voice** (local NeuTTS) as the output voice.
 
 - **Desktop:** *VoxBridge Studio* is a local-only (loopback) interface that
   drives the real pipeline: audio devices, routes, streaming bilingual
@@ -348,7 +348,7 @@ consent it can use **your own cloned voice** (local XTTS) as the output voice.
 - **CLI and C++17 audio core**, tested and dependency-free.
 - **Studio** (local web UI) with automated session and browser tests.
 - **Local models:** Whisper (ASR), OPUS-MT (translation), Piper (voice),
-  Flite (built-in English) and XTTS (voice cloning, optional).
+  Flite (built-in English) and NeuTTS (voice cloning, optional).
 - **Hex:** independent integration as a local transcription engine.
 - **Installers** for Linux, macOS and Windows, plus a multi-platform binary
   release pipeline.
@@ -379,7 +379,7 @@ python -m pip check
 # 3. Optional: install only the locks for the features you use
 python -m pip install --require-hashes -r locks/pronunciation.txt  # pronunciation assessment
 python -m pip install --require-hashes -r locks/voice-vault.txt    # encrypted voice profile
-python -m pip install --require-hashes -r locks/clone.txt          # XTTS voice cloning
+python -m pip install --require-hashes -r locks/clone.txt          # NeuTTS voice cloning
 python -m pip install --require-hashes -r locks/cloud.txt          # cloud providers
 python -m pip install --require-hashes -r locks/signaling.txt      # mobile call signaling
 python -m pip install --require-hashes -r locks/model-install.txt  # model download/verification
@@ -405,7 +405,7 @@ Details and how to regenerate after editing a range:
 - ⚠️ **Windows/macOS:** adapters implemented. Physical audio routing still needs validation.
 - ⚠️ **Mobile:** client and Android/iOS hosts implemented; physical-device
   and store acceptance pending.
-- ⚠️ **XTTS cloning:** works locally; CPU latency for live calls is
+- ⚠️ **NeuTTS cloning:** works locally; CPU latency for live calls is
   unmeasured.
 
 ### Docs

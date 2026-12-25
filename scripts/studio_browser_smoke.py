@@ -48,7 +48,7 @@ def main(screenshots=None):
     # requiring an audio server on the CI runner.
     devices=patch("voxbridge.studio.list_devices",return_value=fixture)
     devices.start()
-    # The runner has no XTTS stack; this flow assumes it is installed.
+    # The runner has no NeuTTS stack; this flow assumes it is installed.
     packages=patch("voxbridge.model_studio.missing_xtts_packages",return_value=[])
     packages.start()
     storage = tempfile.TemporaryDirectory()
@@ -372,12 +372,12 @@ def main(screenshots=None):
             desktop.locator('[data-stage="clone"]').click()
             desktop.locator('[data-profile="voice-clone.example"]').click()
             desktop.locator('[data-tab="live"]').click()
-            assert "XTTS" in desktop.locator("#live-check").inner_text()
+            assert "NeuTTS" in desktop.locator("#live-check").inner_text()
             desktop.locator("#live-check button").click()
             assert desktop.locator('[data-stage="voice"]').get_attribute("aria-pressed") == "true"
             assert desktop.locator("#model-use").input_value() == "listen"
             desktop.locator('[data-profile="installed.example"]').click()
-            assert "XTTS" not in desktop.locator("#live-check").text_content()
+            assert "NeuTTS" not in desktop.locator("#live-check").text_content()
             assert not errors, errors
             browser.close()
     finally:

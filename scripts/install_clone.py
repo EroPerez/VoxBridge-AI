@@ -1,11 +1,10 @@
-"""Install and verify the optional XTTS engine in the repository's .venv."""
+"""Install and verify the optional NeuTTS voice-cloning engine in the .venv."""
 import argparse
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-
 
 def check_environment():
     environment = ROOT / ".venv"
@@ -20,22 +19,19 @@ def verify():
     from voxbridge.providers import missing_xtts_packages
     missing = missing_xtts_packages()
     if missing:
-        raise RuntimeError("XTTS: falta " + ", ".join(missing) +
+        raise RuntimeError("NeuTTS: falta " + ", ".join(missing) +
                            ". Ejecuta python -m scripts.install_clone en la .venv del proyecto.")
-    # Separate process: catches native-library and lazy XTTS import failures,
-    # without loading weights, downloading models, or retaining torch in Studio.
+    # Separate process: catches native-library and lazy import failures,
+    # without loading weights or downloading models.
     code = (
-        "import torch, torchaudio;"
-        "from torchcodec.decoders import AudioDecoder;"
-        "from TTS.api import TTS;"
-        "from TTS.tts.models.xtts import Xtts;"
-        "print('Verifying: XTTS, PyTorch, Torchaudio and TorchCodec imports OK')"
+        "from neutts import NeuTTSMini;"
+        "print('Verifying: NeuTTS imports OK')"
     )
     try:
         subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
     except subprocess.CalledProcessError:
-        raise RuntimeError("XTTS: los paquetes están presentes pero la importación falló. "
-                           "Revisa las versiones de PyTorch y torchaudio y las bibliotecas de TorchCodec.") from None
+        raise RuntimeError("NeuTTS: los paquetes están presentes pero la importación falló. "
+                           "NeuTTS Mini 1 necesita un CPU con AVX2 (x86-64) o Armv8.2.") from None
 
 
 def main(argv=None):
