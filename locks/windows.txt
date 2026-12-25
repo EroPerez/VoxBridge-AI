@@ -8,9 +8,9 @@
 # torch wheels); older macOS fails loudly instead of getting old pins.
 # Install with: python -m pip install --require-hashes -r locks/windows.txt
 # Regenerate after editing requirements-windows.txt: python scripts/update_locks.py windows
-comtypes==1.5.0 \
-    --hash=sha256:831ddb867bc17bc89cac525b4f32132ebd4bef1ffe6432406ec9f5d858c1a122 \
-    --hash=sha256:c648ed3b243b1eb3b7cb893a873d1b35104ca1c8922061f4b1efafeb255bacb5
+comtypes==1.5.1 \
+    --hash=sha256:364728c248bab2e5306739b008cebd203fc4d8293c5e3fc70d418e72a6c51be7 \
+    --hash=sha256:b0dad7f2e0d3112d0d0482b36070a994ecf78888f1aa57766cadad7cd90fb2c0
     # via pycaw
 
 psutil==7.2.2 \
