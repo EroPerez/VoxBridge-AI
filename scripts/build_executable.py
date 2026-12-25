@@ -10,34 +10,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from voxbridge.python_compat import require_model_python
 from voxbridge.runtime import MODULES
+from voxbridge.version import build_version
 
-# The clone stack (torch/Coqui) stays out of normal builds; the optional
-# installer variant bundles it, so only the analysis exclusions change.
-# Coqui's transitive pure-Python dependencies only reach PyInstaller's
-# analysis through the clone stack; without explicit collection several of
-# them land in _internal as partial directories (no __init__.py), which the
-# import system then treats as namespace packages (verified: rc.9 clone
-# failed on packaging, numpy, certifi, monotonic_alignment_search, regex).
-# --collect-all takes IMPORT names; distribution names (typing-extensions,
-# coqui-tts-trainer, …) silently collect nothing and rely on static analysis.
-CLONE_COLLECTIONS = ("torch", "torchaudio", "torchcodec", "TTS", "trainer",
-                     "numpy", "scipy", "packaging", "typing_extensions", "tqdm", "anyascii",
-                     "coqpit", "einops", "fsspec", "inflect", "ko_speech_tools",
-                     "monotonic_alignment_search", "num2words", "pysbd", "certifi", "regex",
-                     "soundfile", "audioread", "dateutil", "decorator", "joblib", "lazy_loader",
-                     "sympy", "mpmath", "networkx", "filelock", "jinja2", "markupsafe",
-                     "platformdirs", "pyparsing", "pooch", "threadpoolctl", "more_itertools",
-                     "safetensors", "tokenizers", "transformers", "torchgen")
-CLONE_METADATA = ("torch", "torchaudio", "torchcodec", "coqui-tts", "transformers")
+# The clone stack (NeuTTS) stays out of normal builds; the optional installer
+# variant bundles it. NeuTTS ships a native CPU runtime (.so/.dylib) inside the
+# wheel, so --collect-all is required; without explicit collection several of
+# its transitive pure-Python dependencies land in _internal as partial
+# directories (no __init__.py), which the import system then treats as
+# namespace packages.
+CLONE_COLLECTIONS = ("neutts", "numpy", "soundfile", "huggingface_hub",
+                     "filelock", "fsspec", "requests", "tqdm", "yaml",
+                     "typing_extensions", "packaging", "certifi", "anyio",
+                     "httpx", "hf_xet")
+CLONE_METADATA = ("neutts", "huggingface_hub", "soundfile")
 
 
 def freeze_exclusions(clone):
-    """PyInstaller --exclude-module list for a build with or without XTTS."""
-    return ["tensorflow"] if clone else ["TTS", "torch", "tensorflow", "transformers"]
+    """PyInstaller --exclude-module list for a build with or without NeuTTS."""
+    return ["tensorflow"] if clone else ["neutts", "tensorflow"]
 
 
 def clone_flags(clone):
-    """Extra PyInstaller flags bundling the optional XTTS clone runtime."""
+    """Extra PyInstaller flags bundling the optional NeuTTS clone runtime."""
     flags = []
     if clone:
         for package in CLONE_COLLECTIONS:
@@ -53,7 +47,7 @@ def main():
     parser.add_argument("--onefile", action="store_true",
                         help="Build one self-extracting executable (used for the portable Windows .exe)")
     parser.add_argument("--clone-runtime", action="store_true",
-                        help="Bundle the optional XTTS/Coqui clone stack (clone installer variant)")
+                        help="Bundle the optional NeuTTS clone stack (clone installer variant)")
     args = parser.parse_args()
     require_model_python()
     target = args.dist.resolve()
@@ -78,6 +72,12 @@ def main():
     for folder in ("configs", "voxbridge/ui", "voxbridge/mobile"):
         cmd += ["--add-data", f"{ROOT / folder}:{folder}"]
     cmd += ["--add-data", f"{ROOT / 'LICENSE'}:."]
+    version = build_version(ROOT)
+    if version:
+        stamp = ROOT / "build" / "version" / "VERSION"
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(version + "\n", encoding="utf-8")
+        cmd += ["--add-data", f"{stamp}:voxbridge"]
     # Preserve a host Python's rejected-CA policy if it includes one.
     trust_policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
     if trust_policy.is_file():
@@ -122,8 +122,8 @@ def main():
     if not any((contents / package / "espeak-ng-data" / "phontab").is_file()
                for package in ("piper_tts", "piper")):
         raise RuntimeError("Frozen Piper is missing espeak-ng-data/phontab")
-    if args.clone_runtime and not ((contents / "torch").is_dir() and (contents / "TTS").is_dir()):
-        raise RuntimeError("Frozen clone runtime is missing torch or TTS")
+    if args.clone_runtime and not (contents / "neutts").is_dir():
+        raise RuntimeError("Frozen clone runtime is missing the neutts package")
 
 
 if __name__ == "__main__":

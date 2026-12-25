@@ -245,16 +245,18 @@ class Flite:
             return speed_audio(proc.stdout,self.rate)
         finally:os.close(fd)
 
-XTTS_PACKAGES = {"torch": "torch", "torchaudio": "torchaudio", "torchcodec": "torchcodec",
-                 "TTS": "coqui-tts", "transformers": "transformers"}
+NEUTTS_PACKAGES = {"neutts": "neutts", "numpy": "numpy", "soundfile": "soundfile",
+                   "huggingface_hub": "huggingface_hub"}
+# Backwards-compatible alias for old imports/tests.
+XTTS_PACKAGES = NEUTTS_PACKAGES
 
 
-def missing_xtts_packages():
+def missing_neutts_packages():
     """Lightweight presence check only. Native imports run in the worker."""
     import importlib.util
     importlib.invalidate_caches()
     missing = []
-    for module, package in XTTS_PACKAGES.items():
+    for module, package in NEUTTS_PACKAGES.items():
         try:
             if importlib.util.find_spec(module) is not None:
                 continue
@@ -264,54 +266,98 @@ def missing_xtts_packages():
     return missing
 
 
+def missing_xtts_packages():
+    return missing_neutts_packages()
+
+
+NEUTTS_FILES = ("neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf",
+                "neutts-voice-encoder-q8_0.gguf")
+
+
 class VoiceClone:
-    """Explicit local XTTS model and authorized reference WAV; never downloads a model."""
-    streams_audio=False  # one-shot synthesis: audio arrives only when complete
-    def speak_stream(self,text,language):
-        """One-shot XTTS synthesis exposed as a streaming contract."""
-        yield self.speak(text,language)
-    def __init__(self,cfg,base):
-        if cfg.get("consent")!="own_or_authorized_voice":
+    """Explicit local NeuTTS Mini 1 voice clone from an authorized reference WAV.
+
+    The model is loaded from an explicit local folder (never auto-downloaded);
+    the voice is enrolled once with ``add_voice`` using the stored transcript
+    of exactly what the reference says.
+    """
+    streams_audio = True  # infer_stream yields PCM as it is made
+
+    def __init__(self, cfg, base):
+        if cfg.get("consent") != "own_or_authorized_voice":
             raise ProviderError("Voice profile requires explicit consent")
-        self.rate=valid_rate(cfg.get("rate",1.0))
-        missing = missing_xtts_packages()
+        if not cfg.get("reference_transcript"):
+            raise ProviderError("NeuTTS: falta la transcripción de la muestra de referencia. "
+                                "Recrea el perfil de clonación con su transcripción.")
+        self.rate = valid_rate(cfg.get("rate", 1.0))
+        missing = missing_neutts_packages()
         if missing:
-            raise ProviderError("XTTS: falta " + ", ".join(missing) + ". Repara el motor en Model Studio → Clonación.")
+            raise ProviderError("NeuTTS: falta " + ", ".join(missing) +
+                                ". Repara el motor en Model Studio → Clonación.")
         try:
             self._load(cfg, base)
         except ImportError as exc:
             module = (exc.name or "").split(".")[0]
-            # Name the failing module — or the library the dynamic loader could
-            # not open — so a frozen-bundle gap is diagnosable instead of an
-            # anonymous "una dependencia". Library names carry no user paths.
-            detail = (XTTS_PACKAGES.get(module) or module
-                      or str(exc).split(":")[0].strip() or "una dependencia")
-            raise ProviderError(f"XTTS: no se pudo importar {detail}. Revisa el motor en Model Studio → Clonación.") from exc
+            detail = NEUTTS_PACKAGES.get(module) or module or "una dependencia"
+            raise ProviderError(f"NeuTTS: no se pudo importar {detail}. "
+                                "Revisa el motor en Model Studio → Clonación.") from exc
 
     def _load(self, cfg, base):
-        from TTS.api import TTS
-        model=local_path(cfg["model"],base,"dir")
-        config=local_path(cfg["config"],base)
-        self.vault=None
+        from neutts import NeuTTSMini
+        folder = local_path(cfg.get("model", "../models/neutts"), base, "dir")
+        missing = [name for name in NEUTTS_FILES if not (folder / name).is_file()]
+        if missing:
+            raise ProviderError("NeuTTS: faltan archivos del modelo en " + str(folder) +
+                                " (" + ", ".join(missing) + "). Descárgalo en Model Studio → Clonación.")
+        self.vault = None
         if cfg.get("reference_vault"):
             from .voice_vault import keyring_secret
-            self.vault=local_path(cfg["reference_vault"],base)
-            self.secret=keyring_secret(cfg["keyring_profile"])
-            self.temporary=cfg.get("allow_temporary_plaintext") is True
+            self.vault = local_path(cfg["reference_vault"], base)
+            self.secret = keyring_secret(cfg["keyring_profile"])
+            self.temporary = cfg.get("allow_temporary_plaintext") is True
         else:
-            self.reference=local_path(cfg["reference_wav"],base)
-        self.model=TTS(model_path=str(model),config_path=str(config),progress_bar=False).to("cpu")
-    def speak(self,text,language):
-        import numpy as np
-        text=text_limit(text)
+            self.reference = local_path(cfg["reference_wav"], base)
+        self.model = NeuTTSMini(str(folder), watermark=False, telemetry=False)
+        self._voice_name = "voxbridge-clone"
         if self.vault:
             from .voice_vault import decrypted_reference
-            with decrypted_reference(self.vault,self.secret,self.temporary) as reference:
-                audio=self.model.tts(text=text,speaker_wav=reference,language=language)
+            with decrypted_reference(self.vault, self.secret, self.temporary) as reference:
+                self._enroll(cfg, reference)
         else:
-            audio=self.model.tts(text=text,speaker_wav=str(self.reference),language=language)
-        pcm=(np.clip(np.asarray(audio),-1,1)*32767).astype("<i2").tobytes()
-        return speed_audio(resample(pcm,int(self.model.synthesizer.output_sample_rate)),self.rate)
+            self._enroll(cfg, str(self.reference))
+
+    def _enroll(self, cfg, reference):
+        self.model.add_voice(self._voice_name, reference, cfg["reference_transcript"],
+                             language=cfg.get("reference_language", "en"))
+
+    def _pcm(self, wav):
+        import numpy as np
+        pcm = (np.clip(np.asarray(wav, dtype=np.float32), -1, 1) * 32767).astype("<i2").tobytes()
+        return speed_audio(resample(pcm, self.model.sample_rate), self.rate)
+
+    def speak(self, text, language):
+        text = text_limit(text)
+        return self._pcm(self.model.infer(text, speaker=self._voice_name, language=language))
+
+    def speak_stream(self, text, language):
+        if self.rate != 1.0:
+            yield self.speak(text, language)
+            return
+        # NeuTTS may speak up to 30 s a call; the pipeline accepts 25 s. Stop at the
+        # pipeline bound instead of failing the whole session on a long phrase.
+        budget = 16000 * 2 * 25
+        for chunk in self.model.infer_stream(text_limit(text), speaker=self._voice_name, language=language):
+            if not len(chunk):
+                continue
+            pcm = self._pcm(chunk)
+            if len(pcm) > budget:
+                pcm = pcm[:budget - budget % 2]
+            if pcm:
+                yield pcm
+            budget -= len(pcm)
+            if budget <= 0:
+                break
+
 
 CLOUD_PROVIDERS = {"openai": "https://api.openai.com/v1", "openai-compatible": "",
                    "anthropic": "https://api.anthropic.com/v1",
@@ -578,7 +624,7 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
         voice=cfg.get("tts",{});kind=voice.get("provider","piper");rate=voice.get("rate",1.0)
         if kind=="flite":result.tts=Flite(rate)
         elif kind=="piper":result.tts=Piper(voice["voices"],base,rate)
-        elif kind=="xtts":result.tts=VoiceClone(voice,base)
+        elif kind in ("neutts", "xtts"):result.tts=VoiceClone(voice,base)  # xtts: legacy alias
         elif kind=="remote":
             from .remote_tts import RemoteVoice,is_external
             if is_external(voice) and profile!="hybrid":

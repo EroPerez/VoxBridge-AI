@@ -25,9 +25,10 @@ import time
 import webbrowser
 
 from .model_studio import (PRESETS, inventory, practice_voices, preferences, hex_catalog,
-                           hex_preflight, compose, bundle_info, xtts_ready)
+                           hex_preflight, compose, bundle_info, xtts_ready, neutts_ready)
 from .pipeline import Route
 from .path_picker import pick_path
+from .version import app_version
 from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
                         CLOUD_KEY_SERVICE, cloud_api_key, cloud_key_user, cloud_config_valid, cloud_base_url,
                         hex_cli_path, missing_xtts_packages)
@@ -89,11 +90,10 @@ def certs_installed() -> bool:
 
 
 def clone_runtime_available() -> bool:
-    """True when the XTTS stack is importable here: source .venv with --clone
+    """True when the NeuTTS engine is importable here: source .venv with --clone
     or the clone installer variant, which bundles it. Plain frozen builds and
     plain source installs do not have it."""
-    return (importlib.util.find_spec("TTS") is not None
-            and importlib.util.find_spec("torch") is not None)
+    return importlib.util.find_spec("neutts") is not None
 
 
 def mobile_profile_problem(root, configs, name):
@@ -154,16 +154,18 @@ def mobile_profile_problem(root, configs, name):
         for lang, voice in voices.items():
             if not (base / voice).is_file():
                 return "Falta la voz Piper " + str(lang).upper() + " del perfil"
-    elif kind == "xtts":
+    elif kind in ("neutts", "xtts"):
         if tts.get("consent") != "own_or_authorized_voice":
-            return "El perfil XTTS no conserva el consentimiento de la muestra"
-        if not xtts_ready(base / tts.get("model", ""), base / tts.get("config", "")):
-            return "Falta el modelo XTTS del perfil"
+            return "El perfil de clonación no conserva el consentimiento de la muestra"
+        if not neutts_ready(base / tts.get("model", "")):
+            return "Falta el modelo NeuTTS del perfil"
         reference = tts.get("reference_wav") or tts.get("reference_vault")
         if not reference or not (base / reference).is_file():
-            return "Falta la muestra de voz del perfil XTTS"
+            return "Falta la muestra de voz del perfil de clonación"
+        if not tts.get("reference_transcript"):
+            return "Falta la transcripción de la muestra en el perfil de clonación"
         if missing_xtts_packages():
-            return "Faltan paquetes del motor de clonación XTTS"
+            return "Faltan paquetes del motor de clonación (NeuTTS)"
     elif kind == "remote":
         from .remote_tts import is_external, voice_problem
         if is_external(tts):
@@ -983,36 +985,36 @@ class Server(ThreadingHTTPServer):
         elif action == "clone-engine":
             if frozen():
                 if clone_runtime_available():
-                    raise ValueError("El instalador ya incluye el motor de clonación (Coqui XTTS); "
-                                     "solo falta descargar el modelo XTTS abajo.")
-                raise ValueError("El paquete instalado no incluye el runtime de clonación (Coqui XTTS). "
+                    raise ValueError("El instalador ya incluye el motor de clonación (NeuTTS); "
+                                     "solo falta descargar el modelo abajo.")
+                raise ValueError("El paquete instalado no incluye el runtime de clonación (NeuTTS). "
                                  "Sigue la instalación desde código fuente en docs/user-guide.md; "
                                  "el resto de modelos y voces sí funcionan aquí.")
             if data.get("consent") is not True:
-                raise ValueError("Confirma la instalación del motor de clonación (Coqui XTTS)")
+                raise ValueError("Confirma la instalación del motor de clonación (NeuTTS)")
             req = ROOT / "locks/clone.txt"
             if not req.is_file():
                 raise ValueError("Falta locks/clone.txt")
             cmd = child_command("scripts.install_clone")
         elif action == "clone-model":
             if frozen() and not clone_runtime_available():
-                raise ValueError("El modelo XTTS necesita el runtime de clonación, que el paquete "
+                raise ValueError("El modelo de clonación necesita el runtime (NeuTTS), que el paquete "
                                  "instalado no incluye. Sigue la instalación desde código fuente "
                                  "en docs/user-guide.md.")
             if data.get("consent") is not True:
-                raise ValueError("Confirma la descarga del modelo XTTS y su licencia")
-            target = ROOT / "models" / "xtts"
+                raise ValueError("Confirma la descarga del modelo de clonación y su licencia")
+            target = ROOT / "models" / "neutts"
             target.parent.mkdir(parents=True, exist_ok=True)
             # Explicit, user-initiated download into a local dir (no runtime auto-download).
             # A child module keeps working inside the frozen executable, which has
             # no interpreter for `python -c`.
             cmd = child_command("voxbridge.clone_download", "--target", str(target))
         elif action == "clone-remove":
-            target = ROOT / "models" / "xtts"
+            target = ROOT / "models" / "neutts"
             if target.is_symlink() or not target.is_dir():
-                raise ValueError("El modelo XTTS no está instalado")
+                raise ValueError("El modelo de clonación no está instalado")
             code = (f"import shutil;shutil.rmtree({str(target)!r});"
-                    "print('Verifying: modelo XTTS eliminado')")
+                    "print('Verifying: modelo de clonación eliminado')")
             cmd = [sys.executable, "-c", code]
         elif action in ("phoneme-engine", "phoneme-model"):
             if frozen():
@@ -1256,7 +1258,7 @@ class Server(ThreadingHTTPServer):
     def _probe_signaling(self, child):
         """Flip ready once the spawned server actually answers.
 
-        Model loading (especially XTTS) can take minutes before the socket
+        Model loading (especially voice cloning) can take minutes before the socket
         exists; until then phones cannot be paired and the UI must not offer
         actions the server cannot serve yet.
         """
@@ -1644,7 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"qr": qr.png_data_uri(scale=5)})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status, server_profiles, voice_samples
-                return self.reply(200, {"profileBenchmark": True, "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "serverProfiles": server_profiles(ROOT), "voiceSamples": voice_samples(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
+                return self.reply(200, {"profileBenchmark": True, "version": app_version(), "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "serverProfiles": server_profiles(ROOT), "voiceSamples": voice_samples(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
             if self.path == "/api/audio-apps":
                 return self.reply(200, {"apps": self.server.session.list_apps()})
             if self.path == "/api/devices":

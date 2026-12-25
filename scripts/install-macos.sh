@@ -9,7 +9,7 @@ Usage: ./scripts/install-macos.sh [--system-deps] [--virtual-audio] [--models]
 --system-deps    Install Python 3.12, FFmpeg, PortAudio and SpeexDSP via Homebrew.
 --virtual-audio  Explicitly install BlackHole 2ch and 16ch via Homebrew.
 --models         Download/verify local models and run model smoke.
---clone          Install the local voice-cloning engine (Coqui XTTS, heavy).
+--clone          Install the local voice-cloning engine (NeuTTS Mini 1, ligero).
 Set VOXBRIDGE_PYTHON to a Python 3.11/3.12 executable if needed.
 After installation: ./VoxBridge.sh
 HELP

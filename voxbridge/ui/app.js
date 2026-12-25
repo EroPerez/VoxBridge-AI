@@ -797,8 +797,8 @@ function renderModels(){
   if(m.s2st&&stage!=="engine")return false;
   if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
   if(m.id===chain[key] && key!=="voice")return true;
-  if(stage==="clone")return m.voice==="xtts";
-  if(stage==="voice")return m.voice!=="xtts"&&(!m.id.endsWith(".example")||m.id==="installed.example"||m.id===chain.voice);
+  if(stage==="clone")return (m.voice==="neutts"||m.voice==="xtts");
+  if(stage==="voice")return m.voice!=="neutts"&&m.voice!=="xtts"&&(!m.id.endsWith(".example")||m.id==="installed.example"||m.id===chain.voice);
   if(["voice-clone.example","voice-vault.example","local.example"].includes(m.id))return false;
   return stage==="engine"||m.id!=="hex.example";
  });
@@ -814,7 +814,7 @@ function renderModels(){
   button.innerHTML='<span class="picker-icon" aria-hidden="true">◈</span><span class="mode-copy"><strong></strong><small></small><small></small></span><span class="mode-check" aria-hidden="true">✓</span>';
   const configured=stage==="engine"&&m.remoteAsr?prefs.cloud?.asr_model:
    stage==="translation"&&m.remoteTranslation?prefs.cloud?.translation_model:null;
-  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"XTTS · "+profileName(m.id):stage==="voice"?(m.voice==="remote"?"Servidor de voz":m.voice.toUpperCase()):configured||m[stage];
+  button.querySelector("strong").textContent=stage==="phoneme"?m.engine:stage==="clone"?"NeuTTS · "+profileName(m.id):stage==="voice"?(m.voice==="remote"?"Servidor de voz":m.voice.toUpperCase()):configured||m[stage];
   const [detail,status]=button.querySelectorAll("small");
   const remote=stage==="engine"?(m.s2st?m.remoteVoice:m.remoteAsr):stage==="voice"?m.remoteVoice:stage==="translation"&&m.remoteTranslation;
   const hex=stage==="engine"&&m.hex;
@@ -870,10 +870,10 @@ function syncCloneButtons(){
  const offline=$("strict").checked;
  const bundled=!!info?.cloneRuntime;
  const missing=!!info?.frozen&&!bundled;
- const reason="El paquete instalado no incluye el runtime de clonación (Coqui XTTS); sigue la instalación desde código fuente en docs/user-guide.md.";
+ const reason="El paquete instalado no incluye el runtime de clonación (NeuTTS); sigue la instalación desde código fuente en docs/user-guide.md.";
  $("clone-install-engine").disabled=busy||offline||missing||bundled;
  $("clone-install-model").disabled=busy||offline||missing||!cloneState?.engine||cloneState.model;
- $("clone-install-engine").title=missing?reason:(bundled?"El instalador ya incluye el motor de clonación; solo falta descargar el modelo XTTS.":"");
+ $("clone-install-engine").title=missing?reason:(bundled?"El instalador ya incluye el motor de clonación; solo falta descargar el modelo NeuTTS.":"");
  $("clone-install-model").title=missing?reason:"";
  $("clone-create").disabled=busy;
  $("clone-rec-start").disabled=busy;
@@ -889,10 +889,10 @@ async function refreshClone(){
     cloneState=state;
     const packages=cloneState.missing_packages||[];
     const eng = cloneState.engine ? "Dependencias detectadas" : packages.length?"Falta instalar "+packages.join(", "):"Motor de clonación no instalado";
-    const model = cloneState.model ? "modelo XTTS listo" : "modelo XTTS no descargado";
+    const model = cloneState.model ? "modelo NeuTTS listo" : "modelo NeuTTS no descargado";
     $("clone-status").textContent = eng + " · " + model + ".";
-    $("clone-license").textContent = "Modelo: " + (cloneState.repo||"XTTS") + " · Licencia: " + (cloneState.license||"revisa la licencia antes de usar") + ". La descarga es explícita y se guarda solo en este equipo.";
-    $("clone-install-engine").textContent=cloneState.engine||cloneState.model||cloneState.partial?"Reparar motor XTTS":"Instalar motor de clonación";
+    $("clone-license").textContent = "Modelo: " + (cloneState.repo||"NeuTTS") + " · Licencia: " + (cloneState.license||"revisa la licencia antes de usar") + ". La descarga es explícita y se guarda solo en este equipo.";
+    $("clone-install-engine").textContent=cloneState.engine||cloneState.model||cloneState.partial?"Reparar motor NeuTTS":"Instalar motor de clonación";
     $("clone-install-model").title = cloneState.engine ? "" : "Instala primero el motor de clonación";
     if(!cloneState.engine) $("clone-status").textContent += " Instala las dependencias para usar esta voz.";
     else if(!cloneState.model) $("clone-status").textContent += " Ahora descarga el modelo (puede pesar varios GB).";
@@ -1036,7 +1036,7 @@ function refreshCloneProfiles(){
         description:"Se eliminará este perfil del equipo. Si está seleccionado, se usará la configuración base.",
         summary:[["Perfil",p.id]],
         privacyTitle:"Antes de continuar",
-        privacyText:"Se conservarán tu muestra WAV, el modelo XTTS y los demás perfiles.",
+        privacyText:"Se borrará también la muestra WAV guardada por VoxBridge (si ningún otro perfil la usa). Se conservan el modelo NeuTTS y los demás perfiles.",
         accept:"Eliminar"
       });
       if(!ok||clonePending||jobActive||sessionBusy)return;
@@ -1045,12 +1045,12 @@ function refreshCloneProfiles(){
       let removed=false;
       try{
         await saving;
-        await api("clone-profile-delete",{profile:p.id,consent:true});
+        const gone=await api("clone-profile-delete",{profile:p.id,consent:true});
         removed=true;
         await reloadProfiles(p.id);
         const saved=await savePreferences();
         $("clone-result").textContent="";
-        $("clone-feedback").textContent="Perfil "+p.id+" eliminado. Se conservó la muestra WAV."+
+        $("clone-feedback").textContent="Perfil "+p.id+" eliminado. "+(gone&&gone.sample_removed?"Se borró su muestra WAV.":"Se conservó la muestra WAV.")+
           (saved?"":" No se pudieron guardar las preferencias.");
       }catch(e){
         $("clone-feedback").textContent=(removed?"Perfil eliminado. Recarga para actualizar la lista. ":"No se pudo eliminar el perfil. ")+e.message;
@@ -1115,11 +1115,11 @@ function renderCloneJob(result){
   if(box.hidden){ if(stage==="clone")refreshClone(); return; }
   const running=result.state==="running";
   $("clone-job-bar").hidden=!running;
-  const label=result.operation==="clone-remove"?"Eliminar XTTS":result.operation==="clone-model"?"Modelo XTTS":"Motor de clonación";
+  const label=result.operation==="clone-remove"?"Eliminar NeuTTS":result.operation==="clone-model"?"Modelo NeuTTS":"Motor de clonación";
   $("clone-job-text").textContent=
     result.state==="error"?label+": "+(result.message||"falló la operación. Inténtalo de nuevo.")
     :running?label+": "+(result.message||"Preparando…")
-    :result.operation==="clone-remove"?"Modelo XTTS eliminado. Se conservaron los perfiles.":label+": listo.";
+    :result.operation==="clone-remove"?"Modelo NeuTTS eliminado. Se conservaron los perfiles.":label+": listo.";
   $("clone-job-text").classList.toggle("path-error",result.state==="error");
   if(stage==="clone")refreshClone();
 }
@@ -1234,8 +1234,8 @@ async function runCloneJob(operation,title,description){
     summary:[["Acción","Descarga/instalación local explícita"],["Destino","Solo este equipo"]],
     privacyTitle:"Antes de continuar",
     privacyText: operation==="clone-model"
-      ? "Se descargará el modelo XTTS desde Hugging Face (Coqui). Revisa y acepta la licencia del modelo (CPML). No se sube tu muestra de voz."
-      : "Se instalará el paquete de clonación (Coqui TTS) en el entorno de VoxBridge. Puede tardar y descargar dependencias. No se sube tu muestra de voz.",
+      ? "Se descargará el modelo NeuTTS Mini 1 desde Hugging Face. Acepta antes los términos del repo gated y configura HF_TOKEN. No se sube tu muestra de voz."
+      : "Se instalará el paquete de clonación (NeuTTS, ~130 MB) en el entorno de VoxBridge. No se sube tu muestra de voz.",
     accept:"Continuar"
   });
   if(!ok||sessionBusy||jobActive||clonePending)return;
@@ -1287,19 +1287,21 @@ $("hex-input").addEventListener("input",refreshHex);
 $("hex-use").onchange=refreshHex;
 $("phone-install-engine").onclick=()=>runPhonemeJob("phoneme-engine","Instalar herramientas de conversión","Se instalarán torch, transformers y onnx en el entorno de VoxBridge para convertir el modelo.","Se descargarán paquetes de Python (pesados). No se envía ninguna grabación.");
 $("phone-create-model").onclick=()=>runPhonemeJob("phoneme-model","Crear modelo fonético","Se descargará el modelo de fonemas wav2vec2 (espeak) desde Hugging Face y se convertirá a ONNX en este equipo.","Revisa la licencia del modelo antes de usarlo. El modelo pesa más de 1 GB y la conversión puede tardar varios minutos. No se envía ninguna grabación.");
-$("clone-install-engine").onclick=()=>runCloneJob("clone-engine",$("clone-install-engine").textContent,"Se instalarán las dependencias de XTTS que falten y se comprobará que el motor carga. Se conservan tus modelos y perfiles.");
-$("clone-install-model").onclick=()=>runCloneJob("clone-model","Descargar modelo XTTS","Se descargará el modelo XTTS v2 en este equipo. Revisa la licencia antes de usarlo.");
+$("clone-install-engine").onclick=()=>runCloneJob("clone-engine",$("clone-install-engine").textContent,"Se instalarán las dependencias de NeuTTS que falten y se comprobará que el motor carga. Se conservan tus modelos y perfiles.");
+$("clone-install-model").onclick=()=>runCloneJob("clone-model","Descargar modelo NeuTTS","Se descargará el modelo NeuTTS Mini 1 en este equipo. Revisa la licencia antes de usarlo.");
 $("clone-create").onclick=async()=>{
   if(clonePending||jobActive||sessionBusy) return;
   const name=value("clone-name").trim()||"Mi voz";
   const reference=value("clone-ref").trim();
+  const transcript=value("clone-transcript").trim()||$("clone-script").textContent.split("«")[1]?.split("»")[0]?.trim()||"";
   const consent=$("clone-consent").checked;
   if(!reference){ $("clone-result").textContent="Selecciona un archivo WAV de muestra."; return; }
+  if(!transcript){ $("clone-result").textContent="Escribe la transcripción exacta de la muestra."; return; }
   if(!consent){ $("clone-result").textContent="Debes confirmar la autorización de la muestra."; return; }
   clonePending=true; refreshClone();
   $("clone-result").textContent="Creando perfil…";
   try{
-    const r=await api("clone-profile",{name,reference,consent});
+    const r=await api("clone-profile",{name,reference,reference_transcript:transcript,consent});
     $("clone-result").textContent="Perfil creado: "+r.config+". Ya puedes seleccionarlo en Clonación de voz.";
     $("clone-feedback").textContent="";
     await reloadProfiles();
@@ -1348,7 +1350,7 @@ async function consultHex(){
 }
 $("discover-hex").onclick=$("hex-check").onclick=consultHex;
 const packageLabels={"whisper-tiny":"Whisper Tiny","whisper-small":"Whisper Small","whisper-base":"Whisper Base","en-es":"OPUS-MT · EN → ES","es-en":"OPUS-MT · ES → EN",
- "xtts":"XTTS v2 · Clonación de voz","en_US-lessac-medium":"Piper · Lessac (EN)","es_ES-sharvard-medium":"Piper · Sharvard (ES)"};
+ "xtts":"NeuTTS Mini 1 · Clonación de voz","en_US-lessac-medium":"Piper · Lessac (EN)","es_ES-sharvard-medium":"Piper · Sharvard (ES)"};
 let jobActive=false;
 const actionPaths={
  "clone-model":"M12 3v12m-5-5 5 5 5-5M4 20h16",
@@ -1422,10 +1424,10 @@ $("models").addEventListener("click",async event=>{
  if(operation==="clone-model"){
   try{cloneState=await api("clone-status");}catch{cloneState=null;}
   if(!cloneState?.engine){$("job-message").textContent="Instala primero el motor de clonación (Model Studio › Clonación).";return;}
-  return runCloneJob("clone-model","Descargar modelo XTTS","Se descargará el modelo XTTS v2 en la carpeta de modelos de este equipo. Revisa la licencia antes de usarlo.");
+  return runCloneJob("clone-model","Descargar modelo NeuTTS","Se descargará el modelo NeuTTS Mini 1 en la carpeta de modelos de este equipo. Revisa la licencia antes de usarlo.");
  }
  if(operation==="clone-remove"){
-  if(!await askConfirmation({title:"Eliminar modelo XTTS",description:"Se eliminará la carpeta models/xtts. Los perfiles de clonación necesitarán descargarlo de nuevo.",accept:"Eliminar"}))return;
+  if(!await askConfirmation({title:"Eliminar modelo NeuTTS",description:"Se eliminará la carpeta models/xtts. Los perfiles de clonación necesitarán descargarlo de nuevo.",accept:"Eliminar"}))return;
   jobActive=true;lockBundle();
   try{await api("manage-models",{operation,consent:true,strict:false});await trackJob();}
   catch(e){jobActive=false;lockBundle();$("job-message").textContent=e.message;}
@@ -1930,7 +1932,7 @@ function stageNeeded(use,part){
 }
 function voiceReady(use){
  const model=info.models.find(m=>m.id===stagesFor(use).voice);
- if(!stageNeeded(use,"voice")||model?.voice!=="xtts"||!missingFor(model,"voice").length)return true;
+ if(!stageNeeded(use,"voice")||model?.voice!=="neutts"&&model?.voice!=="xtts"||!missingFor(model,"voice").length)return true;
 
  $(use==="file"?"file-check":"live-check").querySelector("button")?.focus();
  return false;
@@ -1945,20 +1947,20 @@ function checkProfile(id,use){
   const model=info.models.find(m=>m.id===key);
   const missing=missingFor(model,part);
   if(!missing.length)continue;
-  const clone=part==="voice"&&model?.voice==="xtts";
+  const clone=part==="voice"&&(model?.voice==="neutts"||model?.voice==="xtts");
   next??=clone&&model.missing_packages?.length?"clone":part;
-  issues.push((clone?"XTTS":part==="voice"?"Voz":part==="engine"?"Transcripción":"Traducción")+" · "+
-   missing.map(item=>item==="XTTS"?"modelo":item).join(", "));
+  issues.push((clone?"NeuTTS":part==="voice"?"Voz":part==="engine"?"Transcripción":"Traducción")+" · "+
+   missing.map(item=>item==="NeuTTS"?"modelo":item).join(", "));
  }
  box.hidden=!issues.length;
  box.replaceChildren();
  if(box.hidden)return;
  const text=document.createElement("span");
  text.textContent="Falta completar · "+issues.join(" / ");
- if(issues[0].startsWith("XTTS"))text.textContent+=". Completa Clonación o elige otra voz.";
+ if(issues[0].startsWith("NeuTTS"))text.textContent+=". Completa Clonación o elige otra voz.";
  const action=document.createElement("button");
  action.className="secondary";
- action.textContent=next==="clone"?"Reparar XTTS":"Revisar "+({voice:"síntesis",engine:"transcripción",translation:"traducción"})[next];
+ action.textContent=next==="clone"?"Reparar NeuTTS":"Revisar "+({voice:"síntesis",engine:"transcripción",translation:"traducción"})[next];
  action.onclick=()=>openStage(use,next);
  box.append(text,action);
 }
@@ -2018,4 +2020,4 @@ function initializeProfiles(){
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
  syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
 }
-(async()=>{try{info=requireInfoFields(await api("info"));renderPlatform(info.platform,info.backend);$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}populateProfiles();refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();refreshCloud();refreshServer();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();
+(async()=>{try{info=requireInfoFields(await api("info"));if(info.version){$("app-version").textContent="v"+info.version.replace(/-(\d+)-g[0-9a-f]+$/,"+$1");$("app-version").title=info.version;$("app-version").hidden=false;}renderPlatform(info.platform,info.backend);$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}populateProfiles();refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();refreshCloud();refreshServer();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

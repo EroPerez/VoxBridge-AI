@@ -782,7 +782,7 @@ class StudioTest(unittest.TestCase):
             command = popen.call_args.args[0]
             self.assertEqual(command[1:3], ["-m", "voxbridge.clone_download"])
             self.assertEqual(command[command.index("--target") + 1],
-                             str(Path(tmp) / "models/xtts"))
+                             str(Path(tmp) / "models/neutts"))
 
     def test_reveal_models_opens_the_models_folder(self):
         with tempfile.TemporaryDirectory() as tmp, \

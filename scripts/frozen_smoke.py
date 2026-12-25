@@ -15,7 +15,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--window", action="store_true", help="also load Studio in the native window")
     parser.add_argument("--clone", action="store_true",
-                        help="also import the XTTS clone stack (clone installer variant)")
+                        help="also import the NeuTTS clone stack (clone installer variant)")
     args = parser.parse_args()
     exe = args.binary.resolve()
     with tempfile.TemporaryDirectory(prefix="voxbridge-release-") as directory:

@@ -35,17 +35,22 @@ jobs:
       - name: Fail on any known vulnerability in a locked version
         run: |
           rc=0
+          # CVE-2026-145808 (transformers <5.25, its `serve` command) is accepted:
+          # transformers is only in locks/phoneme.txt, used to create the phoneme
+          # model, and is never shipped or served. Fixing it needs huggingface_hub 2.x.
+          # Remove this when requirements move to transformers>=5.25.
+          IGNORE="--ignore-vuln CVE-2026-145808"
           # --disable-pip audits the exact pins as written: no environment
           # resolution, so platform-specific locks (pyobjc on Linux, torch
           # stacks) never need to build here.
-          pip-audit -r /tmp/audit-bulk.txt --no-deps --disable-pip --desc || rc=1
+          pip-audit -r /tmp/audit-bulk.txt --no-deps --disable-pip --desc $IGNORE || rc=1
           # Packages locked at different versions in different feature locks
           # (torch, onnxruntime, transformers, ...) cannot share one pip
           # resolution; audit each of their pins on its own.
           while read -r pin; do
             echo "auditing $pin"
             printf '%s\n' "$pin" > /tmp/audit-one.txt
-            pip-audit -r /tmp/audit-one.txt --no-deps --disable-pip --desc || rc=1
+            pip-audit -r /tmp/audit-one.txt --no-deps --disable-pip --desc $IGNORE || rc=1
           done < /tmp/audit-multi.txt
           exit $rc
 

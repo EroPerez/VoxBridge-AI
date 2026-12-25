@@ -42,7 +42,7 @@ def main():
     parser.add_argument("--models",action="store_true",help="Explicitly download the local model bundle")
     parser.add_argument("--pronunciation",action="store_true",help="Install optional phoneme ONNX runtime")
     parser.add_argument("--voice-vault",action="store_true",help="Install optional encryption and native keyring")
-    parser.add_argument("--clone",action="store_true",help="Install optional local voice cloning engine (Coqui XTTS)")
+    parser.add_argument("--clone",action="store_true",help="Install optional local voice cloning engine (NeuTTS Mini 1)")
     parser.add_argument("--signaling",action="store_true",help="Install optional mobile WebRTC signaling dependency")
     parser.add_argument("--cloud",action="store_true",help="Install optional cloud provider dependency")
     parser.add_argument("--no-dependencies",action="store_true",help="Only build native adapter and create launcher; no pip downloads")

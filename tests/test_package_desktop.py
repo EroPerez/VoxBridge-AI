@@ -26,9 +26,11 @@ class PackageDesktopTests(unittest.TestCase):
     def test_asset_suffix_validation_allows_empty_and_rejects_bare_words(self):
         cases = ([], False), (["--asset-suffix", "clone"], True), (["--asset-suffix=-clone"], False)
         for extra, bad in cases:
-            with self.subTest(extra=extra):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory:
+                # A missing bundle: a real dist/VoxBridge must never get packaged by a test.
                 proc = subprocess.run([sys.executable, str(ROOT / "scripts/package_desktop.py"),
-                                       "--version", "0.3.0", *extra],
+                                       "--version", "0.3.0", "--bundle", str(Path(directory) / "none"),
+                                       "--output", str(Path(directory) / "out"), *extra],
                                       capture_output=True, text=True)
                 self.assertEqual("Asset suffix must look like -clone" in proc.stderr, bad)
 

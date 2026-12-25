@@ -32,7 +32,7 @@ Install FFmpeg on PATH. Obtain and verify trusted model weights separately (no a
 - Whisper CTranslate2 multilingual model such as Systran/faster-whisper-base; directory contains model.bin, config.json, tokenizer.json.
 - Two OPUS-MT Marian models (EN→ES and ES→EN), converted with ct2-opus-mt-converter --model_dir ORIGINAL --output_dir ct2. Retain source.spm and target.spm for each direction.
 - Piper voice ONNX and adjacent ONNX JSON for each desired language, following https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md. Verify model and package licenses before distribution.
-- Optional speech rate: set `"rate"` (0.5–2.0) in the `tts` section of your profile to time-stretch synthesized speech without changing pitch (FFmpeg atempo). Out-of-range values fail closed and the 60-second output bound applies after stretching; it works for Piper, Flite and XTTS alike.
+- Optional speech rate: set `"rate"` (0.5–2.0) in the `tts` section of your profile to time-stretch synthesized speech without changing pitch (FFmpeg atempo). Out-of-range values fail closed and the 60-second output bound applies after stretching; it works for Piper, Flite and NeuTTS alike.
 Copy configs/local.example.json to a new private configuration file and edit the model paths. Paths are relative to the config file, not current directory. Never commit model weights or personal reference audio.
 ```sh
 python3 -m voxbridge translate --config configs/local.example.json --source es --target en --text "Hoy no tengo bloqueos."
@@ -71,7 +71,7 @@ Measured on the development host (32 cores; whisper-base int8, Marian OPUS-MT in
 
 The remaining floor is inherent to phrase-based interpretation: nothing dispatches until the speaker pauses (or the 4-second segment cap hits), so continuous speech is interpreted phrase by phrase, not word by word. Simultaneous word-level output would need streaming ASR (partial transcription during speech) and remains an open task.
 
-Two diagnostics make the real path visible instead of implied: every phrase's `metrics` event carries `first_audio_ms` (phrase end → first synthesized PCM piece; shown as «Primer audio» in Studio), and the `engine_ready` diagnostic reports `audio_streaming` — true only for a provider that actually streams synthesis (Piper). One-shot voices (Flite, XTTS) say so explicitly, so nobody mistakes block-synthesis latency for streaming.
+Two diagnostics make the real path visible instead of implied: every phrase's `metrics` event carries `first_audio_ms` (phrase end → first synthesized PCM piece; shown as «Primer audio» in Studio), and the `engine_ready` diagnostic reports `audio_streaming` — true only for a provider that actually streams synthesis (Piper, NeuTTS). One-shot voices (Flite) say so explicitly; NeuTTS streams, so nobody mistakes block-synthesis latency for streaming.
 
 ## Hex
 
@@ -95,16 +95,16 @@ python3 -m voxbridge hex-import example.wav
 
 ## Authorized voice cloning
 
-**Desde Studio (recomendado para personas no técnicas):** abre Model Studio → **Clonación de voz**. Ahí puedes (1) instalar el motor de clonación (Coqui TTS) y (2) descargar el modelo XTTS v2 —ambas acciones son explícitas, locales y piden confirmación—, luego elegir tu muestra WAV, marcar la autorización y pulsar **Crear perfil de clonación**. El perfil queda listo y seleccionable como voz.
+**Desde Studio (recomendado para personas no técnicas):** abre Model Studio → **Clonación de voz**. Ahí puedes (1) instalar el motor de clonación (Neuphonic TTS) y (2) descargar el modelo NeuTTS Mini 1 —ambas acciones son explícitas, locales y piden confirmación—, luego elegir tu muestra WAV, marcar la autorización y pulsar **Crear perfil de clonación**. El perfil queda listo y seleccionable como voz.
 
-- Instalador (dependencia): añade `--clone` (`./scripts/install-linux.sh --clone`, `./scripts/install-macos.sh --clone`, o `install-windows.ps1 -Clone`). Instala Coqui, PyTorch, Torchaudio y TorchCodec dentro de `.venv` y comprueba sus importaciones, incluida XTTS, antes de dar la instalación por terminada. Es una descarga pesada.
+- Instalador (dependencia): añade `--clone` (`./scripts/install-linux.sh --clone`, `./scripts/install-macos.sh --clone`, o `install-windows.ps1 -Clone`). Instala NeuTTS (NeuTTS Mini 1, ~130 MB; sin PyTorch ni GPU) dentro de `.venv` y comprueba sus importaciones antes de dar la instalación por terminada.
 - El botón **Instalar motor de clonación** usa las mismas dependencias y comprobaciones. Si una instalación anterior quedó incompleta, vuelve a pulsarlo para repararla. También puedes ejecutar `.venv/bin/python scripts/install_clone.py`; con `--check` solo verifica, sin descargar ni cargar modelos.
-- El paquete instalado (compilado) **no incluye el runtime XTTS**: pip no puede instalar dentro de un binario congelado, así que los botones de clonación quedan deshabilitados con una explicación y la instalación desde código es el camino para clonar. La carpeta `models/` del directorio de datos se crea en el primer arranque, no en la primera descarga.
-- Existe una **variante de instalador con clonación** (`voxbridge-…-linux-x64-clone.rpm`, `voxbridge-setup-…-windows-x64-clone.exe`, `voxbridge-…-macos-arm64-clone.dmg`; se publica en cada release y también con `clone_runtime` en ejecuciones manuales del workflow): empaqueta torch+Coqui en el propio instalador; el modelo XTTS v2 se descarga igual bajo demanda tras revisar su licencia.
-- El modelo XTTS se descarga bajo `models/xtts/` (fijado a una revisión concreta) solo cuando lo pides; revisa la licencia del modelo (Coqui CPML) antes de usarlo.
+- El paquete instalado (compilado) **no incluye el runtime NeuTTS**: pip no puede instalar dentro de un binario congelado, así que los botones de clonación quedan deshabilitados con una explicación y la instalación desde código es el camino para clonar. La carpeta `models/` del directorio de datos se crea en el primer arranque, no en la primera descarga.
+- Existe una **variante de instalador con clonación** (`voxbridge-…-linux-x64-clone.rpm`, `voxbridge-setup-…-windows-x64-clone.exe`, `voxbridge-…-macos-arm64-clone.dmg`; se publica en cada release y también con `clone_runtime` en ejecuciones manuales del workflow): empaqueta NeuTTS y su runtime nativo en el propio instalador; el modelo NeuTTS Mini 1 se descarga igual bajo demanda tras revisar su licencia.
+- El modelo NeuTTS Mini 1 se descarga bajo `models/neutts/` (repo gated en Hugging Face: acepta sus términos y usa `HF_TOKEN`) solo cuando lo pides; revisa la licencia (NeuTTS Open License 1.1) antes de usarlo. La clonación además necesita la transcripción exacta de la muestra.
 - La muestra es **tu voz** o una voz con autorización explícita; se referencia en su ruta local (no se sube ni se copia). Confirma el consentimiento en la app; el motor falla cerrado si falta.
 
-**Manual (avanzado):** instala el motor con `.venv/bin/python scripts/install_clone.py` y los archivos del modelo XTTS v2 según la doc oficial, copia `configs/voice-clone.example.json` a un config propio, ajusta rutas y pon `"consent": "own_or_authorized_voice"`. CPU puede ser lento para llamadas en vivo.
+**Manual (avanzado):** instala el motor con `.venv/bin/python scripts/install_clone.py` y los archivos del modelo NeuTTS Mini 1 según la doc oficial, copia `configs/voice-clone.example.json` a un config propio, ajusta rutas y pon `"consent": "own_or_authorized_voice"`. CPU puede ser lento para llamadas en vivo.
 
 ## Opt-in encrypted meeting history
 Audio is never recorded. With explicit consent, VoxBridge can keep a local, encrypted transcript history of meetings (bilingual captions) with a configurable retention period. Enroll first; this generates a random key stored in the native OS credential vault (Keychain, Secret Service/KWallet, Windows Credential Manager) and creates the database under the VoxBridge data directory:
@@ -183,7 +183,7 @@ References:
 - https://opennmt.net/CTranslate2/guides/opus_mt.html
 - https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md
 - https://github.com/anomalyco/hex/blob/dev/docs/streams.md
-- https://github.com/idiap/coqui-ai-TTS
+- https://github.com/idiap/neuphonic/neutts
 
 ### Explicit model bundle installer
 For easier initial setup, use the separate download command (requires Internet and sufficient disk/RAM):
@@ -304,7 +304,7 @@ Open Studio's **Practicar pronunciación** screen and select the `flite-en`
 profile. With FFmpeg built with Flite, enter an English phrase; the local
 backend returns a WAV that can be played directly in the browser. Text is
 passed via stdin, not command-line arguments, and no persistent WAV is
-created by the backend. Installed Piper/authorized XTTS profiles can be
+created by the backend. Installed Piper/authorized NeuTTS profiles can be
 selected for other supported voices. This is pronunciation reference
 synthesis, not scoring or phoneme-level error detection.
 
@@ -377,7 +377,7 @@ local models. It is always explicit and never silent:
 
 * Elige llamadas, contenido o archivos. Elige por separado transcripción,
   traducción y voz. La clonación reemplaza la voz y sigue exigiendo
-  un perfil XTTS autorizado. El selector de Configuración restablece las
+  un perfil NeuTTS autorizado. El selector de Configuración restablece las
   tres etapas juntas para el modo activo.
 * Rápido, equilibrado y calidad ajustan la búsqueda de Whisper y OPUS-MT
   a 1/1, 1/2 y 4/4 candidatos respectivamente. Elige claro, oscuro o sistema
@@ -403,7 +403,7 @@ local models. It is always explicit and never silent:
   utiliza la combinación seleccionada de Whisper, OPUS-MT y Piper, una frase
   sintética y el ajuste de rendimiento elegido. Muestra los tiempos de carga
   y de cada dirección. Solo coincide con los mismos motores y rendimiento.
-  La prueba se desactiva con Hex, XTTS, nube y aislamiento de red estricto.
+  La prueba se desactiva con Hex, NeuTTS, nube y aislamiento de red estricto.
   No mide la calidad de la traducción ni utiliza el micrófono. Durante una
   operación no se puede iniciar una sesión. El procesamiento de Hex depende
   del modelo activo en la aplicación Hex y de su API local de streaming.

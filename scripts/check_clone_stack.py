@@ -1,6 +1,6 @@
-"""Import the whole XTTS clone stack inside a frozen binary.
+"""Import the whole NeuTTS clone stack inside a frozen binary.
 
-The clone installer variant bundles torch/Coqui; packaging gaps in the frozen
+The clone installer variant bundles NeuTTS; packaging gaps in the frozen
 bundle (partial directories the import system reads as namespace packages)
 only surface at runtime. This check runs through the --vb-run dispatch so CI
 exercises the actual executable, never the build environment.
@@ -10,14 +10,19 @@ import sys
 
 
 def main():
-    for module in ("numpy", "packaging.version", "certifi", "regex", "soundfile",
-                   "monotonic_alignment_search", "sympy", "networkx", "filelock",
-                   "jinja2", "transformers", "torch", "torchaudio", "torchcodec",
-                   "librosa", "TTS.api"):
+    for module in ("neutts", "numpy", "soundfile", "huggingface_hub", "filelock"):
         importlib.import_module(module)
-    import numpy
-    import torch
-    print("Clone runtime imports OK (numpy %s, torch %s)" % (numpy.__version__, torch.__version__))
+    import neutts
+    from importlib.metadata import version
+    print("Clone runtime imports OK (neutts %s)" % version("neutts"))
+    if len(sys.argv) > 1:  # optional: synthesize with a clone profile inside the binary
+        from pathlib import Path
+        from voxbridge.providers import load_config, VoiceClone
+        cfg, base = load_config(Path(sys.argv[1]))
+        voice = VoiceClone(cfg["tts"], base)
+        for language, text in (("es", "Hola, ¿cómo estás hoy?"), ("en", "Hello there.")):
+            chunks = list(voice.speak_stream(text, language))
+            print("synth", language, len(chunks), sum(map(len, chunks)), flush=True)
     return 0
 
 

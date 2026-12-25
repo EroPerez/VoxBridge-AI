@@ -18,7 +18,7 @@ Usage: .\scripts\install-windows.ps1 [-SystemDeps] [-Models] [-Pronunciation]
        [-VoiceVault] [-Clone] [-Cloud] [-Signaling] [-NoDependencies] [-Python PATH]
 -SystemDeps      Explicitly install Python 3.12, FFmpeg and Visual Studio C++ Build Tools via winget.
 -Models          Download/verify local model weights and run model smoke.
--Clone           Install the local voice-cloning engine (Coqui XTTS, heavy).
+-Clone           Install the local voice-cloning engine (NeuTTS Mini 1, ligero).
 -NoDependencies  Compile and create launcher only, no pip/model downloads.
 After installation: .\VoxBridge.cmd
 '@

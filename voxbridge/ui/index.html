@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VoxBridge Studio</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/app.css"><script defer src="/path-picker.js"></script><script defer src="/app.js"></script></head>
 <body><div class="shell">
-<aside class="sidebar"><div class="brand"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div><div>voxbridge<span>STUDIO</span></div></div><div class="nav-caption">ESPACIO DE TRABAJO</div>
+<aside class="sidebar"><div class="brand"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div><div>voxbridge<span>STUDIO</span><small id="app-version" hidden></small></div></div><div class="nav-caption">ESPACIO DE TRABAJO</div>
 <nav aria-label="Secciones"><button class="nav active" aria-current="page" data-tab="live"><span>◉</span><b>Conversación en vivo</b><em>En vivo</em></button><button class="nav" data-tab="practice"><span>♫</span><b>Practicar pronunciación</b><em>Práctica</em></button><button class="nav" data-tab="files"><span>▤</span><b>Archivos de audio</b><em>Archivos</em></button><button class="nav" data-tab="models"><span>◈</span><b>Model Studio</b><em>Modelos</em></button><button class="nav" data-tab="hex"><span>⬡</span><b>Integración Hex</b><em>Hex</em></button><button class="nav" data-tab="settings"><span>⚙</span><b>Configuración</b><em>Ajustes</em></button></nav>
 <div class="side-bottom"><div class="privacy"><div class="privacy-icon">◆</div><div><strong>Privacidad primero</strong><small>Sin grabación automática</small></div></div><p>VoxBridge AI · Studio</p></div></aside>
 <main><header><div><h1 id="page-title">Conversación en vivo</h1><p id="page-description">Habla con naturalidad, sin barreras de idioma.</p></div><div class="header-status"><div class="status-pill" role="status"><span id="status-dot"></span><span id="status-text">Sin sesión</span></div><span id="rec-dot" class="rec-indicator" role="status" hidden>● GRABANDO</span><button id="global-stop" class="danger" hidden title="Detener la sesión · atajo: Esc" aria-keyshortcuts="Escape">■ Detener <kbd>Esc</kbd></button><div class="theme-switch" role="group" aria-label="Tema"><button type="button" data-theme="light" aria-pressed="false" aria-label="Tema claro" title="Tema claro">☀</button><button type="button" data-theme="dark" aria-pressed="true" aria-label="Tema oscuro" title="Tema oscuro">☾</button><button type="button" data-theme="system" aria-pressed="false" aria-label="Tema del sistema" title="Tema del sistema">◐</button></div></div></header>
@@ -207,7 +207,7 @@
     <p id="clone-status" role="status" aria-live="polite"></p>
     <div class="clone-actions">
      <button type="button" id="clone-install-engine" class="secondary">Instalar motor de clonación</button>
-     <button type="button" id="clone-install-model" class="secondary">Descargar modelo XTTS</button>
+     <button type="button" id="clone-install-model" class="secondary">Descargar modelo de clonación</button>
     </div>
     <div id="clone-job" class="clone-job" hidden>
      <progress id="clone-job-bar" aria-label="Progreso de la descarga"></progress>
@@ -243,6 +243,8 @@
     <h5 id="clone-step3"><span class="clone-num" aria-hidden="true">3</span>Perfil</h5>
     <label for="clone-name">Nombre del perfil</label>
     <input id="clone-name" placeholder="Mi voz">
+    <label for="clone-transcript">Transcripción exacta de la muestra</label>
+    <textarea id="clone-transcript" rows="3" maxlength="2000" placeholder="Escribe exactamente lo que se dice en la grabación; la clonación de NeuTTS la necesita."></textarea>
     <label class="consent-check clone-consent"><input type="checkbox" id="clone-consent"><span>Confirmo que esta muestra es de mi voz o que tengo autorización explícita para usarla, y avisaré a los participantes de que la voz es generada.</span></label>
     <div class="clone-actions">
      <button type="button" id="clone-create" class="primary">Crear perfil de clonación</button>
@@ -303,7 +305,7 @@
    <dl id="current-profile"></dl>
    <button id="settings-models" class="secondary">Ajustar en Model Studio →</button>
    <details class="help"><summary>¿Qué es un perfil de modelos?</summary>
-    <p>Agrupa transcripción, traducción y voz. En Model Studio puedes cambiar cada motor por separado. No se descargan modelos durante una sesión. La clonación con XTTS requiere una muestra propia o autorizada.</p>
+    <p>Agrupa transcripción, traducción y voz. En Model Studio puedes cambiar cada motor por separado. No se descargan modelos durante una sesión. La clonación con NeuTTS requiere una muestra propia o autorizada y su transcripción exacta.</p>
     <a href="https://github.com/EroPerez/VoxBridge-AI/blob/main/docs/user-guide.md">Consultar la guía de uso</a>
    </details>
   </article>
