@@ -528,5 +528,102 @@ class StudioRecordingTest(unittest.TestCase):
             worker.join()
 
 
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class StudioHistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.ring = FakeRing()
+        self.ring.set_password(SERVICE, "test-profile", PASSPHRASE)
+        store = HistoryStore(self.db, PASSPHRASE)
+        self.session_id = store.add_session("es", "en", [
+            {"channel": 0, "original": "Hola presupuesto", "translated": "Hello budget",
+             "time": "2026-12-26T10:00:00+00:00"},
+            {"channel": 1, "original": "Gracias", "translated": "Thanks"}])
+        store.close()
+        self.server = Server()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        self.server.server_close()
+
+    def call(self, action, payload, token=None):
+        request = Request(self.server.origin + "/api/" + action,
+                          headers={"X-VoxBridge-Token": token or self.server.token,
+                                   "Content-Type": "application/json",
+                                   "Origin": self.server.origin},
+                          data=json.dumps(payload).encode())
+        return urlopen(request, timeout=5)
+
+    def serve(self, body, db=None):
+        worker = threading.Thread(target=self.server.serve_forever, daemon=True)
+        with patch("voxbridge.voice_vault.trusted_keyring", return_value=self.ring), \
+             patch("voxbridge.history.default_db", return_value=db or self.db):
+            worker.start()
+            try:
+                body()
+            finally:
+                self.server.shutdown()
+                worker.join()
+
+    def test_list_get_search_export_delete(self):
+        def run():
+            listing = json.loads(self.call("history-list", {"profile": "test-profile"}).read())
+            self.assertEqual(listing["sessions"][0]["segments"], 2)
+            meeting = json.loads(self.call("history-get",
+                                           {"profile": "test-profile", "session": self.session_id}).read())
+            self.assertEqual(meeting["session"]["segments"][0]["original"], "Hola presupuesto")
+            found = json.loads(self.call("history-search",
+                                         {"profile": "test-profile", "term": "presupuesto"}).read())
+            self.assertEqual(found["meetings"][0]["session"], self.session_id)
+            exported = json.loads(self.call("history-export", {"profile": "test-profile",
+                                           "session": self.session_id, "format": "srt"}).read())
+            self.assertEqual(exported["filename"], "voxbridge-reunion-%d.srt" % self.session_id)
+            self.assertIn("00:00:00,000", exported["content"])
+            self.assertIn("Hola presupuesto", exported["content"])
+            deleted = json.loads(self.call("history-delete",
+                                           {"profile": "test-profile", "session": self.session_id}).read())
+            self.assertTrue(deleted["ok"])
+            listing = json.loads(self.call("history-list", {"profile": "test-profile"}).read())
+            self.assertEqual(listing["sessions"], [])
+        self.serve(run)
+
+    def test_endpoints_fail_closed(self):
+        def run():
+            cases = [
+                ("history-list", {"profile": "mal perfil!"}),
+                ("history-get", {"profile": "desconocido", "session": self.session_id}),
+                ("history-get", {"profile": "test-profile", "session": "1"}),
+                ("history-search", {"profile": "test-profile", "term": ""}),
+                ("history-export", {"profile": "test-profile", "session": self.session_id,
+                                    "format": "pdf"}),
+            ]
+            for action, payload in cases:
+                with self.assertRaises(HTTPError) as context:
+                    self.call(action, payload)
+                self.assertEqual(context.exception.code, 400, action)
+                json.loads(context.exception.read())["error"]
+            with self.assertRaises(HTTPError) as context:
+                self.call("history-list", {"profile": "test-profile"}, token="wrong-token")
+            self.assertEqual(context.exception.code, 403)
+            # An unknown profile is guided to enrollment, never to transcript access.
+            with self.assertRaises(HTTPError) as context:
+                self.call("history-get", {"profile": "desconocido", "session": 1})
+            self.assertIn("enroll", json.loads(context.exception.read())["error"])
+        self.serve(run)
+
+    def test_missing_history_guides_to_enrollment(self):
+        missing = Path(self.tmp.name) / "absent.sqlite"
+
+        def run():
+            listing = json.loads(self.call("history-list", {"profile": "test-profile"}).read())
+            self.assertEqual(listing["sessions"], [])
+            with self.assertRaises(HTTPError) as context:
+                self.call("history-get", {"profile": "test-profile", "session": 1})
+            self.assertEqual(context.exception.code, 400)
+            self.assertIn("historial", json.loads(context.exception.read())["error"])
+        self.serve(run, db=missing)
+
+
 if __name__ == "__main__":
     unittest.main()

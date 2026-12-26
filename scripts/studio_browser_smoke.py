@@ -319,7 +319,9 @@ def main(screenshots=None):
             mobile.goto(url)
             wait_for(mobile, "document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            assert mobile.locator(".sidebar").bounding_box()["height"] < 160
+            # Compact mobile header: 7 tab cells in 3 columns still keep the
+            # sidebar short (was <160 with six tabs, before the history tab).
+            assert mobile.locator(".sidebar").bounding_box()["height"] < 200
             assert mobile.locator("#start").bounding_box()["y"] < mobile.locator(".transcript").bounding_box()["y"]
             capture(mobile,"06-narrow")
             for tab in ("settings", "files", "hex", "practice", "live"):

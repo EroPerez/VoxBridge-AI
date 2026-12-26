@@ -78,3 +78,12 @@ These entries describe earlier runs in their original environments. For the curr
 - Verified CLI demo output for all four formats from a synthetic encrypted session; subtitle timestamps derive from recorded segment times, and segments without timestamps are placed after the previous cue with a text-length estimate (15 chars/s, clamped 2–60 s).
 - Export writes with exclusive creation (never overwrites) and prints only a bounded summary (path, format, session, segment count); transcript contents never reach the terminal.
 - Still pending: Studio history browser and UI export; per-speaker exports depend on diarization (backlog F2-03).
+
+## History search, batch import, AI summaries and the Studio history tab (2026-12-26)
+
+- `voxbridge.history search` decrypts sessions one at a time in memory, matches case-insensitively in original and translated text, and returns bounded per-session excerpts (max 50 matches, 160 chars); locked stores refuse it and no plaintext index is written.
+- `voxbridge.history import --input` now accepts batches of up to 50 recordings; providers load once, failures stay isolated per file as JSON-line results and the command exits non-zero on any failure.
+- `voxbridge.summarize` renders an unlocked session to a model: loopback OpenAI-compatible endpoints (Ollama, LM Studio) are local by default, any other endpoint requires `--allow-cloud` plus a vendor-bound API key; prompts are customizable per profile, the 100k-char transcript cap and the output path are checked before the model call, and provider failures fail closed without touching the stored meeting. 12 tests in `tests/test_summarize.py`.
+- Studio gained a "Historial de reuniones" tab: metadata-only listings without a key, transcripts only through the unlocked store, in-tab search and txt/md/srt/vtt downloads rendered server-side through the same `history_export` contract; delete asks for confirmation. Five HTTP contract tests cover list/get/search/export/delete, fail-closed validation and the 403 path.
+- Browser-verified this session with headless Chromium (real Studio server): tab switch, list, open transcript, search findings, light theme and 390 px mobile with no console errors and no horizontal overflow; the repo smoke suite passes with the compact-mobile-header threshold updated for the seventh tab (sidebar 197 px). Full suite: 477 tests passed.
+- Still pending: watched folders (F5-07), diarization (F2-03) and optional YouTube/URL transcription (F5-08).

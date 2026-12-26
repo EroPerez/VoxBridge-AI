@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const token = location.hash.slice(1) || sessionStorage.getItem("voxbridge-token") || "";
 if (location.hash) { sessionStorage.setItem("voxbridge-token", token); history.replaceState(null, "", "/"); }
-const names = {models:["Model Studio","Perfiles de voz y traducción"],live:["Conversación en vivo","Habla con naturalidad, sin barreras de idioma."],practice:["Practicar pronunciación","Escucha una voz local y practica tus frases."],files:["Archivos de audio","Traduce y sintetiza audio desde tu equipo."],hex:["Integración Hex","Conecta tu motor de reconocimiento local."],settings:["Configuración","Controla los modelos y la privacidad."]};
+const names = {models:["Model Studio","Perfiles de voz y traducción"],live:["Conversación en vivo","Habla con naturalidad, sin barreras de idioma."],practice:["Practicar pronunciación","Escucha una voz local y practica tus frases."],files:["Archivos de audio","Traduce y sintetiza audio desde tu equipo."],history:["Historial de reuniones","Relee, busca y exporta tus reuniones cifradas."],hex:["Integración Hex","Conecta tu motor de reconocimiento local."],settings:["Configuración","Controla los modelos y la privacidad."]};
 let info = null, lastEvents = [], lastState = null, polling = false, sessionBusy=false, activeEndpoints={}, announcedCaption=null;
 function showError(message) { document.querySelector(".diagnostics").classList.toggle("has-error",!!message); $("error").textContent=message; $("error").hidden=!message; $("diag-error").textContent=message; $("diag-error").hidden=!message; }
 async function api(path, body) {
@@ -1868,6 +1868,116 @@ $("history-enroll").onclick=async()=>{
   await api("history-enroll",{profile});
   status.textContent="Perfil creado. La clave vive en el almacén seguro del sistema.";
  }catch(e){status.textContent="No se pudo crear: "+e.message;}
+};
+// Historial de reuniones: listado de metadatos, transcripciones solo en memoria.
+let historySession=null;
+function historyStatus(message){const status=$("history-status");status.textContent=message||"";status.hidden=!message;}
+function historyProfile(){const profile=value("history-profile-input").trim();if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){historyStatus("Indica un nombre de perfil válido (letras, números, - o _).");return null;}return profile;}
+function fmtWhen(iso){const date=new Date(iso);return isNaN(date)?"—":date.toLocaleString();}
+function historyRow(title,detail,buttons){
+ const row=document.createElement("div");row.className="history-row";
+ const info=document.createElement("div");
+ const heading=document.createElement("strong");heading.textContent=title;
+ const text=document.createElement("span");text.textContent=detail;
+ info.append(heading,text);
+ const actions=document.createElement("div");actions.className="history-row-actions";
+ for(const button of buttons)actions.append(button);
+ row.append(info,actions);
+ return row;
+}
+function historyButton(text,className,key,id){
+ const button=document.createElement("button");
+ button.className=className;button.type="button";button.textContent=text;button.dataset[key]=id;
+ return button;
+}
+function renderHistorySessions(sessions){
+ const box=$("history-sessions");box.textContent="";
+ for(const session of sessions){
+  box.append(historyRow(`Reunión #${session.id} · ${session.source}→${session.target} · ${session.segments} frases`,
+   `${fmtWhen(session.created)} · caduca ${fmtWhen(session.expires)}`,
+   [historyButton("Ver","secondary","historyView",session.id),
+    historyButton("Eliminar","danger","historyDelete",session.id)]));
+ }
+ box.hidden=!sessions.length;
+}
+async function refreshHistory(){
+ const profile=historyProfile();if(profile===null)return;
+ historyStatus("");
+ try{
+  const data=await api("history-list",{profile});
+  renderHistorySessions(data.sessions);
+  $("history-findings").hidden=true;$("history-findings").textContent="";
+  $("history-search").disabled=!data.sessions.length;
+  if(!data.sessions.length)historyStatus("Aún no hay reuniones guardadas. Activa la grabación del historial al iniciar una sesión o importa una grabación desde la terminal.");
+ }catch(e){historyStatus("No se pudo abrir el historial: "+e.message);}
+}
+async function openHistorySession(id){
+ const profile=historyProfile();if(profile===null)return;
+ try{
+  const data=await api("history-get",{profile,session:id});
+  const session=data.session;historySession=session;
+  $("history-reader").hidden=false;
+  $("history-reader-id").textContent="#"+session.id;
+  $("history-reader-meta").textContent=`${fmtWhen(session.created)} · ${session.source}→${session.target} · ${session.segments.length} frases · caduca ${fmtWhen(session.expires)}`;
+  const box=$("history-transcript");box.textContent="";
+  for(const segment of session.segments){
+   const row=document.createElement("div");row.className="utterance";
+   const title=document.createElement("strong");title.textContent=segment.channel===0?"TÚ":"INTERLOCUTOR";
+   const time=document.createElement("time");
+   if(segment.time){const date=new Date(segment.time);if(!isNaN(date))time.textContent=date.toLocaleTimeString();}
+   const original=document.createElement("p");original.textContent=segment.original;
+   row.append(title,time,original);
+   if(segment.translated&&segment.translated!==segment.original){const translation=document.createElement("small");translation.textContent=segment.translated;row.append(translation);}
+   box.append(row);
+  }
+  $("history-download-status").textContent="";
+  $("history-reader").scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(e){historyStatus("No se pudo abrir la reunión: "+e.message);}
+}
+for(const container of [$("history-sessions"),$("history-findings")])container.addEventListener("click",async ev=>{
+ const view=ev.target.closest("[data-history-view]");
+ if(view){await openHistorySession(Number(view.dataset.historyView));return;}
+ const remove=ev.target.closest("[data-history-delete]");
+ if(!remove)return;
+ const id=Number(remove.dataset.historyDelete);
+ if(!await askConfirmation({title:"Eliminar reunión",description:"Se borrará la reunión cifrada de este historial. Las grabaciones originales de tu aplicación de reuniones quedan fuera de VoxBridge y no se tocan.",summary:[["Reunión","#"+id]],privacyTitle:"Acción local e irreversible",privacyText:"El borrado ocurre en tu equipo y VoxBridge no puede deshacerlo.",accept:"Eliminar"}))return;
+ const profile=historyProfile();if(profile===null)return;
+ try{
+  await api("history-delete",{profile,session:id});
+  await refreshHistory();
+ }catch(e){historyStatus("No se pudo eliminar: "+e.message);}
+});
+$("history-open").onclick=refreshHistory;
+$("history-close").onclick=()=>{historySession=null;$("history-reader").hidden=true;$("history-transcript").textContent="";$("history-download-status").textContent="";};
+$("history-search").onclick=async()=>{
+ const profile=historyProfile();if(profile===null)return;
+ const term=value("history-term").trim();
+ if(!term){historyStatus("Escribe un término de búsqueda (1-120 caracteres).");return;}
+ historyStatus("");
+ try{
+  const data=await api("history-search",{profile,term});
+  const box=$("history-findings");box.textContent="";
+  if(!data.meetings.length){box.hidden=true;historyStatus(`Sin resultados para «${term}».`);return;}
+  historyStatus(`Resultados de «${term}» en el historial:`);
+  for(const meeting of data.meetings)for(const match of meeting.matches){
+   box.append(historyRow(`Reunión #${meeting.session} · frase ${match.segment+1} · ${match.language}`,match.excerpt,
+    [historyButton("Abrir","secondary","historyView",meeting.session)]));
+  }
+  box.hidden=false;
+ }catch(e){historyStatus("La búsqueda falló: "+e.message);}
+};
+$("history-download").onclick=async()=>{
+ if(!historySession)return;
+ const profile=historyProfile();if(profile===null)return;
+ const format=value("history-format");
+ const filename=`voxbridge-reunion-${historySession.id}.${format}`;
+ if(!await askConfirmation({title:"Exportar transcripción",description:"Se descargará una copia de esta reunión del historial cifrado.",summary:[["Formato",format.toUpperCase()],["Archivo",filename]],privacyTitle:"Archivo local",privacyText:"La copia permanecerá en tu equipo hasta que decidas eliminarla o compartirla.",accept:"Descargar"}))return;
+ try{
+  const data=await api("history-export",{profile,session:historySession.id,format,mono:$("history-mono").checked});
+  const url=URL.createObjectURL(new Blob([data.content],{type:"text/plain;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download=data.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $("history-download-status").textContent="Descarga lista.";
+ }catch(e){$("history-download-status").textContent="No se pudo exportar: "+e.message;}
 };
 $("models-reveal").onclick=async()=>{
  const status=$("models-reveal-status");

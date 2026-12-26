@@ -282,9 +282,10 @@
       "unlocked meetings export from the CLI to txt, md, srt and vtt",
       "bilingual output keeps original and translation; --mono exports original only",
       "subtitle timing uses recorded timestamps; segments without timestamps get documented estimates",
-      "export never overwrites an existing file and prints no transcript contents"
+      "export never overwrites an existing file and prints no transcript contents",
+      "Studio browses history and exports from the UI"
     ],
-    "notes": "Inspired by the MacWhisper feature review (2026-12-26): rich export was the clearest gap while history only left as JSON. voxbridge/history_export.py renders an unlocked session; CLI 'python -m voxbridge.history export --session N --format ... --output ...' landed with 4 new tests (15 in test_history.py). Exclusive-create write and summary-only stdout keep the sealed-store and no-terminal-leak guarantees. Remaining: Studio history browser + export button; .docx/.pdf deferred until a dependency is justified."
+    "notes": "Inspired by the MacWhisper feature review (2026-12-26): rich export was the clearest gap while history only left as JSON. CLI ('voxbridge.history export') landed first with voxbridge/history_export.py; the Studio 'Historial de reuniones' tab now lists sessions, opens transcripts, searches and downloads txt/md/srt/vtt through authenticated loopback endpoints (metadata listings need no key; transcripts only through the unlocked store). Exclusive-create writes and summary-only stdout keep the sealed-store guarantees. .docx/.pdf deferred until a dependency is justified."
   },
   {
     "id": "F3-03",
@@ -356,9 +357,10 @@
     ],
     "done": [
       "search decrypts sessions in memory only; no plaintext index on disk",
-      "listings and results stay bounded; metadata-only until unlocked"
+      "listings and results stay bounded; metadata-only until unlocked",
+      "CLI and Studio surfaces share the same contract tests"
     ],
-    "notes": "MacWhisper transcript search, CLI implemented: HistoryStore.search decrypts sessions one at a time in memory with bounded match lists (max 50/session) and 160-char excerpts; locked stores refuse search; no plaintext index is ever written. Studio surface still pending (shares the store contract). 4 new tests in test_history.py."
+    "notes": "MacWhisper transcript search, CLI and Studio implemented: HistoryStore.search decrypts sessions one at a time in memory with bounded match lists (max 50/session) and 160-char excerpts; locked stores refuse search; no plaintext index is ever written. The Studio tab reuses the same store contract with HTTP tests."
   },
   {
     "id": "F5-07",

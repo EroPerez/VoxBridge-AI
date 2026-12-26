@@ -383,6 +383,53 @@ def cloud_state():
     return {**{field: cfg[field] for field in CLOUD_FIELDS}, "key_source": source}
 
 
+HISTORY_VIEW_LIMIT = 1000  # segments rendered in the browser; longer meetings are exported
+
+
+def history_action(action, data):
+    """History endpoints for Studio: metadata lists without a key, transcripts only
+    through the unlocked store, and every response bounded like the CLI contracts."""
+    from .history import HistoryStore, default_db, unlock_passphrase
+    from .history_export import FORMATS, format_session
+    if not isinstance(data, dict):
+        raise ValueError("Solicitud no válida")
+    profile = data.get("profile")
+    if not isinstance(profile, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", profile):
+        raise ValueError("Indica un nombre de perfil válido (letras, números, - o _).")
+    db = default_db()
+    if action == "history-list":
+        # Listings stay metadata-only, exactly like a locked store's CLI list.
+        return {"sessions": HistoryStore(db).list_sessions() if db.is_file() else []}
+    if action != "history-search":
+        session = data.get("session")
+        if not isinstance(session, int) or isinstance(session, bool) or session < 1:
+            raise ValueError("Selecciona una reunión válida.")
+    if not db.is_file():
+        raise ValueError("Aún no hay historial; crea un perfil de historial primero.")
+    if action == "history-delete":
+        HistoryStore(db).delete_session(session)
+        return {"ok": True}
+    store = HistoryStore(db, unlock_passphrase(profile=profile))
+    try:
+        if action == "history-search":
+            term = data.get("term")
+            if not isinstance(term, str) or not 1 <= len(term.strip()) <= 120:
+                raise ValueError("Indica un término de búsqueda (1-120 caracteres).")
+            return {"meetings": store.search(term)}
+        meeting = store.get_session(session)
+        if action == "history-get":
+            if len(meeting["segments"]) > HISTORY_VIEW_LIMIT:
+                raise ValueError("La reunión es demasiado larga para verla aquí; expórtala en su lugar.")
+            return {"session": meeting}
+        fmt = data.get("format")
+        if fmt not in FORMATS:
+            raise ValueError("Formato no válido.")
+        content = format_session(meeting, fmt, mono=bool(data.get("mono")))
+        return {"filename": "voxbridge-reunion-%d.%s" % (session, fmt), "content": content}
+    finally:
+        store.close()
+
+
 def test_cloud_connection(data):
     """Check only the saved catalog. Never forward credentials through redirects."""
     if data.get("cloud") is not True or data.get("strict") is not False:
@@ -1777,6 +1824,9 @@ class Handler(BaseHTTPRequestHandler):
                 from .history import enroll as enroll_history, default_db as history_db
                 enroll_history(history_db(), profile)
                 return self.reply(200, {"ok": True})
+            if action in ("history-list", "history-get", "history-search",
+                          "history-export", "history-delete"):
+                return self.reply(200, history_action(action, data))
             if action in ("cloud-key", "cloud-key-remove"):
                 from .voice_vault import trusted_keyring
                 cfg = dict(CLOUD_DEFAULTS)
