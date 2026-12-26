@@ -70,3 +70,11 @@ These entries describe earlier runs in their original environments. For the curr
 - Voice vault enrollment with a real keyring profile sealed a 3-second synthetic WAV (96,044 bytes); unsealing via the vault-stored secret recovered the exact RIFF audio.
 - Cleanup verified: both keyring entries deleted (confirmed absent) and the database/temporary files removed; nothing persists on the host.
 - Still pending: Studio live-call recording with real audio and model-loaded ASR on target hosts. Transcripts used here are synthetic.
+
+## Meeting transcript exports (2026-12-26)
+
+- Added `voxbridge.history export` (formats: txt, md, srt, vtt; `--mono` for original-only) rendering an unlocked session through the new `voxbridge/history_export.py`.
+- 15 `tests/test_history.py` tests passed on this host (11 existing plus 4 new export tests): bilingual/plain/Markdown/subtitle rendering, fallback cue timing for segments without timestamps, empty-session exports, CLI overwrite refusal and locked-store refusal.
+- Verified CLI demo output for all four formats from a synthetic encrypted session; subtitle timestamps derive from recorded segment times, and segments without timestamps are placed after the previous cue with a text-length estimate (15 chars/s, clamped 2–60 s).
+- Export writes with exclusive creation (never overwrites) and prints only a bounded summary (path, format, session, segment count); transcript contents never reach the terminal.
+- Still pending: Studio history browser and UI export; per-speaker exports depend on diarization (backlog F2-03).

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from voxbridge.history import HistoryStore, main, seal, unseal, unlock_passphrase, SERVICE
+from voxbridge.history_export import format_session
 from voxbridge.mcp import TOOLS, handle
 from voxbridge.studio import Server, Session
 
@@ -165,6 +166,85 @@ class HistoryStoreTest(unittest.TestCase):
         with patch("voxbridge.history.data_root", return_value=Path(self.tmp.name) / "empty"), \
              contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(main(["list"]), 1)
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class HistoryExportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.store = HistoryStore(self.db, PASSPHRASE)
+        self.session_id = self.store.add_session(
+            "es", "en",
+            [{"channel": 0, "original": "Hola", "translated": "Hello",
+              "time": "2026-12-26T10:00:00+00:00"},
+             {"channel": 1, "original": "Mundo", "translated": "World",
+              "time": "2026-12-26T10:00:05+00:00"},
+             {"channel": 0, "original": "Adiós", "translated": "Goodbye"}],
+            started=datetime(2026, 12, 26, 10, tzinfo=timezone.utc))
+        self.session = self.store.get_session(self.session_id)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_text_and_markdown(self):
+        txt = format_session(self.session, "txt")
+        self.assertIn("VoxBridge meeting #", txt)
+        self.assertIn("es -> en", txt)
+        self.assertIn("[00:00:00] You\nHola\nHello", txt)
+        self.assertIn("[00:00:05] Them\nMundo\nWorld", txt)
+        # The segment without timestamp follows the previous cue estimate (2 s).
+        self.assertIn("[00:00:07] You\nAdiós\nGoodbye", txt)
+        md = format_session(self.session, "md")
+        self.assertIn("# VoxBridge meeting", md)
+        self.assertIn("## [00:00:00] You", md)
+        self.assertIn("*Hello*", md)
+        mono = format_session(self.session, "txt", mono=True)
+        self.assertNotIn("Hello", mono)
+        self.assertNotIn("World", mono)
+        self.assertIn("Adiós", mono)
+
+    def test_subtitles(self):
+        srt = format_session(self.session, "srt")
+        self.assertIn("1\n00:00:00,000 --> 00:00:05,000\nHola\nHello", srt)
+        self.assertIn("00:00:05,000 --> 00:00:07,000", srt)
+        self.assertIn("00:00:07,000 --> 00:00:09,000\nAdiós\nGoodbye", srt)
+        vtt = format_session(self.session, "vtt")
+        self.assertTrue(vtt.startswith("WEBVTT"))
+        self.assertIn("00:00:00.000 --> 00:00:05.000", vtt)
+        with self.assertRaises(ValueError):
+            format_session(self.session, "pdf")
+
+    def test_empty_session_exports(self):
+        empty = self.store.get_session(self.store.add_session("en", "es", []))
+        self.assertEqual(format_session(empty, "srt"), "")
+        self.assertTrue(format_session(empty, "vtt").startswith("WEBVTT"))
+        self.assertIn("Segments: 0", format_session(empty, "txt"))
+
+    def test_cli_export_writes_and_never_overwrites(self):
+        key_file = Path(self.tmp.name) / "key.txt"
+        key_file.write_text(PASSPHRASE)
+        out = Path(self.tmp.name) / "meeting.md"
+        base = ["--db", str(self.db), "--passphrase-file", str(key_file)]
+        args = ["export", *base, "--session", str(self.session_id),
+                "--format", "md", "--output", str(out)]
+        with contextlib.redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(main(args), 0)
+            summary = json.loads(stream.getvalue().strip())
+        self.assertEqual(summary["output"], str(out.resolve()))
+        self.assertEqual(summary["format"], "md")
+        self.assertNotIn("Hola", json.dumps(summary))
+        self.assertIn("*Hello*", out.read_text(encoding="utf-8"))
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(main(args), 1)
+        self.assertIn("already exists", errors.getvalue())
+        # A locked store (no key source) refuses the export.
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["export", "--db", str(self.db), "--session", "1",
+                                   "--format", "txt", "--output",
+                                   str(Path(self.tmp.name) / "locked.txt")]), 1)
+        self.assertFalse((Path(self.tmp.name) / "locked.txt").exists())
 
 
 @unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")

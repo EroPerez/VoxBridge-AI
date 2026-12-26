@@ -112,6 +112,7 @@ Audio is never recorded. With explicit consent, VoxBridge can keep a local, encr
 python -m voxbridge.history enroll --keyring-profile mi-historial
 python -m voxbridge.history list
 python -m voxbridge.history show --session 1 --keyring-profile mi-historial
+python -m voxbridge.history export --session 1 --format md --output reunion.md --keyring-profile mi-historial
 python -m voxbridge.history prune
 python -m voxbridge.history delete --session 1 --confirm-delete
 ```
@@ -119,6 +120,7 @@ Transcript segments are sealed with AES-GCM (scrypt KDF) before storage; only bo
 ```sh
 python -m voxbridge.history import --config configs/installed.example.json --input reunion.wav --source es --target en --retention-days 30
 ```
+An unlocked meeting can be exported to plain text, Markdown or bilingual subtitles (SRT/VTT); `--mono` keeps only the original text. Subtitle timing uses the timestamps recorded during the session, and imported segments without timestamps are placed after the previous cue with a duration estimated from the text length. Export never overwrites an existing file and prints only a bounded summary (path, format, segment count), never the transcript itself.
 Headless or keyring-less hosts may instead keep the passphrase in an owner-only file and pass `--passphrase-file`. A read-only Model Context Protocol server exposes the history to MCP clients (for example Hex or other assistants); it can only list meetings and read transcripts, never write or delete:
 ```sh
 python -m voxbridge.mcp --keyring-profile mi-historial

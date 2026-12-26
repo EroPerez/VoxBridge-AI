@@ -15,6 +15,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .history_export import FORMATS, format_session
 from .runtime import data_root
 
 MAGIC = b"VBHIST01"
@@ -233,6 +234,11 @@ def main(argv=None):
     db_arg(sub.add_parser("list"))
     show_p = key_args(db_arg(sub.add_parser("show")))
     show_p.add_argument("--session", type=int, required=True)
+    export_p = key_args(db_arg(sub.add_parser("export")))
+    export_p.add_argument("--session", type=int, required=True)
+    export_p.add_argument("--format", choices=FORMATS, required=True)
+    export_p.add_argument("--output", required=True)
+    export_p.add_argument("--mono", action="store_true", help="export the original text only")
     delete_p = db_arg(sub.add_parser("delete"))
     delete_p.add_argument("--session", type=int, required=True)
     delete_p.add_argument("--confirm-delete", action="store_true")
@@ -268,6 +274,18 @@ def main(argv=None):
             return 0
         store = HistoryStore(path, unlock_passphrase(args.keyring_profile, args.passphrase_file))
         try:
+            if args.action == "export":
+                session = store.get_session(args.session)
+                text = format_session(session, args.format, mono=args.mono)
+                out = Path(args.output).expanduser().resolve()
+                if out.exists():
+                    raise ValueError("Output file already exists; choose a different path")
+                with open(out, "xb") as export:
+                    export.write(text.encode("utf-8"))
+                # Only a bounded summary reaches the terminal, never transcript contents.
+                print(json.dumps({"output": str(out), "format": args.format,
+                                  "session": args.session, "segments": len(session["segments"])}))
+                return 0
             print(json.dumps(store.get_session(args.session), ensure_ascii=False))
         finally:
             store.close()
