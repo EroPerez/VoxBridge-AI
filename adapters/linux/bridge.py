@@ -191,6 +191,10 @@ class Pulse:
         name = self.prefix + "_" + suffix
         if not NAME.fullmatch(name):
             raise BridgeError("Invalid generated device name")
+        # PipeWire node names are global: a source sharing a name with any
+        # sink makes set-default-source fail with "no such entity".
+        if any(x.get("name") == name for x in self.listing("sinks") + self.listing("sources")):
+            raise BridgeError("Virtual endpoint name collides with an existing device")
         module_arg = "master=" + master + ".monitor source_name=" + name
         result = self.command("load-module","module-remap-source",
                               "master=" + master + ".monitor","source_name=" + name,
@@ -198,7 +202,17 @@ class Pulse:
         if not result.strip().isdigit():
             raise BridgeError("Server returned invalid module ID")
         self.modules.append((int(result.strip()),module_arg))
-        return name
+        # The fresh node takes a moment to become resolvable; fail early here
+        # instead of letting the default-microphone toggle hit "no such entity".
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                self.index("sources", name)
+                return name
+            except BridgeError:
+                if time.monotonic() > deadline:
+                    raise BridgeError(f"Virtual endpoint missing: {name}")
+                time.sleep(.05)
 
     def index(self, kind, name):
         hits = [x for x in self.listing(kind) if x.get("name") == name]
@@ -524,7 +538,7 @@ def run(args):
         # Stream construction resolves the same explicit hardware names again
         # (device IDs can change while heavyweight models initialize) and pins
         # each child to them before opening any stream.
-        outgoing=None if listen else pulse.virtual_sink("microphone")
+        outgoing=None if listen else pulse.virtual_sink("mic_sink")
         mic=None if listen else pulse.virtual_source("microphone",outgoing)
         incoming=pulse.virtual_sink("call_audio")
         if stop: return

@@ -23,6 +23,7 @@ class FakePulse(bridge.Pulse):
         self.data={}
         self.calls=[]
     def listing(self,kind): return self.data.get(kind,[])
+    def index(self,kind,name): return 77
     def command(self,*args):
         self.calls.append(args)
         if args[0]=="load-module": return "12\n"
@@ -165,7 +166,7 @@ class LinuxBridgeTests(unittest.TestCase):
         pulse=Mock()
         pulse.prefix="voxbridge_session"
         pulse.device.return_value=12
-        pulse.virtual_sink.side_effect=["voxbridge_session_microphone","voxbridge_session_call_audio"]
+        pulse.virtual_sink.side_effect=["voxbridge_session_mic_sink","voxbridge_session_call_audio"]
         pulse.virtual_source.return_value="voxbridge_session_microphone"
         pulse.index.return_value=14
         pulse.spawn.side_effect=[(Mock(),"capture_mic"),(Mock(),"capture_remote"),
@@ -182,12 +183,12 @@ class LinuxBridgeTests(unittest.TestCase):
              patch.object(bridge,"pump") as pump,patch("sys.stdout",new_callable=io.StringIO) as out:
             bridge.run(args)
         self.assertEqual([call.args for call in pulse.virtual_sink.call_args_list],
-                         [("microphone",),("call_audio",)])
-        pulse.virtual_source.assert_called_once_with("microphone","voxbridge_session_microphone")
+                         [("mic_sink",),("call_audio",)])
+        pulse.virtual_source.assert_called_once_with("microphone","voxbridge_session_mic_sink")
         self.assertEqual([call.args for call in pulse.spawn.call_args_list],
                          [(True,"alsa_input.test","capture_mic"),
                           (True,"voxbridge_session_call_audio.monitor","capture_remote"),
-                          (False,"voxbridge_session_microphone","send_to_call"),
+                          (False,"voxbridge_session_mic_sink","send_to_call"),
                           (False,"physical","listen_remote")])
         line=next(line for line in out.getvalue().splitlines() if line.startswith("VB_EVENT "))
         self.assertIn('"microphone": "voxbridge_session_microphone"',line)
@@ -196,6 +197,14 @@ class LinuxBridgeTests(unittest.TestCase):
         self.assertEqual(list(expected[0][2]),["voxbridge_session_capture_mic","voxbridge_session_capture_remote"])
         self.assertEqual(list(expected[1][2]),["voxbridge_session_send_to_call","voxbridge_session_listen_remote"])
         pulse.close.assert_called_once()
+
+    def test_virtual_source_rejects_name_collision(self):
+        # PipeWire node names are global; a source sharing a sink name makes
+        # set-default-source fail with "no such entity" much later.
+        p=FakePulse()
+        p.data["sinks"]=[{"name":"voxbridge_test_microphone"}]
+        with self.assertRaisesRegex(bridge.BridgeError,"collides"):
+            p.virtual_source("microphone","voxbridge_test_call_audio")
 
     def test_cleanup_remap_source_module(self):
         p=FakePulse()
