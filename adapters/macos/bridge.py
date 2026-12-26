@@ -39,9 +39,16 @@ def validate(sd, ids):
 
 def loop(inputs, outputs, processor, stopping=lambda: False, echo=None):
     from voxbridge.playback import PlaybackQueue
+    from voxbridge.microphone import MicrophoneControl
+    microphone = MicrophoneControl()
     pending = [PlaybackQueue(FRAME*8,0.3) if r.mode in ("original","captions") else PlaybackQueue(MAX_RESULT) for r in processor.routes]
     silence = bytes(FRAME)
+    def clear_microphone():
+        pending[0].clear()
+        for _ in range(min(8, inputs[0].read_available // 320)):
+            inputs[0].read(320)
     while not stopping():
+        microphone.apply(processor, clear_microphone)
         for buffer in pending:buffer.check()
         for ch, stream in enumerate(inputs):
             if not stream.active:

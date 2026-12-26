@@ -122,6 +122,8 @@ class LiveProcessor:
     dropped=0
     full_since=None
     stall_seconds=STALL_SECONDS
+    microphone_muted=False
+    microphone_cutoff=0.0
     def __init__(self,config,allow_cloud,routes,threshold=350,show_captions=False,json_events=False,silence_ms=SILENCE_FRAMES*20,stream_captions=False,stream_interval_ms=1000,max_segment_ms=None):
         if len(routes)!=2:raise ValueError("Two routes required")
         if not 200<=stream_interval_ms<=5000:raise ValueError("Stream interval must be 200–5000 ms")
@@ -180,7 +182,20 @@ class LiveProcessor:
         except BaseException:
             self.close()
             raise
+    def set_microphone_muted(self, muted):
+        self.microphone_muted=muted
+        # Both edges invalidate in-flight results, including late TTS chunks
+        # arriving after unmute. The incoming route is never reset.
+        self.microphone_cutoff=time.monotonic()
+        segmenter=self.segmenters[0]
+        self.segmenters[0]=Segmenter(segmenter.threshold,segmenter.silence_frames*20,segmenter.max_frames)
+        self.acc[0].clear()
+        self.partial_text[0]=""
+        self.levels[0]=0
+        self.next_partial[0]=self.microphone_cutoff
+
     def accept(self,ch,frame):
+        if ch==0 and self.microphone_muted:return b""
         route=self.routes[ch]
         if self.json_events:
             self.levels[ch]=max(self.levels[ch],max(abs(s) for s in struct.unpack("<320h",frame)))
@@ -242,6 +257,9 @@ class LiveProcessor:
                 etype=str(msg[1])[:60] if len(msg)>1 and isinstance(msg[1],str) else "unknown"
                 detail=msg[2] if len(msg)>2 and isinstance(msg[2],str) else ""
                 raise ProviderError("Inference worker failed ("+etype+")"+(": "+detail if detail else "")+"; session stopped")
+            if (len(msg)>2 and msg[1]==0 and
+                    (self.microphone_muted or msg[2]<=self.microphone_cutoff)):
+                continue
             if kind in ("text","chunk","done") and time.monotonic()-msg[2]>MAX_AGE:
                 # Only report once, on the terminal event for this phrase.
                 if kind!="done":continue

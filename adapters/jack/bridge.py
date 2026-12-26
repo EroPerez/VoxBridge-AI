@@ -249,7 +249,9 @@ class JackSession:
         self.rate = rate
         self.echo = echo
         self.listen = bool(args.listen_only)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        from voxbridge.microphone import MicrophoneControl
+        self.microphone = MicrophoneControl()
         self.error = None
         self.stopped = threading.Event()
         self.cap_ports = []
@@ -301,9 +303,15 @@ class JackSession:
 
     # -- audio path -----------------------------------------------------------
     def _callback(self, nframes, _arg):
+        with self.lock:
+            return self._audio_callback(nframes, _arg)
+
+    def _audio_callback(self, nframes, _arg):
         try:
             for ch, port in enumerate(self.cap_ports):
                 samples = self.server.port_buffer(port, nframes)
+                if ch == 0 and not self.listen and self.microphone.muted:
+                    continue
                 self.cap_buf[ch].extend(self.cap_res[ch].process(samples))
                 while len(self.cap_buf[ch]) >= SAMPLES:
                     chunk = self.cap_buf[ch][:SAMPLES]
@@ -338,15 +346,15 @@ class JackSession:
         return 0
 
     def drain_worker(self, processor):
-        scratch = [[] for _ in self.backlog]
+        self.scratch = [[] for _ in self.backlog]
         while not self.stopped.wait(0.01):
             try:
-                for ch, audio in processor.drain():
-                    scratch[ch].extend(_frames_to_samples([audio]))
-                    while len(scratch[ch]) >= SAMPLES:
-                        frame = struct.pack("<%dh" % SAMPLES, *scratch[ch][:SAMPLES])
-                        del scratch[ch][:SAMPLES]
-                        with self.lock:
+                with self.lock:
+                    for ch, audio in processor.drain():
+                        self.scratch[ch].extend(_frames_to_samples([audio]))
+                        while len(self.scratch[ch]) >= SAMPLES:
+                            frame = struct.pack("<%dh" % SAMPLES, *self.scratch[ch][:SAMPLES])
+                            del self.scratch[ch][:SAMPLES]
                             self.backlog[ch].append(frame)
             except Exception as exc:
                 self.error = exc
@@ -356,12 +364,21 @@ class JackSession:
     # -- lifecycle --------------------------------------------------------------
     def run(self, processor=None):
         server = self.server
+        def clear_microphone():
+            self.backlog[0].clear()
+            self.cap_buf[0].clear()
+            self.play_carry[0].clear()
+            self.cap_res[0] = Resampler(self.rate, CORE_RATE)
+            self.play_res[0] = Resampler(CORE_RATE, self.rate)
+            if hasattr(self, "scratch"):
+                self.scratch[0].clear()
         if processor is not None:
             self.worker = threading.Thread(target=self.drain_worker, args=(processor,), daemon=True)
             self.worker.start()
         try:
             while not self.stopped.wait(0.1):
-                pass
+                with self.lock:
+                    self.microphone.apply(processor, clear_microphone)
         finally:
             server.deactivate(self.client)
             server.close(self.client)

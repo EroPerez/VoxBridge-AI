@@ -13,7 +13,7 @@ function showSession(visible){
   $("mobile-app").dataset.view=visible?"call":"setup";
   if(!visible){$("engine-status").hidden=true;drawWave();}
 }
-function setMuted(muted){const button=$("mute");$("mute-label").textContent=muted?"Activar":"Silenciar";button.setAttribute("aria-pressed",String(muted));button.setAttribute("aria-label",muted?"Activar micrófono":"Silenciar micrófono");}
+function setMuted(muted){const button=$("mute");$("mute-label").textContent=muted?"Tu micrófono está silenciado · sigues escuchando":"Tu micrófono está activo";button.setAttribute("aria-pressed",String(muted));const label=muted?"Activar mi micrófono":"Silenciar mi micrófono";button.setAttribute("aria-label",label);button.title=label;}
 function syncFlags(){
   for(const key of ["mine","theirs"])$(key+"-flag").dataset.language=value(key);
 }
@@ -175,6 +175,7 @@ class Call {
     }catch(e){if(!this.closed)this.fail(e);}finally{this.processing=false;}
   }
   toggleMute(){
+    if(this.closed||this.out.mode==="mute")return;
     this.muted=!this.muted;this.muteVersion=(this.muteVersion||0)+1;
     this.mic?.getAudioTracks().forEach(t=>t.enabled=!this.muted);
     if(this.muted){this.sendPlayer?.clear();this.pending=this.pending.filter(p=>p.channel!=="out");
@@ -225,7 +226,7 @@ $("join").onclick=async()=>{
     if((requiresInference(out)||requiresInference(incoming))&&!$("processing").checked)return invalid("processing","Autoriza el procesamiento de frases o elige Audio original en ambas rutas.");
     showSession(true);$("join").disabled=true;$("token").value="";revealToken(false);
     $("captions").replaceChildren();const initial=document.createElement("p");initial.id="empty";initial.textContent="Las transcripciones aparecerán aquí.";$("captions").append(initial);
-    setMuted(false);$("time").textContent="00:00";$("route-mine").textContent=languages[mine];$("route-theirs").textContent=languages[theirs];$("route-mine-flag").dataset.language=mine;$("route-theirs-flag").dataset.language=theirs;$("route-detail").textContent="Tu voz: "+modes[out.mode]+" · Su voz: "+modes[incoming.mode];
+    setMuted(out.mode==="mute");$("mute").disabled=out.mode==="mute";$("time").textContent="00:00";$("route-mine").textContent=languages[mine];$("route-theirs").textContent=languages[theirs];$("route-mine-flag").dataset.language=mine;$("route-theirs-flag").dataset.language=theirs;$("route-detail").textContent="Tu voz: "+modes[out.mode]+" · Su voz: "+modes[incoming.mode];
     status("Iniciando");const current=new Call({room,token,role,out,in:incoming,consentProcessing:$("processing").checked});call=current;
     try{await current.start();}catch(e){current.fail(e);}
   }catch(e){error(e.message);}

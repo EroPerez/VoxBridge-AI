@@ -25,7 +25,12 @@ document.querySelectorAll(".nav").forEach(button=>button.addEventListener("click
  });
  document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==button.dataset.tab);
  if(button.dataset.tab==="settings"){document.querySelector(".diagnostics").open=false;refreshServer();}
- if(button.dataset.tab==="hex"){ $("hex-use").value=value("session-mode");checkHexCommand(); }
+  if(button.dataset.tab==="hex"){ $("hex-use").value=value("session-mode");checkHexCommand(); }
+  if(button.dataset.tab==="history"){
+   api("history-location").then(data=>{$("history-location").textContent=data.path;})
+    .catch(()=>{$("history-location").textContent="No se pudo consultar la ubicación. Vuelve a abrir esta sección.";});
+   if(!value("history-profile-input"))$("history-profile-input").value=value("history-profile");
+  }
  const [title,description]=names[button.dataset.tab];$("page-title").textContent=title;$("page-description").textContent=description;
 }));
 function value(id){return $(id).value;}
@@ -639,7 +644,19 @@ $("output-switch").onchange=async()=>{
  }catch(e){$("output-switch").checked=outputTemporary;$("output-result").textContent="No se pudo cambiar. "+e.message;}
  finally{outputPending=false;syncAppControls();await poll();}
 };
+let microphoneRequest=false,microphoneState=null;
+$("microphone-toggle").onclick=async()=>{
+ if(microphoneRequest||!microphoneState?.session_id)return;
+ const session=microphoneState.session_id,muted=!microphoneState.microphone_muted;
+ microphoneRequest=true;$("microphone-toggle").disabled=true;
+ $("microphone-error").hidden=true;$("microphone-status").textContent="Aplicando cambio…";
+ try{
+  render(await api("session-microphone",{session_id:session,muted}));
+ }catch(e){$("microphone-error").textContent=e.message;$("microphone-error").hidden=false;}
+ finally{microphoneRequest=false;await poll();}
+};
 function render(state){
+ microphoneState=state;
  const states={idle:"Sin sesión",starting:"Iniciando motores",active:"Sesión activa",working:"Procesando archivo",stopping:"Deteniendo",error:"Error · captura apagada"};
  $("status-text").textContent=states[state.status]||state.status;$("status-dot").className=state.status==="active"?"online":state.status==="error"?"failed":state.status==="idle"?"":"busy";$("rec-dot").hidden=!state.recording;
  const elapsed=state.elapsed;$("elapsed").textContent=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
@@ -652,7 +669,17 @@ function render(state){
  for(const id of ["start","refresh","session-mode","mine","theirs","swap","outMode","inMode","mic","headphones","echo-enabled","echo-delay","call-speaker","send","original","captions","record","history-profile","record-retention","config","cloud","strict"])$(id).disabled=busy||(id==="cloud"&&$("strict").checked)||(id==="refresh"&&discovering)||(id==="start"&&info&&!info.live)||(id==="strict"&&info&&!info.platform.startsWith("linux"));
  syncFileButtons();syncModeCards();syncDevicePickers();
  $("stop").disabled=!busy||state.status==="stopping";$("global-stop").hidden=!busy;$("global-stop").disabled=state.status==="stopping";
- const active=state.status==="active";
+  const active=state.status==="active";
+  const canMute=active&&state.operation==="start"&&state.session_mode==="call"&&!!state.session_id;
+  $("microphone-control").hidden=!canMute;
+  const muted=!!state.microphone_muted;
+  const microphoneLabel=muted?"Activar mi micrófono":"Silenciar mi micrófono";
+  $("microphone-toggle").setAttribute("aria-pressed",String(muted));
+  $("microphone-toggle").setAttribute("aria-label",microphoneLabel);
+  $("microphone-toggle").title=microphoneLabel;
+  $("microphone-toggle").disabled=!canMute||microphoneRequest||!!state.microphone_pending;
+  $("microphone-status").textContent=state.microphone_pending||microphoneRequest?"Aplicando cambio…":muted?"Tu micrófono está silenciado · sigues escuchando":"Tu micrófono está activo";
+  if(!canMute)$("microphone-error").hidden=true;
  $("live-badge").hidden=!active;
  $("call-routes").hidden=!active||!state.call_routes;
  renderOutput(state);
@@ -1876,6 +1903,11 @@ $("history-enroll").onclick=async()=>{
 };
 // Historial de reuniones: listado de metadatos, transcripciones solo en memoria.
 let historySession=null;
+$("history-prepare").onclick=()=>{
+ document.querySelector('[data-tab="live"]').click();
+ $("record").scrollIntoView({block:"center"});
+ $("record").focus();
+};
 function historyStatus(message){const status=$("history-status");status.textContent=message||"";status.hidden=!message;}
 function historyProfile(){const profile=value("history-profile-input").trim();if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){historyStatus("Indica un nombre de perfil válido (letras, números, - o _).");return null;}return profile;}
 function fmtWhen(iso){const date=new Date(iso);return isNaN(date)?"—":date.toLocaleString();}
@@ -1915,7 +1947,7 @@ async function refreshHistory(){
   renderHistorySessions(data.sessions);
   $("history-findings").hidden=true;$("history-findings").textContent="";
   $("history-search").disabled=!data.sessions.length;
-  if(!data.sessions.length)historyStatus("Aún no hay reuniones guardadas. Activa la grabación del historial al iniciar una sesión o importa una grabación desde la terminal.");
+   if(!data.sessions.length)historyStatus("Aún no hay reuniones guardadas. Sigue los pasos de arriba; la reunión aparecerá al detener una sesión con guardado autorizado.");
  }catch(e){historyStatus("No se pudo abrir el historial: "+e.message);}
 }
 async function openHistorySession(id){

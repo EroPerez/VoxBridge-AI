@@ -41,6 +41,13 @@ button { font: inherit; font-weight: 700; min-height: 48px; border-radius: 12px;
 button:disabled { opacity: .5; cursor: not-allowed; }
 .icon-button { display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-right: -8px; padding: 0; border: 0; background: transparent; color: #d3e2f5; }
 .icon-button[aria-pressed=true] { color: var(--cyan); }
+.buttons .microphone-toggle { flex: 0 0 52px; width: 52px; min-height: 48px; padding: 10px; }
+.microphone-toggle svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.microphone-toggle .mic-slash { display: none; }
+.microphone-toggle[aria-pressed=true] .mic-slash { display: block; }
+.microphone-toggle[aria-pressed=true] { color: inherit; border-color: var(--muted); }
+.call-actions .buttons { grid-template-columns: 52px minmax(0,1fr); }
+#mute-label { margin-top: 10px; font-size: 13px; color: var(--muted); text-align: center; }
 .back-button { display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-left: -10px; border-radius: 12px; color: #d3e2f5; text-decoration: none; }
 .back-button:active { filter: brightness(.9); }
 .back-button:focus-visible { outline: 2px solid #a4dcff; outline-offset: 3px; }

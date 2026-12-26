@@ -373,6 +373,8 @@ class Framer:
             yield frame
 
 def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
+    from voxbridge.microphone import MicrophoneControl
+    microphone=MicrophoneControl()
     frames = [Framer(),Framer()]
     from voxbridge.playback import PlaybackQueue
     limits=[MAX_PENDING if processor is None or processor.routes[ch].mode in ("original","captions") else 16000*2*25 for ch in (0,1)]
@@ -429,8 +431,28 @@ def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
             else:
                 os.set_blocking(st.proc.stdin.fileno(),False)
                 attach_write(st.slot)
+        def clear_microphone():
+            pending[0].clear()
+            frames[0]=Framer()
+            capture=inputs[0]
+            if capture is not None and not capture.stdout.closed:
+                # Do not revive audio captured while muted on the next read.
+                for _ in range(32):
+                    try:
+                        if not os.read(capture.stdout.fileno(),FRAME_BYTES*8):break
+                    except BlockingIOError:break
+            # Flush PCM already handed to pacat, not just the Python queue.
+            st=out_by_slot.get(0)
+            if st is not None and st.proc is not None:
+                proc=st.proc
+                detach(st)
+                proc.terminate()
+                try:proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=1)
+                revive(st,time.monotonic())
         last_check=0.0
         while not stopping():
+            microphone.apply(processor,clear_microphone)
             now=time.monotonic()
             for st in streams:
                 if st.proc is not None and st.proc.poll() is not None:
@@ -464,6 +486,8 @@ def pump(pulse,core,streams,expected,stopping,processor=None,echo=None):
                         if st is None or st.proc is None:continue
                         if st.proc.poll() is not None:handle_death(st,time.monotonic());continue
                         raise BridgeError("Audio capture ended")
+                    if ch==0 and microphone.muted:
+                        continue
                     for frame in frames[ch].feed(data):
                         routed=core.route(ch,echo.capture(frame) if echo is not None and ch==0 else frame)
                         if processor is None:pending[ch].extend(routed)

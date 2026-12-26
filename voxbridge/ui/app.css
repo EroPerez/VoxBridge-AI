@@ -56,6 +56,20 @@ label,.check{margin:6px 0 4px}
 .device-fields{margin:0;min-width:0}
 #device-status{margin:4px 0;padding:5px 8px}
 .session-buttons,.transcript-actions{margin-top:9px}
+.microphone-control{display:flex;align-items:center;gap:12px;margin-top:14px}
+#microphone-toggle{width:44px;min-height:44px;padding:10px;flex:none}
+#microphone-toggle svg,#history-prepare svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#microphone-toggle .mic-slash{display:none}
+#microphone-toggle[aria-pressed=true] .mic-slash{display:block}
+#microphone-toggle[aria-pressed=true]{color:var(--text);border-color:var(--blue);background:var(--bg)}
+#microphone-status{font-size:var(--fs-caption);color:var(--text);line-height:1.5}
+.history-guide{margin:0 0 18px;padding-bottom:16px;border-bottom:1px solid var(--line);line-height:1.6}
+.history-guide h4{margin:12px 0 6px}
+.history-guide ol{padding-left:22px;margin:8px 0}
+.history-guide li+li{margin-top:8px}
+.history-guide p{margin:8px 0;color:var(--muted)}
+#history-location{display:block;white-space:normal;overflow-wrap:anywhere;color:var(--text)}
+#history-prepare{width:44px;min-height:44px;display:inline-grid;place-items:center;padding:8px}
 .diagnostics{margin-top:10px}
 .diagnostics summary{padding:9px 14px}
 footer{margin-top:9px}

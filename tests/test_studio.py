@@ -199,6 +199,23 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(response.headers["Content-Type"], "image/svg+xml")
             self.assertTrue(response.read().startswith(b"<svg"))
 
+    def test_history_location_requires_auth_and_does_not_create_history(self):
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/history-location", token=False)
+        self.assertEqual(error.exception.code, 403)
+        path = Path("/not-created/history/meetings.sqlite")
+        with patch("voxbridge.studio.default_db", return_value=path):
+            with self.request("/api/history-location") as response:
+                self.assertEqual(json.load(response), {"path": str(path)})
+
+    def test_microphone_endpoint_requires_authorized_active_session(self):
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/session-microphone", {"muted": True}, token=False)
+        self.assertEqual(error.exception.code, 403)
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/session-microphone", {"muted": True, "session_id": "expired"})
+        self.assertEqual(error.exception.code, 400)
+
     def test_reply_swallows_client_disconnects(self):
         class DeadPipe:
             def __init__(self, error):

@@ -45,8 +45,15 @@ class WindowsAudio:
 
 def loop(audio,processor,stopping=lambda:False,echo=None):
     from voxbridge.playback import PlaybackQueue
+    from voxbridge.microphone import MicrophoneControl
+    microphone=MicrophoneControl()
     pending=[PlaybackQueue(FRAME*8,0.3) if r.mode in ("original","captions") else PlaybackQueue(CAPACITY) for r in processor.routes]
+    def clear_microphone():
+        pending[0].clear()
+        for _ in range(128):
+            if audio.take(0) is None:break
     while not stopping():
+        microphone.apply(processor,clear_microphone)
         for buffer in pending:buffer.check()
         audio.step()
         for ch in (0,1):

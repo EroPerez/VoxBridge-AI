@@ -40,6 +40,11 @@ class PlaybackQueue:
     def __len__(self):
         return self.size
 
+    def clear(self):
+        self.chunks.clear()
+        self.size = 0
+        self._last_token = self._last_phrase = None
+
     def _drop_phrase(self, phrase):
         if phrase.dropped:
             return

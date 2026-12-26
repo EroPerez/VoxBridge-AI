@@ -558,6 +558,10 @@ class Session:
         self.events = deque(maxlen=500)
         self.sequence = 0
         self.mobile_id = ""
+        self.microphone_muted = False
+        self.microphone_pending = None
+        self.microphone_sequence = 0
+        self.microphone_ack = threading.Event()
         self.mobile_route = {}
         self.call_routes = None
         self.previous_output = None
@@ -586,6 +590,9 @@ class Session:
             return dict(status=self.status, operation=self.operation, events=list(self.events),
                         temporary_output=bool(self.previous_output or self.previous_input or self.moved_apps),
                         routed_app=self.routed_app,
+                        session_id=self.mobile_id,
+                        microphone_muted=self.microphone_muted,
+                        microphone_pending=self.microphone_pending is not None,
                         call_routes=self.call_routes if self.status == "active" else None,
                         session_mode=self.session_mode, endpoints=self.endpoints if self.status in ("starting","active","stopping") else {},
                         levels=self.levels if self.status == "active" else None,
@@ -638,6 +645,12 @@ class Session:
             if action == "start" and data.get("record"):
                 self.prepare_recording(data)
             self.mobile_id = secrets.token_urlsafe(16)
+            self.microphone_muted = False
+            self.microphone_pending = None
+            self.microphone_ack.clear()
+            env.pop("VOXBRIDGE_SESSION_CONTROL", None)
+            if action == "start":
+                env["VOXBRIDGE_SESSION_CONTROL"] = "1"
             self.mobile_route = dict(enabled=data.get("captions") is True,
                                      mine=data.get("mine"), theirs=data.get("theirs"),
                                      listen=data.get("sessionMode") == "listen")
@@ -662,6 +675,7 @@ class Session:
                         json.dump(snapshot, file)
                     cmd[cmd.index("--config") + 1] = str(self.session_file)
                 self.child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                              stdin=subprocess.PIPE if action == "start" else subprocess.DEVNULL,
                                               text=True, encoding="utf-8", errors="replace", bufsize=1,
                                               start_new_session=sys.platform != "win32",
                                               creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
@@ -716,6 +730,15 @@ class Session:
                                         if isinstance(route,dict):
                                             extra["route"]={k:v for k,v in route.items() if isinstance(k,str) and isinstance(v,(str,bool))}
                                     self.log(message,level,component,code,**extra)
+                                continue
+                            if event.get("type") == "microphone":
+                                if (type(event.get("muted")) is bool and type(event.get("id")) is int
+                                        and self.microphone_pending == (event["id"], event["muted"])):
+                                    self.microphone_muted = event["muted"]
+                                    self.microphone_pending = None
+                                    if self.microphone_muted and self.levels:
+                                        self.levels[0] = 0
+                                    self.microphone_ack.set()
                                 continue
                             if event.get("type") == "levels":
                                 peaks=event.get("peaks")
@@ -774,16 +797,52 @@ class Session:
                         self.log(line,level,component,code)
         finally:
             child.stdout.close()
+            if getattr(child, "stdin", None):
+                child.stdin.close()
             code = child.wait()
             self.cleanup_profile()
             self.finalize_recording()
             with self.lock:
                 self.restore_output(closing=True)
                 self.child = None
+                self.microphone_pending = None
+                self.microphone_muted = False
+                self.microphone_ack.set()
                 self.started = None
                 self.status = "idle" if code == 0 else "error"
                 self.log(f"Operation finished (exit {code}). Audio capture off.",
                          "success" if code==0 else "error", code="session_finished", exit_code=code)
+
+    def change_microphone(self, data):
+        with self.lock:
+            if (not isinstance(data, dict) or type(data.get("muted")) is not bool
+                    or not self.mobile_id or data.get("session_id") != self.mobile_id
+                    or self.status != "active" or self.operation != "start"
+                    or self.session_mode != "call" or self.child is None
+                    or self.child.poll() is not None or self.child.stdin is None):
+                raise ValueError("La conversación ya no está disponible.")
+            if self.microphone_pending is not None:
+                raise ValueError("Espera a que se confirme el cambio de micrófono.")
+            if data["muted"] == self.microphone_muted:
+                return
+            self.microphone_sequence += 1
+            request_id = self.microphone_sequence
+            self.microphone_pending = (request_id, data["muted"])
+            self.microphone_ack.clear()
+            try:
+                self.child.stdin.write(json.dumps({"type": "microphone", "id": request_id,
+                                                  "muted": data["muted"]}) + "\n")
+                self.child.stdin.flush()
+            except (OSError, ValueError):
+                self.microphone_pending = None
+                raise ValueError("No se pudo enviar el cambio de micrófono.")
+        # The reader needs the session lock to publish the engine's acknowledgement.
+        if not self.microphone_ack.wait(3):
+            raise ValueError("El motor aún no confirmó el cambio. Si no responde, detén la sesión.")
+        with self.lock:
+            if (self.status != "active" or self.microphone_muted != data["muted"]
+                    or self.mobile_id != data["session_id"]):
+                raise ValueError("La conversación terminó antes de confirmar el micrófono.")
 
     def change_output(self, data):
         """Limit default changes to the authenticated session's own endpoints.
@@ -1691,6 +1750,8 @@ class Handler(BaseHTTPRequestHandler):
                 if qr is None:
                     return self.reply(500, {"error": "El certificado no cabe en un código QR; copia el certificado y transfiérelo como archivo"})
                 return self.reply(200, {"qr": qr.png_data_uri(scale=5)})
+            if self.path == "/api/history-location":
+                return self.reply(200, {"path": str(default_db())})
             if self.path == "/api/info":
                 from .model_studio import clone_profiles, phoneme_status, server_profiles, voice_samples
                 return self.reply(200, {"profileBenchmark": True, "version": app_version(), "platform": sys.platform, "live": LIVE_SUPPORTED, "frozen": frozen(), "cloneRuntime": clone_runtime_available(), "system_output": system_output.capability(), "backend": ("jack" if jack_opt_in() else BACKENDS.get(sys.platform, "unknown")), "preferences": preferences(ROOT, CONFIGS), "models": inventory(ROOT, CONFIGS), "modelsDir": str(ROOT / "models"), "practiceVoices": practice_voices(ROOT, CONFIGS, sys.platform), "bundle": bundle_info(ROOT), "configs": sorted(CONFIGS), "mobile_configs": mobile_configs(ROOT, CONFIGS), "cloneProfiles": clone_profiles(ROOT), "serverProfiles": server_profiles(ROOT), "voiceSamples": voice_samples(ROOT), "phoneme": phoneme_status(ROOT), "cloud_configs": [name for name, path in CONFIGS.items() if load_config(ROOT / path)[0].get("profile") == "hybrid"]})
@@ -1893,6 +1954,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.session.change_apps(data)
             elif action == "session-output":
                 self.server.session.change_output(data)
+            elif action == "session-microphone":
+                self.server.session.change_microphone(data)
             elif action == "stop":
                 self.server.session.stop()
             elif action == "clear":

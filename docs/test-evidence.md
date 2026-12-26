@@ -127,3 +127,9 @@ These entries describe earlier runs in their original environments. For the curr
 - Live testing of the remap-source build showed the toggle still failing, now with an explicit `pactl set-default-source failed: Fallo: No existe tal entidad`. Root cause: PipeWire node names are global, and the bridge had named both the internal null sink and the remapped source `voxbridge_*_microphone`. With duplicate node names the default-source lookup fails permanently. Controlled probes confirmed: colliding names always fail; distinct names are accepted. A second, transient effect: setting the default within milliseconds of loading the remap module silently no-ops until the node settles.
 - Fix: the internal sink is now `voxbridge_*_mic_sink` (unique, never user-facing); `virtual_source` refuses names that collide with any existing sink/source and waits (up to 3 s) for the fresh node to appear in the listing, failing closed at session start instead of at toggle time. The user-facing microphone name stays `voxbridge_*_microphone`.
 - Live verification with the fixed code: sink `voxbridge_*_mic_sink` + source `voxbridge_*_microphone`, `set-default-source` ACCEPTED, restore OK, `close()` leaves no session-owned modules. Full suite passed.
+
+## Mute microphone in two-way calls + history guidance (2026-12-26)
+
+- Icon-only microphone toggle (Studio and mobile call page). Studio sends a private stdin command to the session child; the bridge clears outgoing queues and acknowledges, and the UI shows only the engine-confirmed state. Incoming audio is untouched; stale outgoing synthesis/captions cannot return after unmute.
+- History tab now explains how a meeting gets saved and shows the real database path (`/api/history-location`, does not create the DB).
+- Evidence: tests/test_microphone.py, Studio and mobile browser smokes (muted state, errors, responsive), full suite 506 OK (4 skipped).

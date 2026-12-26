@@ -174,6 +174,7 @@ async def main(screenshots=None):
                 await page.locator("#consent").check();await page.locator("#processing").check()
             # Outgoing caller goes through the generated-only MediaStreamDestination.
             await a.locator("#out").select_option("normalize")
+            await a.locator("#in").select_option("captions")
             await b.locator("#in").select_option("captions")
             assert await a.locator("#out-value").inner_text()=="Pronunciación estándar"
             assert await b.locator("#in-value").inner_text()=="Transcripción traducida"
@@ -195,6 +196,18 @@ async def main(screenshots=None):
                 await a.set_viewport_size({"width":390,"height":844})
             await a.locator("#mute").click()
             assert await a.locator("#mute").get_attribute("aria-pressed")=="true"
+            assert await a.locator("#mute").get_attribute("aria-label")=="Activar mi micrófono"
+            assert await a.locator("#mute").inner_text()==""
+            assert "silenciado" in await a.locator("#mute-label").inner_text()
+            sent=await a.locator('.utterance[data-channel="out"]').count()
+            received=await a.locator('.utterance[data-channel="in"]').count()
+            await a.locator('.utterance[data-channel="in"]').nth(received).wait_for(timeout=30000)
+            assert await a.locator('.utterance[data-channel="out"]').count()==sent
+            if screenshots:
+                await a.screenshot(path=str(screenshots/"call-muted.png"),full_page=True)
+            await a.locator("#mute").click()
+            assert await a.locator("#mute").get_attribute("aria-pressed")=="false"
+            await a.locator('.utterance[data-channel="out"]').nth(sent).wait_for(timeout=30000)
             await a.locator("#end").click()
             await b.get_by_text("Sin conexión",exact=True).wait_for(timeout=10000)
             assert await b.locator("#hero").is_visible()

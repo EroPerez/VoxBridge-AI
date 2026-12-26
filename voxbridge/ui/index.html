@@ -24,7 +24,15 @@
   <small id="app-note">Inicia la llamada para que aparezca aquí.</small>
   <span id="app-result" role="status"></span>
  </div>
-</div><details id="route-ids"><summary>Identificadores técnicos</summary><div id="call-route-mic-group"><label>Micrófono de la llamada</label><code id="call-route-mic"></code></div><label id="call-route-speaker-label">Altavoz de la llamada</label><code id="call-route-speaker"></code></details></div><div id="live-check" class="model-check" role="status" hidden></div><div class="session-buttons"><button id="start" class="primary"><span>▶</span> Iniciar sesión</button><button id="stop" class="danger" disabled title="Detener la sesión · atajo: Esc" aria-keyshortcuts="Escape">■ Detener <kbd>Esc</kbd></button></div></article></div></div></section>
+</div><details id="route-ids"><summary>Identificadores técnicos</summary><div id="call-route-mic-group"><label>Micrófono de la llamada</label><code id="call-route-mic"></code></div><label id="call-route-speaker-label">Altavoz de la llamada</label><code id="call-route-speaker"></code></details></div>
+<div id="microphone-control" class="microphone-control" hidden>
+ <button id="microphone-toggle" class="secondary icon-btn" type="button" aria-label="Silenciar mi micrófono" title="Silenciar mi micrófono" aria-pressed="false" aria-describedby="microphone-status">
+  <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/><path class="mic-slash" d="M3 3l18 18"/></svg>
+ </button>
+ <span id="microphone-status" role="status">Tu micrófono está activo</span>
+</div>
+<p id="microphone-error" class="notice" role="alert" hidden></p>
+<div id="live-check" class="model-check" role="status" hidden></div><div class="session-buttons"><button id="start" class="primary"><span>▶</span> Iniciar sesión</button><button id="stop" class="danger" disabled title="Detener la sesión · atajo: Esc" aria-keyshortcuts="Escape">■ Detener <kbd>Esc</kbd></button></div></article></div></div></section>
 <section id="practice" class="page" hidden>
   <article class="card workspace" aria-labelledby="listen-heading">
     <h3 id="listen-heading">
@@ -110,6 +118,21 @@
 <section id="history" class="page" hidden>
   <article class="card history-card" aria-labelledby="history-vault-heading">
     <div class="card-head"><div><h3 id="history-vault-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"/><path d="M12 7v5l3 2"/></svg>Historial de reuniones</h3><p>Reuniones cifradas guardadas con tu consentimiento. Se descifran solo en memoria para leerlas, buscarlas o exportarlas.</p></div></div>
+    <div class="history-guide">
+      <h4>Cómo guardar tu primera reunión</h4>
+      <ol>
+        <li>En <strong>Conversación en vivo → Control de sesión</strong>, activa <strong>Grabar la transcripción de esta reunión</strong> y deja activados los subtítulos.</li>
+        <li>Escribe un nombre de perfil de clave y pulsa <strong>Crear perfil de historial</strong> la primera vez. Para las siguientes reuniones, usa el mismo perfil.</li>
+        <li>Inicia la sesión y confirma el guardado. Al detenerla se guarda la transcripción con sus traducciones, <strong>no el audio</strong>.</li>
+        <li>Vuelve aquí, introduce ese perfil y pulsa el candado para abrir el historial.</li>
+      </ol>
+      <button id="history-prepare" class="secondary icon-btn" type="button" aria-label="Ir a los controles de grabación" title="Ir a los controles de grabación"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      <p>El guardado nunca se activa automáticamente. Las reuniones anteriores sin esta opción no aparecen aquí.</p>
+      <h4>Dónde se guarda</h4>
+      <p>Base de datos local cifrada en el equipo que ejecuta Studio:</p>
+      <code id="history-location">Consultando ubicación…</code>
+      <p>La clave se guarda en el almacén de credenciales del sistema con tu perfil. Las reuniones caducan según la retención elegida (30 días por defecto). Para obtener un archivo legible, abre una reunión y expórtala.</p>
+    </div>
     <div class="history-bar">
       <label for="history-profile-input">Perfil de clave</label>
       <input id="history-profile-input" placeholder="nombre-del-perfil" autocomplete="off">
