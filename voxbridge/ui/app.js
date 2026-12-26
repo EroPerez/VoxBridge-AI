@@ -673,12 +673,13 @@ function render(state){
   const canMute=active&&state.operation==="start"&&state.session_mode==="call"&&!!state.session_id;
   $("microphone-control").hidden=!canMute;
   const muted=!!state.microphone_muted;
+  const routeSilent=value("outMode")==="mute";
   const microphoneLabel=muted?"Activar mi micrófono":"Silenciar mi micrófono";
   $("microphone-toggle").setAttribute("aria-pressed",String(muted));
-  $("microphone-toggle").setAttribute("aria-label",microphoneLabel);
-  $("microphone-toggle").title=microphoneLabel;
-  $("microphone-toggle").disabled=!canMute||microphoneRequest||!!state.microphone_pending;
-  $("microphone-status").textContent=state.microphone_pending||microphoneRequest?"Aplicando cambio…":muted?"Tu micrófono está silenciado · sigues escuchando":"Tu micrófono está activo";
+  $("microphone-toggle").title=routeSilent?"Tu ruta está en Silencio":microphoneLabel;
+  $("microphone-toggle").disabled=!canMute||routeSilent||microphoneRequest||!!state.microphone_pending;
+  $("mic-chip").hidden=!(canMute&&muted);
+  $("microphone-status").textContent=routeSilent?"Tu ruta está en Silencio · no se envía tu voz":state.microphone_pending||microphoneRequest?"Aplicando cambio…":muted?"Tu micrófono está silenciado · sigues escuchando":"Tu micrófono está activo";
   if(!canMute)$("microphone-error").hidden=true;
  $("live-badge").hidden=!active;
  $("call-routes").hidden=!active||!state.call_routes;

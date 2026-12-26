@@ -133,3 +133,8 @@ These entries describe earlier runs in their original environments. For the curr
 - Icon-only microphone toggle (Studio and mobile call page). Studio sends a private stdin command to the session child; the bridge clears outgoing queues and acknowledges, and the UI shows only the engine-confirmed state. Incoming audio is untouched; stale outgoing synthesis/captions cannot return after unmute.
 - History tab now explains how a meeting gets saved and shows the real database path (`/api/history-location`, does not create the DB).
 - Evidence: tests/test_microphone.py, Studio and mobile browser smokes (muted state, errors, responsive), full suite 506 OK (4 skipped).
+
+## Muted-microphone state design pass (2026-12-26)
+
+- Design review follow-ups: Studio shows a warn-toned "Micrófono silenciado" chip beside the session pill and a warn pressed state (AA in both themes via `--warn-ink`); mobile uses a warn-filled button plus a banner above the actions. The toggle has a stable accessible name ("Mi micrófono") with `aria-pressed` for state, and is disabled with explanatory copy when the outgoing route is already in Silencio.
+- Evidence: Studio and mobile browser smokes, full suite 506 OK (4 skipped).

@@ -196,7 +196,7 @@ async def main(screenshots=None):
                 await a.set_viewport_size({"width":390,"height":844})
             await a.locator("#mute").click()
             assert await a.locator("#mute").get_attribute("aria-pressed")=="true"
-            assert await a.locator("#mute").get_attribute("aria-label")=="Activar mi micrófono"
+            assert await a.locator("#mute").get_attribute("aria-label")=="Mi micrófono"
             assert await a.locator("#mute").inner_text()==""
             assert "silenciado" in await a.locator("#mute-label").inner_text()
             sent=await a.locator('.utterance[data-channel="out"]').count()

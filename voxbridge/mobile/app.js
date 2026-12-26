@@ -13,7 +13,7 @@ function showSession(visible){
   $("mobile-app").dataset.view=visible?"call":"setup";
   if(!visible){$("engine-status").hidden=true;drawWave();}
 }
-function setMuted(muted){const button=$("mute");$("mute-label").textContent=muted?"Tu micrófono está silenciado · sigues escuchando":"Tu micrófono está activo";button.setAttribute("aria-pressed",String(muted));const label=muted?"Activar mi micrófono":"Silenciar mi micrófono";button.setAttribute("aria-label",label);button.title=label;}
+function setMuted(muted){const button=$("mute");$("mute-label").textContent=muted?"Tu micrófono está silenciado · sigues escuchando":"Tu micrófono está activo";button.setAttribute("aria-pressed",String(muted));button.title=muted?"Activar mi micrófono":"Silenciar mi micrófono";$("mute-label").dataset.muted=String(muted);}
 function syncFlags(){
   for(const key of ["mine","theirs"])$(key+"-flag").dataset.language=value(key);
 }

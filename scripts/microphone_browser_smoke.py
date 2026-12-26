@@ -45,7 +45,8 @@ def main():
                 assert button.inner_text() == ""
                 button.click()
                 expect(button).to_have_attribute("aria-pressed", "true")
-                expect(button).to_have_attribute("aria-label", "Activar mi micrófono")
+                expect(button).to_have_attribute("aria-label", "Mi micrófono")
+                expect(page.locator("#mic-chip")).to_be_visible()
                 assert session.microphone_muted
                 page.locator(".session").screenshot(path=str(captures/"studio-microphone-desktop.png"))
                 for width in (320, 390):
