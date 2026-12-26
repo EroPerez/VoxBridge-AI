@@ -331,8 +331,12 @@
       "size/duration bounds larger than the 60 s pronunciation clip, still bounded",
       "results can be saved into encrypted history or exported without re-running ASR"
     ],
-    "done": [],
-    "notes": "MacWhisper batch transcription, applied to the existing single-file import (64 MiB, one segment). Reuses the import path (local ASR, optional translation) and feeds F5-03 exports and F2-03 diarization."
+    "done": [
+      "queue accepts multiple audio files with per-file progress and isolated failures",
+      "size/duration bounds larger than the 60 s pronunciation clip, still bounded",
+      "results can be saved into encrypted history or exported without re-running ASR"
+    ],
+    "notes": "MacWhisper batch transcription, implemented: 'voxbridge.history import --input' now accepts up to 50 files (64 MiB each); providers load once per batch, failures are isolated per file as JSON-line results with guidance-only messages, exit code is non-zero on any failure. Saved meetings export via F5-03 without re-running ASR. 4 new tests in test_history.py with faked providers."
   },
   {
     "id": "F5-06",

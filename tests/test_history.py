@@ -316,6 +316,82 @@ class HistorySearchTest(unittest.TestCase):
 
 
 @unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class HistoryImportTest(unittest.TestCase):
+    class FakeASR:
+        def transcribe(self, pcm, language):
+            return "Hola lote"
+
+    class FakeProviders:
+        def __init__(self, asr=None):
+            self.asr = asr if asr is not None else HistoryImportTest.FakeASR()
+            self.translator = None
+            self.tts = None
+            self.s2s = None
+            self.fillers = None
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.key_file = Path(self.tmp.name) / "key.txt"
+        self.key_file.write_text(PASSPHRASE)
+        self.audio = Path(self.tmp.name) / "meeting.wav"
+        self.audio.write_bytes(b"RIFF-fake")
+        self.providers = self.FakeProviders()
+        self.base = ["--db", str(self.db), "--passphrase-file", str(self.key_file),
+                     "--config", "unused.json", "--source", "es"]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_import(self, *inputs, providers=None):
+        with patch("voxbridge.providers.load_providers", return_value=providers or self.providers), \
+             patch("voxbridge.providers.decode_audio", return_value=b"\x00\x00"), \
+             contextlib.redirect_stdout(io.StringIO()) as out, \
+             contextlib.redirect_stderr(io.StringIO()):
+            code = main(["import", *self.base, "--input", *inputs])
+        return code, [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+
+    def test_batch_creates_one_session_per_file(self):
+        second = Path(self.tmp.name) / "other.wav"
+        second.write_bytes(b"RIFF-fake")
+        code, results = self.run_import(str(self.audio), str(second))
+        self.assertEqual(code, 0)
+        self.assertEqual([result["session"] for result in results], [1, 2])
+        self.assertTrue(all(result["target"] == "es" for result in results))
+        store = HistoryStore(self.db, PASSPHRASE)
+        try:
+            self.assertEqual(len(store.list_sessions()), 2)
+            self.assertEqual(store.get_session(1)["segments"][0]["original"], "Hola lote")
+        finally:
+            store.close()
+
+    def test_failures_are_isolated_per_file(self):
+        missing = Path(self.tmp.name) / "missing.wav"
+        code, results = self.run_import(str(self.audio), str(missing))
+        self.assertEqual(code, 1)
+        self.assertEqual(results[0]["session"], 1)
+        self.assertEqual(results[1]["error"], "Invalid meeting audio file")
+        store = HistoryStore(self.db, PASSPHRASE)
+        try:
+            self.assertEqual(len(store.list_sessions()), 1)
+        finally:
+            store.close()
+
+    def test_no_speech_is_a_per_file_error(self):
+        silent = type(self.providers)()
+        silent.asr = type("Silent", (), {"transcribe": lambda self, pcm, language: "  "})()
+        code, results = self.run_import(str(self.audio), providers=silent)
+        self.assertEqual(code, 1)
+        self.assertEqual(results[0]["error"], "No speech detected in the meeting file")
+
+    def test_batch_file_bound(self):
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            code = main(["import", *self.base, "--input", *[str(self.audio)] * 51])
+        self.assertEqual(code, 1)
+        self.assertIn("1-50 files", errors.getvalue())
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
 class McpServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
