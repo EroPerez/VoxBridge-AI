@@ -18,6 +18,7 @@ session that is already running.
 from __future__ import annotations
 
 import sys
+import time
 
 
 class OutputUnavailable(RuntimeError):
@@ -91,7 +92,19 @@ class LinuxOutput(DefaultOutput):
             self.pulse.device("sinks", name)
 
     def set_default(self, name: str) -> None:
-        self.pulse.command("set-default-sink", name)
+        self._set_default("sink", name)
+
+    def _set_default(self, kind: str, name: str) -> None:
+        # pactl acknowledges the request before WirePlumber publishes the new
+        # default. Wait for readback, including on restoration, rather than
+        # interpreting the old value as a rejected change.
+        self.pulse.command("set-default-" + kind, name)
+        deadline = time.monotonic() + 2.0
+        while self.pulse.command("get-default-" + kind).strip() != name:
+            if time.monotonic() >= deadline:
+                label = "micrófono" if kind == "source" else "salida"
+                raise OutputUnavailable("El sistema no confirmó el cambio de " + label + ".")
+            time.sleep(.05)
 
     supports_input = True
     supports_apps = True
@@ -158,7 +171,7 @@ class LinuxOutput(DefaultOutput):
         self.pulse.index("sources", name)
 
     def set_default_input(self, name: str) -> None:
-        self.pulse.command("set-default-source", name)
+        self._set_default("source", name)
 
 
 class WindowsOutput(DefaultOutput):

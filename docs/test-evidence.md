@@ -114,6 +114,14 @@ These entries describe earlier runs in their original environments. For the curr
 - Fix: the Linux bridge now creates the virtual microphone as a null sink written by `send_to_call` plus a `module-remap-source` (`channels=1 channel_map=mono`) mirroring the sink's monitor; meeting apps capture the remapped source (printed as `voxbridge_*_microphone`, no `.monitor`), which PipeWire accepts as the system default source. Verified live: monitors rejected, remapped sources accepted as default, and a 1 kHz tone written to the sink is captured from the remapped source in real time (max abs 11929 of 12000).
 - Tests: new call-mode wiring test (virtual sink + remap source + spawn targets + `call_routes` event without `.monitor`), remap-module cleanup test, and contract updates in the Studio/system-output fixtures and the browser smoke script. Full suite passed (496 tests).
 
+## Default-device confirmation waits for PipeWire (2026-12-26)
+
+- The unique-name fix did not eliminate the user's failure: Studio read the default immediately after pactl acknowledged the request, before WirePlumber applied it. On the active session microphone, two of three direct probes returned the old source at 10 ms and the requested source at 68–69 ms.
+- Linux setters now issue one write and wait up to two seconds for matching readback, for both source and sink and for restoration. Command failures propagate immediately; a successful command without confirmation still fails.
+- Exercised the actual `Session.change_output` enable/disable path against the active session's endpoints: 10/10 cycles confirmed both defaults and restored both original devices. No physical audio was recorded.
+- Regression coverage: delayed source/sink changes and restoration, bounded non-confirmation, and immediate command failure. Full suite: 500 tests OK (4 skipped).
+- User requested removal of installation backups and no further backups. Removed `.rc16-clone2-backup`, `.rc17-clone-backup`, and `.rc19-collision-backup`; subsequent local installs must not create backups.
+
 ## Virtual microphone: unique endpoint names (2026-12-26, follow-up)
 
 - Live testing of the remap-source build showed the toggle still failing, now with an explicit `pactl set-default-source failed: Fallo: No existe tal entidad`. Root cause: PipeWire node names are global, and the bridge had named both the internal null sink and the remapped source `voxbridge_*_microphone`. With duplicate node names the default-source lookup fails permanently. Controlled probes confirmed: colliding names always fail; distinct names are accepted. A second, transient effect: setting the default within milliseconds of loading the remap module silently no-ops until the node settles.

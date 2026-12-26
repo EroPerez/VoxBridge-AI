@@ -186,6 +186,45 @@ class CallSessionOutputTest(unittest.TestCase):
         self.assertFalse([c for c in fake.calls if c[0] in ("set_in", "verify_in")])
 
 
+class LinuxDefaultConfirmationTest(unittest.TestCase):
+    def output(self, command):
+        output = system_output.LinuxOutput.__new__(system_output.LinuxOutput)
+        output.pulse = Mock()
+        output.pulse.command.side_effect = command
+        return output
+
+    def test_delayed_input_and_output_changes_and_restoration(self):
+        for kind, setter in (("source", "set_default_input"), ("sink", "set_default")):
+            with self.subTest(kind=kind):
+                output = self.output(["", "original", "target", "", "target", "original"])
+                with patch("voxbridge.system_output.time.sleep") as pause:
+                    getattr(output, setter)("target")
+                    getattr(output, setter)("original")
+                self.assertEqual(pause.call_count, 2)
+                writes = [c.args for c in output.pulse.command.call_args_list
+                          if c.args[0].startswith("set-")]
+                self.assertEqual(writes, [("set-default-" + kind, "target"),
+                                          ("set-default-" + kind, "original")])
+
+    def test_unconfirmed_change_times_out_without_reissuing_write(self):
+        output = self.output(lambda *args: "" if args[0].startswith("set-") else "original")
+        with patch("voxbridge.system_output.time.monotonic", side_effect=[0, 0, 2]), \
+             patch("voxbridge.system_output.time.sleep") as pause:
+            with self.assertRaisesRegex(system_output.OutputUnavailable, "micrófono"):
+                output.set_default_input("target")
+        pause.assert_called_once_with(.05)
+        self.assertEqual(sum(c.args[0].startswith("set-")
+                             for c in output.pulse.command.call_args_list), 1)
+
+    def test_missing_device_error_is_not_retried(self):
+        output = self.output(RuntimeError("No such entity"))
+        with patch("voxbridge.system_output.time.sleep") as pause:
+            with self.assertRaisesRegex(RuntimeError, "No such entity"):
+                output.set_default_input("missing")
+        pause.assert_not_called()
+        output.pulse.command.assert_called_once_with("set-default-source", "missing")
+
+
 class FakePulse:
     """In-memory pactl: sink-inputs and source-outputs that can be moved."""
 
