@@ -40,6 +40,7 @@ python3 -m voxbridge process --config configs/local.example.json --source es --t
 ```
 Set source/target both en for re-synthesis with standardized pronunciation. This is not a phoneme-level assessment and does not guarantee ASR fidelity. File processor bounds audio to 60 seconds; output has a maximum 25 seconds per segment and no overwrites.
 Optional glossary: set a top-level `"glossary"` path in your profile config to a bounded JSON file with per-direction term maps (see `configs/glossary.example.json`). Glossary terms are masked before translation and restored afterwards; restoration is verified and phrases fail closed if the model invents or loses a placeholder. Protection depends on the translation model preserving distinctive placeholder tokens; measure adequacy on your own data before relying on it for critical terminology.
+Optional filler cleanup: set a top-level `"fillers": true` in your profile config for the conservative built-in es/en filler lists, or point it at a bounded JSON file (see `configs/fillers.example.json`) to extend them. Cleanup applies only to final transcripts — never to partial captions — before translation and synthesis, and it is off by default so verbatim output remains the contract. An utterance made only of fillers is dropped like silence.
 
 ## Live Linux speech interpretation
 Follow docs/linux-audio.md; compile the shared native library, then run:

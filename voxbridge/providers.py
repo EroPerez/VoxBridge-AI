@@ -571,6 +571,7 @@ class Providers:
     translator:object=None
     tts:object=None
     s2s:object=None  # one server covering transcription-translation-synthesis
+    fillers:object=None  # opt-in filler cleanup for final transcripts
 
 def load_config(path):
     path=Path(path).resolve()
@@ -595,6 +596,9 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
         from .manifest import verify_manifest
         verify_manifest(local_path(cfg["manifest"],base).parent)
     result=Providers()
+    if cfg.get("fillers"):
+        from .cleanup import load_fillers
+        result.fillers=load_fillers(cfg["fillers"],base)
     spec=cfg.get("s2st")
     if spec is not None and "asr" in needs:
         from .remote_s2s import SpeechServer,is_external_s2s

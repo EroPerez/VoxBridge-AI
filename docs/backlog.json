@@ -298,8 +298,12 @@
       "never applied to partial captions; originals stay untouched unless explicitly requested",
       "bounded es/en pattern list with unit tests"
     ],
-    "done": [],
-    "notes": "MacWhisper 'auto cleanup' (remove um/uh). Keep deterministic and local (no model): a post-processing phase for captions, history and exports. Off by default to preserve transcript fidelity."
+    "done": [
+      "opt-in cleanup removes configurable filler words from final transcripts",
+      "never applied to partial captions; originals stay untouched unless explicitly requested",
+      "bounded es/en pattern list with unit tests"
+    ],
+    "notes": "MacWhisper 'auto cleanup' (remove um/uh), implemented as voxbridge/cleanup.py: deterministic word-boundary removal with conservative built-in es/en lists and optional bounded custom JSON (configs/fillers.example.json). Profile opt-in via \"fillers\": true|path; applied in the pipeline to final transcripts before translation/synthesis, in speech-server captions and in history import — never to partial captions; off by default. 13 unit/integration tests in tests/test_cleanup.py."
   },
   {
     "id": "F5-04",

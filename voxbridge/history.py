@@ -199,6 +199,8 @@ def import_meeting(args):
     if providers.asr is None:
         raise ValueError("Importing a meeting needs a profile with a local transcriber")
     text = providers.asr.transcribe(decode_audio(source.read_bytes()), args.source).strip()
+    if providers.fillers is not None:
+        text = providers.fillers.strip(text, args.source) or text
     if not text:
         raise ValueError("No speech detected in the meeting file")
     translated = text
