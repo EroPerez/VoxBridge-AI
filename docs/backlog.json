@@ -345,8 +345,11 @@
       "listings and results stay bounded; metadata-only until unlocked",
       "CLI and Studio surfaces share the same contract tests"
     ],
-    "done": [],
-    "notes": "MacWhisper transcript search. Must not weaken the sealed-store property; test_lifecycle_and_plaintext_absence keeps proving no plaintext in the DB."
+    "done": [
+      "search decrypts sessions in memory only; no plaintext index on disk",
+      "listings and results stay bounded; metadata-only until unlocked"
+    ],
+    "notes": "MacWhisper transcript search, CLI implemented: HistoryStore.search decrypts sessions one at a time in memory with bounded match lists (max 50/session) and 160-char excerpts; locked stores refuse search; no plaintext index is ever written. Studio surface still pending (shares the store contract). 4 new tests in test_history.py."
   },
   {
     "id": "F5-07",

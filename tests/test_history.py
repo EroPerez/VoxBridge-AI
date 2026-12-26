@@ -248,6 +248,74 @@ class HistoryExportTest(unittest.TestCase):
 
 
 @unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class HistorySearchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.store = HistoryStore(self.db, PASSPHRASE)
+        self.session_id = self.store.add_session("es", "en", [
+            {"channel": 0, "original": "Hola mundo", "translated": "Hello world"},
+            {"channel": 1, "original": "Mundo cruel", "translated": "Cruel world"},
+            {"channel": 0, "original": "otro mundo", "translated": "another world"}])
+        self.store.add_session("en", "es", [
+            {"channel": 0, "original": "prefijo " * 60 + "AGUJA" + " sufijo " * 60,
+             "translated": ""}])
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_search_finds_terms_case_insensitively(self):
+        results = self.store.search("mundo")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["session"], self.session_id)
+        self.assertEqual(results[0]["count"], 3)
+        self.assertEqual(results[0]["matches"][0]["language"], "es")
+        hello = self.store.search("HELLO")
+        self.assertEqual(hello[0]["count"], 1)
+        self.assertEqual(hello[0]["matches"][0]["language"], "en")
+        self.assertEqual(self.store.search("zzzz-no-match"), [])
+
+    def test_search_bounds_and_validation(self):
+        bounded = self.store.search("mundo", max_matches=2)
+        self.assertEqual(bounded[0]["count"], 2)
+        long_hit = self.store.search("aguja")
+        excerpt = long_hit[0]["matches"][0]["excerpt"]
+        self.assertLessEqual(len(excerpt), 200)
+        self.assertIn("AGUJA", excerpt)
+        self.assertTrue(excerpt.startswith("…") and excerpt.endswith("…"))
+        for bad in ("", "   ", "x" * 200, "mal\x00termino", 42):
+            with self.assertRaises(ValueError):
+                self.store.search(bad)
+        with self.assertRaises(ValueError):
+            self.store.search("mundo", max_matches=0)
+        with self.assertRaises(ValueError):
+            self.store.search("mundo", max_matches=51)
+
+    def test_search_requires_unlocked_store(self):
+        locked = HistoryStore(self.db)
+        try:
+            with self.assertRaises(ValueError):
+                locked.search("hola")
+        finally:
+            locked.close()
+
+    def test_cli_search(self):
+        key_file = Path(self.tmp.name) / "key.txt"
+        key_file.write_text(PASSPHRASE)
+        base = ["--db", str(self.db), "--passphrase-file", str(key_file)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(["search", *base, "--term", "hola"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["term"], "hola")
+        self.assertEqual(payload["meetings"][0]["session"], self.session_id)
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(main(["search", "--db", str(self.db), "--term", "hola"]), 1)
+        self.assertIn("keyring", errors.getvalue())
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
 class McpServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

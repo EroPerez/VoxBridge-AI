@@ -24,6 +24,10 @@ MAX_SEGMENTS = 5000
 MAX_TEXT = 4000
 MAX_PASSPHRASE_FILE = 4096
 RETENTION_DAYS = 30
+MAX_SEARCH_TERM = 120
+MAX_SEARCH_MATCHES = 50
+SEARCH_CONTEXT = 40
+SEARCH_EXCERPT = 160
 
 
 def default_db():
@@ -166,6 +170,43 @@ class HistoryStore:
         return dict(id=session_id, created=row[0], ended=row[1], source=row[2], target=row[3],
                     expires=row[5], segments=segments)
 
+    def search(self, term, max_matches=MAX_SEARCH_MATCHES):
+        """Find a term across unlocked sessions; plaintext exists only in memory.
+
+        Returns bounded per-session match lists with small excerpts. Sessions
+        are decrypted one at a time and nothing is written to disk.
+        """
+        self._require_key()
+        if not isinstance(term, str) or not 1 <= len(term.strip()) <= MAX_SEARCH_TERM \
+                or any(ord(c) < 32 for c in term):
+            raise ValueError("Invalid search term")
+        if not isinstance(max_matches, int) or isinstance(max_matches, bool) or not 1 <= max_matches <= MAX_SEARCH_MATCHES:
+            raise ValueError("Search match limit must be 1-%d" % MAX_SEARCH_MATCHES)
+        needle = term.strip().casefold()
+        results = []
+        for meta in self.list_sessions():
+            session = self.get_session(meta["id"])
+            languages = {"original": session["source"], "translated": session["target"]}
+            matches = []
+            for index, segment in enumerate(session["segments"]):
+                for field in ("original", "translated"):
+                    text = segment.get(field) or ""
+                    folded = text.casefold()
+                    pos = folded.find(needle)
+                    while pos != -1 and len(matches) < max_matches:
+                        start = max(0, pos - SEARCH_CONTEXT)
+                        end = min(len(text), pos + len(needle) + SEARCH_EXCERPT - SEARCH_CONTEXT)
+                        matches.append({"segment": index, "channel": segment.get("channel"),
+                                        "language": languages[field], "time": segment.get("time", ""),
+                                        "excerpt": ("…" if start else "") + text[start:end]
+                                                   + ("…" if end < len(text) else "")})
+                        pos = folded.find(needle, pos + len(needle))
+                if len(matches) >= max_matches:
+                    break
+            if matches:
+                results.append({"session": meta["id"], "count": len(matches), "matches": matches})
+        return results
+
     def delete_session(self, session_id):
         with self.lock:
             self.db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
@@ -241,6 +282,8 @@ def main(argv=None):
     export_p.add_argument("--format", choices=FORMATS, required=True)
     export_p.add_argument("--output", required=True)
     export_p.add_argument("--mono", action="store_true", help="export the original text only")
+    search_p = key_args(db_arg(sub.add_parser("search")))
+    search_p.add_argument("--term", required=True)
     delete_p = db_arg(sub.add_parser("delete"))
     delete_p.add_argument("--session", type=int, required=True)
     delete_p.add_argument("--confirm-delete", action="store_true")
@@ -276,6 +319,11 @@ def main(argv=None):
             return 0
         store = HistoryStore(path, unlock_passphrase(args.keyring_profile, args.passphrase_file))
         try:
+            if args.action == "search":
+                # Excerpts are transcript content and stay on this terminal only.
+                print(json.dumps({"term": args.term.strip(), "meetings": store.search(args.term)},
+                                 ensure_ascii=False))
+                return 0
             if args.action == "export":
                 session = store.get_session(args.session)
                 text = format_session(session, args.format, mono=args.mono)
