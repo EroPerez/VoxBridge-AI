@@ -183,6 +183,23 @@ class Pulse:
         self.modules.append((int(result.strip()),module_arg))
         return name
 
+    def virtual_source(self, suffix, master):
+        # PipeWire silently refuses a sink monitor as the system default source,
+        # so the virtual microphone is a remap source fed by the null sink's
+        # monitor: a real source that meeting apps capture from and that can
+        # become the system default microphone.
+        name = self.prefix + "_" + suffix
+        if not NAME.fullmatch(name):
+            raise BridgeError("Invalid generated device name")
+        module_arg = "master=" + master + ".monitor source_name=" + name
+        result = self.command("load-module","module-remap-source",
+                              "master=" + master + ".monitor","source_name=" + name,
+                              "channels=1","channel_map=mono")
+        if not result.strip().isdigit():
+            raise BridgeError("Server returned invalid module ID")
+        self.modules.append((int(result.strip()),module_arg))
+        return name
+
     def index(self, kind, name):
         hits = [x for x in self.listing(kind) if x.get("name") == name]
         if len(hits)!=1:
@@ -253,12 +270,13 @@ class Pulse:
         return rows
 
     @staticmethod
-    def _arg_sink_name(arg):
+    def _arg_device_name(arg):
         try:
             tokens=shlex.split(str(arg))
         except ValueError:
             return None
-        names=[t.split("=",1)[1] for t in tokens if t.startswith("sink_name=")]
+        names=[t.split("=",1)[1] for t in tokens
+               if t.startswith(("sink_name=","source_name="))]
         return names[0] if len(names)==1 else None
 
     def close(self):
@@ -277,14 +295,15 @@ class Pulse:
                     if f: f.close()
         for idx,arg in reversed(self.modules):
             try:
-                want=self._arg_sink_name(arg)
-                rows=[r for r in self.module_rows() if r[1]=="module-null-sink" and r[0]==str(idx)]
+                want=self._arg_device_name(arg)
+                rows=[r for r in self.module_rows()
+                      if r[1] in ("module-null-sink","module-remap-source") and r[0]==str(idx)]
                 if not rows:
                     continue # the audio server already removed it
                 if len(rows)>1:
                     errors.append(f"Module {idx} is ambiguous; left untouched")
                     continue
-                row_arg=self._arg_sink_name(rows[0][2])
+                row_arg=self._arg_device_name(rows[0][2])
                 if row_arg:
                     if row_arg==want:
                         self.command("unload-module",rows[0][0])
@@ -292,8 +311,9 @@ class Pulse:
                         errors.append(f"Module {idx} no longer matches ownership; left untouched")
                 else:
                     # Some PipeWire versions return empty/normalized module argument text.
-                    # Only accept a unique exact sink whose owner_module is the returned ID.
-                    matches=[s for s in self.listing("sinks") if s.get("name")==want and str(s.get("owner_module"))==str(idx)]
+                    # Only accept a unique exact device whose owner_module is the returned ID.
+                    matches=[s for kind in ("sinks","sources") for s in self.listing(kind)
+                             if s.get("name")==want and str(s.get("owner_module"))==str(idx)]
                     if len(matches)==1:
                         self.command("unload-module",rows[0][0])
                     else:
@@ -505,6 +525,7 @@ def run(args):
         # (device IDs can change while heavyweight models initialize) and pins
         # each child to them before opening any stream.
         outgoing=None if listen else pulse.virtual_sink("microphone")
+        mic=None if listen else pulse.virtual_source("microphone",outgoing)
         incoming=pulse.virtual_sink("call_audio")
         if stop: return
         streams=[]
@@ -527,9 +548,9 @@ def run(args):
         if stop:return
         print("ACTIVE — "+("phrase interpretation" if processor else "original audio")+", no app recording. Ctrl+C to stop.",flush=True)
         if args.json_events:
-            print("VB_EVENT "+json.dumps({"type":"call_routes","microphone":None if listen else outgoing+".monitor",
+            print("VB_EVENT "+json.dumps({"type":"call_routes","microphone":None if listen else mic,
                                          "speaker":incoming,"listen_only":listen}),flush=True)
-        if not listen:print(f"Call microphone: {outgoing}.monitor",flush=True)
+        if not listen:print(f"Call microphone: {mic}",flush=True)
         print(f"Call speaker: {incoming}",flush=True)
         pump(pulse,core,streams,expected,lambda:stop,processor,echo)
     finally:

@@ -726,7 +726,7 @@ class Session:
                                 microphone,speaker=event.get("microphone"),event.get("speaker")
                                 if (isinstance(speaker,str) and re.fullmatch(r"voxbridge_[0-9a-f]{32}_call_audio",speaker)
                                     and ((event.get("listen_only") is True and microphone is None)
-                                         or (isinstance(microphone,str) and microphone==speaker.removesuffix("_call_audio")+"_microphone.monitor"))):
+                                         or (isinstance(microphone,str) and microphone==speaker.removesuffix("_call_audio")+"_microphone"))):
                                     self.call_routes={"microphone":microphone,"speaker":speaker,"listen_only":event.get("listen_only") is True}
                                 continue
                             if event.get("type") == "caption" and event.get("channel") in (0, 1):

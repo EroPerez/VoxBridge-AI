@@ -248,7 +248,7 @@ class StudioTest(unittest.TestCase):
         session=Session()
         prefix="voxbridge_"+"a"*32
         lines=["ACTIVE — phrase interpretation",
-               "VB_EVENT "+json.dumps({"type":"call_routes","microphone":prefix+"_microphone.monitor","speaker":prefix+"_call_audio"}),
+               "VB_EVENT "+json.dumps({"type":"call_routes","microphone":prefix+"_microphone","speaker":prefix+"_call_audio"}),
                "VB_EVENT "+json.dumps({"type":"caption","channel":0,"original":"Hola","translated":"Hello"}),
                *["VB_EVENT "+json.dumps({"type":"levels","peaks":[1000,0]})]*600,
                "VB_EVENT "+json.dumps({"type":"levels","peaks":[-1,0]})]

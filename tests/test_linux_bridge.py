@@ -158,6 +158,60 @@ class LinuxBridgeTests(unittest.TestCase):
         self.assertEqual(list(expected[1][2]),["voxbridge_session_listen_remote"])
         pulse.close.assert_called_once()
 
+    def test_call_mode_writes_into_null_sink_and_exposes_remap_source(self):
+        # PipeWire refuses a sink monitor as the default source, so the virtual
+        # microphone is a remap source fed by the null sink; the bridge writes
+        # the interpreted speech into the sink and apps capture the source.
+        pulse=Mock()
+        pulse.prefix="voxbridge_session"
+        pulse.device.return_value=12
+        pulse.virtual_sink.side_effect=["voxbridge_session_microphone","voxbridge_session_call_audio"]
+        pulse.virtual_source.return_value="voxbridge_session_microphone"
+        pulse.index.return_value=14
+        pulse.spawn.side_effect=[(Mock(),"capture_mic"),(Mock(),"capture_remote"),
+                                 (Mock(),"send_to_call"),(Mock(),"listen_remote")]
+        pulse.validate_routes.return_value=True
+        args=argparse.Namespace(action="start",listen_only=False,mic="alsa_input.test",headphones="physical",
+            config=ROOT/"configs/installed.example.json",confirm_processed_audio=True,
+            confirm_original_audio=False,out_mode="translate",in_mode="translate",my_language="es",
+            their_language="en",echo_delay_ms=None,allow_cloud=False,vad_threshold=350,
+            vad_silence_ms=400,stream_captions=False,max_segment_ms=4000,
+            show_captions=True,json_events=True,library=ROOT/"build/libvox_audio.so")
+        with patch.object(bridge,"Pulse",return_value=pulse),patch.object(bridge,"local_server"), \
+             patch.object(bridge,"Core"),patch("voxbridge.live.LiveProcessor"), \
+             patch.object(bridge,"pump") as pump,patch("sys.stdout",new_callable=io.StringIO) as out:
+            bridge.run(args)
+        self.assertEqual([call.args for call in pulse.virtual_sink.call_args_list],
+                         [("microphone",),("call_audio",)])
+        pulse.virtual_source.assert_called_once_with("microphone","voxbridge_session_microphone")
+        self.assertEqual([call.args for call in pulse.spawn.call_args_list],
+                         [(True,"alsa_input.test","capture_mic"),
+                          (True,"voxbridge_session_call_audio.monitor","capture_remote"),
+                          (False,"voxbridge_session_microphone","send_to_call"),
+                          (False,"physical","listen_remote")])
+        line=next(line for line in out.getvalue().splitlines() if line.startswith("VB_EVENT "))
+        self.assertIn('"microphone": "voxbridge_session_microphone"',line)
+        self.assertNotIn(".monitor",line.split('"speaker"')[0])
+        expected=pump.call_args.args[3]
+        self.assertEqual(list(expected[0][2]),["voxbridge_session_capture_mic","voxbridge_session_capture_remote"])
+        self.assertEqual(list(expected[1][2]),["voxbridge_session_send_to_call","voxbridge_session_listen_remote"])
+        pulse.close.assert_called_once()
+
+    def test_cleanup_remap_source_module(self):
+        p=FakePulse()
+        n=p.virtual_source("microphone","voxbridge_test_call_audio")
+        self.assertEqual(n,"voxbridge_test_microphone")
+        self.assertIn(("load-module","module-remap-source","master=voxbridge_test_call_audio.monitor",
+                       "source_name=voxbridge_test_microphone","channels=1","channel_map=mono"),p.calls)
+        p.data["modules"]=[{"index":12,"name":"module-remap-source",
+                            "argument":"source_name="+n+" master=voxbridge_test_call_audio.monitor"}]
+        p.close()
+        self.assertIn(("unload-module","12"),p.calls)
+        q=FakePulse();q.virtual_source("microphone","voxbridge_test_call_audio")
+        q.data["modules"]=[{"index":12,"name":"module-remap-source","argument":"source_name=unrelated"}]
+        with patch("sys.stderr"): q.close()
+        self.assertNotIn(("unload-module","12"),q.calls)
+
     def test_listen_only_pcm_pump_uses_remote_channel(self):
         # Real anonymous pipes and compiled core, synthetic PCM and a deterministic
         # processor. No physical input or output is opened by this test.

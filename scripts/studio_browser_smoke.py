@@ -188,7 +188,7 @@ def main(screenshots=None):
             with server.session.lock:
                 server.session.status="active"
                 server.session.levels=[4096,0]
-                server.session.call_routes={"microphone":prefix+"_microphone.monitor","speaker":prefix+"_call_audio"}
+                server.session.call_routes={"microphone":prefix+"_microphone","speaker":prefix+"_call_audio"}
                 server.session.append("caption",channel=0,original="Hola",translated="Hello")
                 server.session.log("Models ready","success","engine","engine_ready")
                 server.session.log("Test device warning","warning","runtime")
@@ -200,7 +200,7 @@ def main(screenshots=None):
             with desktop.expect_response("**/api/status"):
                 desktop.locator("#call-route-mic").wait_for(state="visible")
             assert desktop.locator("#call-route-mic").is_visible()
-            assert desktop.locator("#call-route-mic").inner_text()==prefix+"_microphone.monitor"
+            assert desktop.locator("#call-route-mic").inner_text()==prefix+"_microphone"
             desktop.locator("#route-ids summary").click()
             assert desktop.locator("#mic-level").evaluate("(m)=>m.value")==4096
             assert desktop.locator("#transcript").get_by_text("Hello",exact=True).is_visible()

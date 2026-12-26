@@ -21,16 +21,15 @@ in both directions, and start a session. The signal meters show input peaks
 (not successful transcription). Speak, pause briefly, and look for the
 original and translated sentence in the transcription panel. If the remote
 meter stays silent, check the call application's audio routing. The session
-panel displays the exact virtual endpoint names, including the microphone
-monitor. Bluetooth sources with colon-separated addresses are supported.
+panel displays the exact virtual endpoint names, including the microphone and speaker endpoints. Bluetooth sources with colon-separated addresses are supported.
 If you choose original audio or captions, explicitly enable original-audio
 routing permission; it is not granted automatically.
 
-The program creates two session-specific null sinks. In the meeting application, manually select:
-- Microphone: the printed microphone monitor source.
+The program creates session-specific virtual devices. The meeting microphone is a null **sink** that the bridge writes the interpreted speech into, exposed to meeting apps as a **remapped source** (`module-remap-source` mirroring the sink's monitor). PipeWire silently refuses a sink monitor as the system default source, which is why the microphone is a real remapped source rather than a monitor. In the meeting application, manually select:
+- Microphone: the printed `voxbridge_*_microphone` source.
 - Speaker: the printed call_audio sink.
 
-Do not change the system default speaker or microphone. Only route the intended meeting to the call_audio sink. Do not connect any other stream to it. The bridge captures that sink's monitor, forwards it to the explicitly selected headphones, and separately sends the physical microphone through the C++ PCM core to the microphone monitor. The server negotiates 16 kHz mono native-endian signed PCM. It may internally resample to hardware format.
+You may let VoxBridge take the system defaults for this session (the remapped source can serve as the default microphone), or only route the intended meeting app to the call_audio sink; do not connect any other stream to it. The bridge captures the call_audio sink's monitor, forwards it to the explicitly selected headphones, and separately writes the interpreted physical microphone through the C++ PCM core into the microphone sink. The server negotiates 16 kHz mono native-endian signed PCM. It may internally resample to hardware format.
 
 Stop with Ctrl+C. The program stops the child streams and unloads session-owned modules, checking their identifiers and names before cleanup. If the process is forcibly killed, modules can remain until manual cleanup; list them with pactl list modules short, identify the exact session-specific names, and unload only the intended module IDs. Restore the original device selection in your meeting application. No defaults or persistent system configuration are modified.
 
@@ -40,7 +39,7 @@ Stop with Ctrl+C. The program stops the child streams and unloads session-owned 
 2. With two test participants, verify original speech in both directions and no channel crossover.
 3. Test quiet and loud speech, headphones, disconnection, reconnect, simultaneous speech.
 4. Confirm failure stops forwarding and no cloud or file recording occurs.
-5. Check Ctrl+C removes only the two created modules.
+5. Check Ctrl+C removes only the modules the session created (three in a call session).
 6. Measure end-to-end delay, CPU, clipping and loss; do not infer latencies from requested buffer sizes.
 7. Verify route behavior on device changes with both PipeWire-Pulse and PulseAudio.
 
@@ -115,6 +114,15 @@ Two failure modes measured on PipeWire-Pulse were fixed together:
   generated `sink_name` argument, falling back to the sink's `owner_module`
   when a server echoes an empty argument. Sessions that are hard-killed can
   still orphan modules; those are swept by hand, never silently.
+- **The virtual microphone is a real source.** PipeWire-Pulse silently
+  refuses a null-sink monitor as the system default source, so the
+  "default microphone" toggle could never take effect (the change is
+  accepted and then ignored). The session now loads a
+  `module-remap-source` that mirrors the microphone sink's monitor;
+  meeting apps capture that real source and it can become the system
+  default microphone. Verified on PipeWire 1.6.12: monitors are
+  rejected, remapped sources are accepted, and audio written to the
+  sink flows through the remap source in real time.
 
 ### Bluetooth profile switches and stream reconnect
 

@@ -154,7 +154,7 @@ class LinuxOutput(DefaultOutput):
 
     def verify_input(self, name: str, virtual: bool = False) -> None:
         # Exactly one source must carry this name. The session's own endpoint
-        # is a sink monitor, which the physical-device lookup rejects.
+        # is a null source, which the physical-device lookup rejects.
         self.pulse.index("sources", name)
 
     def set_default_input(self, name: str) -> None:

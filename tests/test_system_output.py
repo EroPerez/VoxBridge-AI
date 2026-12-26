@@ -130,17 +130,17 @@ class SystemOutputFlowTest(unittest.TestCase):
 class CallSessionOutputTest(unittest.TestCase):
     def session(self):
         return make_session(session_mode="call",
-                            call_routes={"speaker": "vox_out", "microphone": "vox_mic.monitor", "listen_only": False})
+                            call_routes={"speaker": "vox_out", "microphone": "vox_mic", "listen_only": False})
 
     def request(self, enable=True, **extra):
-        return dict(speaker="vox_out", microphone="vox_mic.monitor", enable=enable, consent=True, **extra)
+        return dict(speaker="vox_out", microphone="vox_mic", enable=enable, consent=True, **extra)
 
     def test_call_session_steers_output_and_input_and_restores_both(self):
         fake = FakeOutput()
         session = self.session()
         with patch("voxbridge.system_output.controller", return_value=fake):
             session.change_output(self.request())
-            self.assertEqual((fake.default, fake.default_in), ("vox_out", "vox_mic.monitor"))
+            self.assertEqual((fake.default, fake.default_in), ("vox_out", "vox_mic"))
             self.assertTrue(session.snapshot()["temporary_output"])
             session.change_output(self.request(enable=False))
         self.assertEqual((fake.default, fake.default_in), ("orig", "orig_mic"))
@@ -200,7 +200,7 @@ class FakePulse:
                 {"index": 7, "source": 20, "properties": {"application.name": "Zoom"}},
             ],
         }
-        self.endpoints = {"sinks": {"vox_out": 50}, "sources": {"vox_mic.monitor": 60}}
+        self.endpoints = {"sinks": {"vox_out": 50}, "sources": {"vox_mic": 60}}
         self.commands = []
 
     def listing(self, kind):
@@ -238,7 +238,7 @@ class AppRoutingTest(unittest.TestCase):
     def test_moves_only_the_chosen_app_and_restores_it(self):
         pulse = FakePulse()
         output = linux_output(pulse)
-        moved = output.move_app("Zoom", "vox_out", "vox_mic.monitor")
+        moved = output.move_app("Zoom", "vox_out", "vox_mic")
         self.assertEqual(len(moved), 2)
         sinks = {s["index"]: s["sink"] for s in pulse.streams["sink-inputs"]}
         self.assertEqual(sinks, {1: 50, 2: 10, 3: 10})
@@ -250,7 +250,7 @@ class AppRoutingTest(unittest.TestCase):
     def test_restore_respects_a_stream_the_user_moved_again(self):
         pulse = FakePulse()
         output = linux_output(pulse)
-        moved = output.move_app("Zoom", "vox_out", "vox_mic.monitor")
+        moved = output.move_app("Zoom", "vox_out", "vox_mic")
         pulse.streams["sink-inputs"][0]["sink"] = 99
         output.restore_apps(moved)
         self.assertEqual(pulse.streams["sink-inputs"][0]["sink"], 99)
@@ -259,10 +259,10 @@ class AppRoutingTest(unittest.TestCase):
 class AppSessionTest(unittest.TestCase):
     def session(self):
         return make_session(session_mode="call",
-                            call_routes={"speaker": "vox_out", "microphone": "vox_mic.monitor", "listen_only": False})
+                            call_routes={"speaker": "vox_out", "microphone": "vox_mic", "listen_only": False})
 
     def request(self, enable=True, **extra):
-        return dict(speaker="vox_out", microphone="vox_mic.monitor", app="Zoom", enable=enable, consent=True, **extra)
+        return dict(speaker="vox_out", microphone="vox_mic", app="Zoom", enable=enable, consent=True, **extra)
 
     def controller(self):
         pulse = FakePulse()
@@ -313,7 +313,7 @@ class AppSessionTest(unittest.TestCase):
             session.change_apps(self.request())
         with patch("voxbridge.system_output.controller", return_value=fake):
             with self.assertRaises(ValueError):
-                session.change_output(dict(speaker="vox_out", microphone="vox_mic.monitor", enable=True, consent=True))
+                session.change_output(dict(speaker="vox_out", microphone="vox_mic", enable=True, consent=True))
         self.assertEqual(fake.calls, [])
 
 
