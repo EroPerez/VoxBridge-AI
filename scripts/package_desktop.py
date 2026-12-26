@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import zipfile
 
 ARCHES = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64", "ARM64": "arm64"}
@@ -134,8 +135,18 @@ def build_macos(src, dest, name, version):
         # A .zip of the signed .app is what Homebrew casks and in-place updaters consume.
         subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app.parent), str(dest / (name + ".zip"))], check=True)
         (root / "Applications").symlink_to("/Applications")
-        subprocess.run(["hdiutil", "create", "-volname", "VoxBridge", "-srcfolder", str(root),
-                        "-format", "UDZO", str(dest / (name + ".dmg"))], check=True)
+        dmg = dest / (name + ".dmg")
+        # hdiutil intermittently fails with "Resource busy" on CI macOS
+        # runners; clear any partial artifact and retry before giving up.
+        for attempt in range(3):
+            dmg.unlink(missing_ok=True)
+            result = subprocess.run(["hdiutil", "create", "-volname", "VoxBridge", "-srcfolder", str(root),
+                                     "-format", "UDZO", str(dmg)], capture_output=True, text=True)
+            if result.returncode == 0:
+                break
+            if attempt == 2:
+                raise RuntimeError(f"hdiutil create failed: {result.stderr.strip()[:300]}")
+            time.sleep(5)
 
 
 def main():
