@@ -438,7 +438,7 @@ def start(args, server=None, core=None):
         from voxbridge.live import LiveProcessor
         from voxbridge.pipeline import Route
         routes = (Route(args.my_language, args.their_language, args.out_mode),
-                  Route(args.their_language, args.my_language, args.in_mode))
+                  Route(args.their_language, args.my_language, args.in_mode, theirs=True))
         processor = LiveProcessor(args.config, args.allow_cloud, routes,
                                   args.vad_threshold, args.show_captions,
                                   args.json_events, silence_ms=args.vad_silence_ms,

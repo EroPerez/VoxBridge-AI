@@ -572,6 +572,7 @@ class Providers:
     tts:object=None
     s2s:object=None  # one server covering transcription-translation-synthesis
     fillers:object=None  # opt-in filler cleanup for final transcripts
+    tts_neutral:object=None  # neutral voice for the incoming route when tts is a clone
 
 def load_config(path):
     path=Path(path).resolve()
@@ -628,7 +629,16 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
         voice=cfg.get("tts",{});kind=voice.get("provider","piper");rate=voice.get("rate",1.0)
         if kind=="flite":result.tts=Flite(rate)
         elif kind=="piper":result.tts=Piper(voice["voices"],base,rate)
-        elif kind in ("neutts", "xtts"):result.tts=VoiceClone(voice,base)  # xtts: legacy alias
+        elif kind in ("neutts", "xtts"):
+            result.tts=VoiceClone(voice,base)  # xtts: legacy alias
+            # The clone is reserved for the user's outgoing route; the incoming
+            # route speaks with the profile's neutral piper voice when the
+            # profile carries one, so received translations are not the user.
+            voices=voice.get("voices")
+            if isinstance(voices,dict):
+                usable={lang:voices[lang] for lang in ("en","es")
+                        if isinstance(voices.get(lang),str) and (base/voices[lang]).is_file()}
+                if usable:result.tts_neutral=Piper(usable,base,rate)
         elif kind=="remote":
             from .remote_tts import RemoteVoice,is_external
             if is_external(voice) and profile!="hybrid":

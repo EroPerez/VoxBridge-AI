@@ -111,7 +111,7 @@ def main():
             raise ValueError("Explicit audio device IDs required")
         validate(sd, ids)
         routes = (Route(args.my_language, args.their_language, args.out_mode),
-                  Route(args.their_language, args.my_language, args.in_mode))
+                  Route(args.their_language, args.my_language, args.in_mode, theirs=True))
         with ExitStack() as stack:
             processor = LiveProcessor(args.config, args.allow_cloud, routes, show_captions=args.show_captions, json_events=args.json_events, silence_ms=args.vad_silence_ms, stream_captions=args.stream_captions, max_segment_ms=args.max_segment_ms)
             stack.callback(processor.close)

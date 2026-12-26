@@ -18,6 +18,8 @@ class Route:
     source:str
     target:str
     mode:str
+    theirs:bool=False  # True for the incoming (interlocutor) route
+
     def __post_init__(self):
         if self.source not in ("en","es") or self.target not in ("en","es"):
             raise ValueError("Only en/es are currently supported")
@@ -27,6 +29,20 @@ class Route:
             raise ValueError("Pronunciation normalization requires matching languages")
         if self.mode=="translate" and self.source==self.target:
             raise ValueError("Translation requires different languages")
+
+
+def route_tts(providers,route):
+    """Synthesis voice for a route.
+
+    A cloned voice is reserved for the user's outgoing route: the incoming
+    route prefers the profile's neutral piper voice when the clone profile
+    carries one, so the received translation never sounds like the user.
+    Profiles without a neutral voice keep the single-voice behavior.
+    """
+    if route.theirs:
+        neutral=getattr(providers,"tts_neutral",None)
+        if neutral is not None:return neutral
+    return providers.tts
 
 class Segmenter:
     """VAD phrase segmentation with a configurable trailing-silence window.
@@ -120,7 +136,7 @@ def process(providers,pcm,route,metrics=None):
     audio=b""
     if route.mode in ("translate","normalize"):
         before=time.perf_counter()
-        audio=providers.tts.speak(translated,route.target)
+        audio=route_tts(providers,route).speak(translated,route.target)
         metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
         if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
     return text,translated,audio
@@ -165,11 +181,12 @@ def process_stream(providers,pcm,route,metrics=None,*,deadline=None):
     if route.mode not in ("translate","normalize"):
         yield text,translated,None
         return
-    stream=getattr(providers.tts,"speak_stream",None)
+    tts=route_tts(providers,route)
+    stream=getattr(tts,"speak_stream",None)
     if stream is None:
         yield text,translated,None
         before=time.perf_counter()
-        audio=providers.tts.speak(translated,route.target)
+        audio=tts.speak(translated,route.target)
         metrics["tts_ms"]=round((time.perf_counter()-before)*1000,1)
         if not audio or len(audio)%2 or len(audio)>MAX_RESULT:raise ProviderError("Invalid TTS audio size")
         metrics["first_audio_ms"]=metrics["tts_ms"]  # one-shot synthesis: first audio is the whole phrase

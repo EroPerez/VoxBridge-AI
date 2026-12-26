@@ -548,6 +548,10 @@ def create_clone_profile(root, data):
             "reference_wav": str(ref.resolve()),
             "reference_transcript": transcript,
             "consent": "own_or_authorized_voice",
+            # Neutral voices for the incoming route: the clone speaks only the
+            # user's outgoing side, received translations stay neutral.
+            "voices": {"en": "../models/en_US-lessac-medium.onnx",
+                       "es": "../models/es_ES-sharvard-medium.onnx"},
         },
     }
     out = root / "configs" / f"clone-{slug}.json"

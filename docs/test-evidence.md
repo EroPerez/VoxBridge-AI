@@ -95,3 +95,9 @@ These entries describe earlier runs in their original environments. For the curr
 - `import_meeting` refactored onto the shared `transcribe_file` helper so watch and batch import keep identical per-file error isolation and consent gates; the 26 history tests still pass unchanged.
 - 6 tests in `tests/test_watch.py`: once-mode import with cloud permission off, poll baseline-then-import flow, per-cycle cap warning, scan filtering (hidden/non-audio/oversized/symlink escape), locked-profile fail-closed (no database created), and guidance-style validation errors. Full suite: 483 tests passed.
 - Still pending: diarization (F2-03) and optional YouTube/URL transcription (F5-08).
+
+## Neutral incoming voice with cloned TTS (2026-12-26)
+
+- Live sessions loaded one providers object for both routes, so a selected clone voice also synthesized the received translation in the user's own voice. `Route` now carries a `theirs` flag (set by all four platform bridges on the incoming route) and `pipeline.route_tts` selects `providers.tts_neutral` for that route when present.
+- Clone profiles gain standard piper `voices` so the incoming route keeps a neutral voice: `create_clone_profile` writes them, `load_providers` builds `tts_neutral` only when the voice files exist, and the two existing data-root profiles (`clone-ero-voz`, `clone-martha-voz`) were migrated additively.
+- 8 tests in `tests/test_route_voice.py`: outgoing uses the clone, incoming uses the neutral voice in both `process` and `process_stream`, fallback without neutral, direction default, neutral piper assembly with/without voice files, and created profiles carrying the voices map. Full suite: 491 tests passed.

@@ -495,7 +495,7 @@ def run(args):
             from voxbridge.live import LiveProcessor
             from voxbridge.pipeline import Route
             routes=(Route(args.my_language,args.their_language,args.out_mode),
-                    Route(args.their_language,args.my_language,args.in_mode))
+                    Route(args.their_language,args.my_language,args.in_mode,theirs=True))
             processor=LiveProcessor(args.config,args.allow_cloud,routes,args.vad_threshold,args.show_captions,args.json_events,silence_ms=args.vad_silence_ms,stream_captions=args.stream_captions,max_segment_ms=args.max_segment_ms)
         if args.echo_delay_ms is not None:
             from voxbridge.echo import AcousticFilter
