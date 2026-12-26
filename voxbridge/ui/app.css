@@ -712,3 +712,8 @@ footer{margin-top:9px}
 #history-download-status{color:var(--muted);font-size:var(--fs-caption)}
 #history-transcript{max-height:420px}
 #history-transcript:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+/* Botones de icono con tooltip: mismo patrón cuadrado que la Biblioteca. */
+#history .icon-btn{width:38px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+#history .icon-btn svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#history [data-history-delete]:hover:not(:disabled){color:var(--fail);border-color:var(--fail)}
+[data-theme=light] #history [data-history-delete]:hover:not(:disabled){color:var(--error-ink-light);border-color:var(--error-ink-light)}

@@ -1357,9 +1357,14 @@ const actionPaths={
  "clone-remove":"M4 7h16M9 7V4h6v3m-9 0 1 13h8l1-13M10 11v5m4-5v5",
  add:"M12 3v12m-5-5 5 5 5-5M4 20h16",
  remove:"M4 7h16M9 7V4h6v3m-9 0 1 13h8l1-13M10 11v5m4-5v5",
- import:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10v6m-3-3 3 3 3-3"};
+ import:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10v6m-3-3 3 3 3-3",
+ "history-open":"M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z|M7 11V7a5 5 0 0 1 9.9-1",
+ "history-search":"M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z|M21 21l-4.35-4.35",
+ "history-close":"M18 6 6 18|M6 6l12 12",
+ "history-download":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4|M7 10l5 5 5-5|M12 15V3",
+ "history-view":"M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z|M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0z"};
 function actionIcon(operation){
- return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+actionPaths[operation]+'"/></svg>';
+ return '<svg viewBox="0 0 24 24" aria-hidden="true">'+actionPaths[operation].split("|").map(d=>'<path d="'+d+'"/>').join("")+'</svg>';
 }
 function renderBundle(){
  const bundle=info.bundle;
@@ -1885,9 +1890,11 @@ function historyRow(title,detail,buttons){
  row.append(info,actions);
  return row;
 }
-function historyButton(text,className,key,id){
+function historyButton(icon,className,tooltip,key,id){
  const button=document.createElement("button");
- button.className=className;button.type="button";button.textContent=text;button.dataset[key]=id;
+ button.className=className+" icon-btn";button.type="button";
+ button.title=tooltip;button.setAttribute("aria-label",tooltip);
+ button.innerHTML=actionIcon(icon);button.dataset[key]=id;
  return button;
 }
 function renderHistorySessions(sessions){
@@ -1895,8 +1902,8 @@ function renderHistorySessions(sessions){
  for(const session of sessions){
   box.append(historyRow(`Reunión #${session.id} · ${session.source}→${session.target} · ${session.segments} frases`,
    `${fmtWhen(session.created)} · caduca ${fmtWhen(session.expires)}`,
-   [historyButton("Ver","secondary","historyView",session.id),
-    historyButton("Eliminar","danger","historyDelete",session.id)]));
+   [historyButton("history-view","secondary","Ver reunión #"+session.id,"historyView",session.id),
+    historyButton("remove","danger","Eliminar reunión #"+session.id,"historyDelete",session.id)]));
  }
  box.hidden=!sessions.length;
 }
@@ -1961,7 +1968,7 @@ $("history-search").onclick=async()=>{
   historyStatus(`Resultados de «${term}» en el historial:`);
   for(const meeting of data.meetings)for(const match of meeting.matches){
    box.append(historyRow(`Reunión #${meeting.session} · frase ${match.segment+1} · ${match.language}`,match.excerpt,
-    [historyButton("Abrir","secondary","historyView",meeting.session)]));
+    [historyButton("history-view","secondary","Abrir reunión #"+meeting.session,"historyView",meeting.session)]));
   }
   box.hidden=false;
  }catch(e){historyStatus("La búsqueda falló: "+e.message);}

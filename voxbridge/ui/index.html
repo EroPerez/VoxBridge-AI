@@ -113,22 +113,22 @@
     <div class="history-bar">
       <label for="history-profile-input">Perfil de clave</label>
       <input id="history-profile-input" placeholder="nombre-del-perfil" autocomplete="off">
-      <button id="history-open" class="secondary" type="button">Abrir historial</button>
+      <button id="history-open" class="secondary icon-btn" type="button" title="Abrir el historial" aria-label="Abrir el historial"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg></button>
       <label for="history-term">Buscar</label>
       <input id="history-term" placeholder="frase o palabra" autocomplete="off">
-      <button id="history-search" class="secondary" type="button" disabled>Buscar</button>
+      <button id="history-search" class="secondary icon-btn" type="button" disabled title="Buscar en el historial" aria-label="Buscar en el historial"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z"/><path d="M21 21l-4.35-4.35"/></svg></button>
     </div>
     <p id="history-status" class="notice" role="status" hidden></p>
     <div id="history-sessions" hidden></div>
     <div id="history-findings" hidden></div>
   </article>
   <article class="card" id="history-reader" aria-labelledby="history-reader-heading" hidden>
-    <div class="card-head"><div><h3 id="history-reader-heading">Reunión <span id="history-reader-id"></span></h3><p id="history-reader-meta"></p></div><button id="history-close" class="secondary" type="button">Cerrar</button></div>
+    <div class="card-head"><div><h3 id="history-reader-heading">Reunión <span id="history-reader-id"></span></h3><p id="history-reader-meta"></p></div><button id="history-close" class="secondary icon-btn" type="button" title="Cerrar la reunión" aria-label="Cerrar la reunión"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="M6 6l12 12"/></svg></button></div>
     <div class="history-export">
       <label for="history-format">Formato</label>
       <select id="history-format"><option value="txt">Texto (.txt)</option><option value="md">Markdown (.md)</option><option value="srt">Subtítulos (.srt)</option><option value="vtt">Subtítulos WebVTT (.vtt)</option></select>
       <label class="check"><input id="history-mono" type="checkbox"> Solo texto original</label>
-      <button id="history-download" class="primary" type="button">Descargar exportación</button>
+      <button id="history-download" class="primary icon-btn" type="button" title="Descargar la exportación" aria-label="Descargar la exportación"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg></button>
       <span id="history-download-status" role="status"></span>
     </div>
     <div id="history-transcript" class="transcript-list" tabindex="0" aria-label="Transcripción de la reunión"></div>
