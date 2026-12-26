@@ -87,3 +87,11 @@ These entries describe earlier runs in their original environments. For the curr
 - Studio gained a "Historial de reuniones" tab: metadata-only listings without a key, transcripts only through the unlocked store, in-tab search and txt/md/srt/vtt downloads rendered server-side through the same `history_export` contract; delete asks for confirmation. Five HTTP contract tests cover list/get/search/export/delete, fail-closed validation and the 403 path.
 - Browser-verified this session with headless Chromium (real Studio server): tab switch, list, open transcript, search findings, light theme and 390 px mobile with no console errors and no horizontal overflow; the repo smoke suite passes with the compact-mobile-header threshold updated for the seventh tab (sidebar 197 px). Full suite: 477 tests passed.
 - Still pending: watched folders (F5-07), diarization (F2-03) and optional YouTube/URL transcription (F5-08).
+
+## Watched folders (2026-12-26)
+
+- `voxbridge.history watch` (new `voxbridge/watch_folders.py`) imports new recordings from allowlisted directories in the foreground: no daemon, no autostart, no network (providers load with cloud permission off), and the first scan only baselining existing files so they are never auto-imported.
+- Stability gate (size + mtime equal across two scans), bounds (1-8 directories, `--max-files` 1-50 per cycle, `--max-size` 1-64 MiB), and filtering of hidden files, directories, non-audio extensions and symlinks escaping the allowlist. `--once` imports eligible files for cron/scripts; each file prints one bounded JSON line.
+- `import_meeting` refactored onto the shared `transcribe_file` helper so watch and batch import keep identical per-file error isolation and consent gates; the 26 history tests still pass unchanged.
+- 6 tests in `tests/test_watch.py`: once-mode import with cloud permission off, poll baseline-then-import flow, per-cycle cap warning, scan filtering (hidden/non-audio/oversized/symlink escape), locked-profile fail-closed (no database created), and guidance-style validation errors. Full suite: 483 tests passed.
+- Still pending: diarization (F2-03) and optional YouTube/URL transcription (F5-08).

@@ -373,8 +373,12 @@
       "no automatic export, network or history write without the usual consent gates",
       "privacy trade-off documented in the user guide"
     ],
-    "done": [],
-    "notes": "MacWhisper watched folders. Highest privacy tension with the product principles (audio is never processed automatically); keep it CLI-first, opt-in per folder, deferred until F5-05 lands."
+    "done": [
+      "explicit opt-in with an allowlisted directory and bounded file count/size",
+      "no automatic export, network or history write without the usual consent gates",
+      "privacy trade-off documented in the user guide"
+    ],
+    "notes": "Inspired by the MacWhisper feature review (2026-12-26): implemented CLI-first as 'voxbridge.history watch' in voxbridge/watch_folders.py. Opt-in per invocation (named allowlisted directories, foreground, no daemon/autostart/network), bounded counts (1-8 dirs, --max-files 1-50 per cycle, --max-size 1-64 MiB), baseline scan so pre-existing files are never auto-imported, stability gate across two scans, symlink-escape/hidden/non-audio filtering, --once mode for scripts. History writes keep the usual profile/keyring consent gates; stdout carries bounded JSON summaries only. Privacy trade-off documented in the user guide. 6 tests in tests/test_watch.py."
   },
   {
     "id": "F2-03",

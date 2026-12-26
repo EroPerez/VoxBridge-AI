@@ -135,6 +135,16 @@ MCP client configuration example:
 ```
 Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
 
+### Watched folders (opt-in)
+
+A foreground command can watch allowlisted directories and import new recordings as they appear:
+```sh
+python -m voxbridge.history watch --config configs/installed.example.json --dir ~/incoming --source es --target en --keyring-profile mi-historial
+```
+`watch` is an explicit opt-in per invocation: you name the directories, the process runs in the foreground until Ctrl-C, and there is no daemon, no autostart and no network (the local ASR profile loads without cloud permission). Files already present at startup are only baselined, never imported — existing recordings stay a deliberate `import --input` action. A file is processed only once its size and modification time are stable across two consecutive scans. Bounds: 1-8 directories, at most `--max-files` imports per cycle (default 10, maximum 50) and a `--max-size` MiB per-file cap (default 64); hidden files, directories and symlinks escaping the allowlist are ignored. `--once` imports the currently eligible files and exits, which suits cron or scripts. Each file prints one bounded JSON line on stdout; transcripts never reach the terminal.
+
+Privacy trade-off: watching a directory means anything dropped into it is transcribed and stored without a further confirmation step. Point `--dir` only at folders you control (a dedicated inbox, for example), and remember the watcher only runs while its terminal is open. `watch` itself never exports, never uploads and never writes outside the encrypted history.
+
 ## Optional AI summaries
 
 An unlocked meeting can be summarized by a local or cloud model with explicit consent:

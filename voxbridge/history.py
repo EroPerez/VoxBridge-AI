@@ -234,54 +234,65 @@ MAX_BATCH_FILES = 50
 MAX_IMPORT_BYTES = 64 * 1024 * 1024
 
 
+def transcribe_file(store, providers_box, source, args):
+    """Decode, transcribe and seal one recording; returns a JSON-ready result.
+
+    Per-file problems never raise: they come back as ``error`` entries with
+    guidance-style messages only. ``providers_box`` is a one-element list so
+    callers can keep providers loaded across a batch or a watch loop.
+    """
+    from .providers import load_providers, decode_audio, ProviderError
+    result = {"file": str(source)}
+    try:
+        if not source.is_file() or source.stat().st_size > MAX_IMPORT_BYTES:
+            raise ValueError("Invalid meeting audio file")
+        if providers_box[0] is None:
+            needs = ("asr", "translator") if args.target and args.target != args.source else ("asr",)
+            providers_box[0] = load_providers(args.config, False, needs)
+            if providers_box[0].asr is None:
+                raise ValueError("Importing a meeting needs a profile with a local transcriber")
+        pcm = decode_audio(source.read_bytes())
+        text = providers_box[0].asr.transcribe(pcm, args.source).strip()
+        if providers_box[0].fillers is not None:
+            text = providers_box[0].fillers.strip(text, args.source) or text
+        if not text:
+            raise ValueError("No speech detected in the meeting file")
+        translated = text
+        if args.target and args.target != args.source:
+            if providers_box[0].s2s is not None:
+                translated = providers_box[0].s2s.translate_text(pcm, args.target)
+            else:
+                translated = providers_box[0].translator.translate(text, args.source, args.target)
+        result["session"] = store.add_session(args.source, args.target or args.source,
+                                              [{"channel": 0, "original": text, "translated": translated}],
+                                              retention_days=args.retention_days)
+        result["source"] = args.source
+        result["target"] = args.target or args.source
+        result["retention_days"] = args.retention_days
+    except (ProviderError, ValueError, OSError) as exc:
+        # Guidance-style messages only, never raw provider bodies or audio.
+        result["error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+    return result
+
+
 def import_meeting(args):
     """Transcribe one or more recordings into the encrypted history.
 
     Each file is independent: a failure is recorded as an error result and
     the batch continues. Providers load once for the whole batch.
     """
-    from .providers import load_providers, decode_audio, ProviderError
     inputs = [Path(name).expanduser().resolve() for name in args.input]
     if not 1 <= len(inputs) <= MAX_BATCH_FILES:
         raise ValueError("Batch import accepts 1-%d files" % MAX_BATCH_FILES)
-    providers = None
+    providers_box = [None]
     failures = 0
     store = HistoryStore(Path(args.db) if args.db else default_db(),
                          unlock_passphrase(args.keyring_profile, args.passphrase_file))
     try:
         for index, source in enumerate(inputs, 1):
-            result = {"file": str(source)}
-            try:
-                if not source.is_file() or source.stat().st_size > MAX_IMPORT_BYTES:
-                    raise ValueError("Invalid meeting audio file")
-                if providers is None:
-                    needs = ("asr", "translator") if args.target and args.target != args.source else ("asr",)
-                    providers = load_providers(args.config, False, needs)
-                    if providers.asr is None:
-                        raise ValueError("Importing a meeting needs a profile with a local transcriber")
-                print("Importing %s (%d/%d)..." % (source.name, index, len(inputs)), file=sys.stderr)
-                pcm = decode_audio(source.read_bytes())
-                text = providers.asr.transcribe(pcm, args.source).strip()
-                if providers.fillers is not None:
-                    text = providers.fillers.strip(text, args.source) or text
-                if not text:
-                    raise ValueError("No speech detected in the meeting file")
-                translated = text
-                if args.target and args.target != args.source:
-                    if providers.s2s is not None:
-                        translated = providers.s2s.translate_text(pcm, args.target)
-                    else:
-                        translated = providers.translator.translate(text, args.source, args.target)
-                result["session"] = store.add_session(args.source, args.target or args.source,
-                                                      [{"channel": 0, "original": text, "translated": translated}],
-                                                      retention_days=args.retention_days)
-                result["source"] = args.source
-                result["target"] = args.target or args.source
-                result["retention_days"] = args.retention_days
-            except (ProviderError, ValueError, OSError) as exc:
-                # Guidance-style messages only, never raw provider bodies or audio.
-                failures += 1
-                result["error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+            print("Importing %s (%d/%d)..." % (source.name, index, len(inputs)), file=sys.stderr)
+            result = transcribe_file(store, providers_box, source, args)
+            failures += "error" in result
             print(json.dumps(result, ensure_ascii=False))
     finally:
         store.close()
@@ -321,6 +332,8 @@ def main(argv=None):
     import_p.add_argument("--source", choices=("en", "es"), required=True)
     import_p.add_argument("--target", choices=("en", "es"))
     import_p.add_argument("--retention-days", type=int, default=RETENTION_DAYS)
+    from .watch_folders import add_subcommand
+    add_subcommand(sub, key_args, db_arg)
     args = parser.parse_args(argv)
     path = Path(args.db) if args.db else default_db()
     try:
@@ -329,6 +342,9 @@ def main(argv=None):
             return 0
         if args.action == "import":
             return import_meeting(args)
+        if args.action == "watch":
+            from .watch_folders import watch_directories
+            return watch_directories(args)
         if not path.is_file():
             raise ValueError("No meeting history yet; enroll first: python -m voxbridge.history enroll --keyring-profile NAME")
         if args.action == "delete":
