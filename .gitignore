@@ -16,6 +16,7 @@ __pycache__/
 VoxBridge.sh
 VoxBridge.cmd
 dist/
+dist-clone/
 
 signaling-admin.token
 certs/
