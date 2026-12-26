@@ -691,3 +691,29 @@ footer{margin-top:9px}
 .server-signaling summary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--blue);flex:none}
 [data-theme=light] .sig-line code,[data-theme=light] .sig-origin code,[data-theme=light] #mobile-passes .server-actions{background:var(--surface-bright);color:var(--text)}
 [data-theme=light] .dev-time{background:var(--hover-ink);color:var(--link-strong);border-color:var(--ring-soft)}
+
+/* Historial de reuniones: visor del vault cifrado, búsqueda y exportación. */
+#history{display:grid;gap:12px}
+.history-card h3{display:flex;align-items:center;gap:10px}
+.history-card h3 svg{width:36px;height:36px;flex:none;padding:7px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--green);border-radius:var(--r-field);background:color-mix(in srgb,var(--green) 15%,transparent)}
+.history-bar{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr) auto;gap:8px 10px;align-items:center;margin-top:12px}
+.history-bar label{margin:0}
+#history-status{margin:12px 0 0;color:var(--muted);font-size:var(--fs-caption)}
+#history-sessions,#history-findings{margin-top:10px}
+.history-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 2px;border-bottom:1px solid var(--line-faint)}
+.history-row:last-child{border:0}
+.history-row strong{display:block;font-size:var(--fs-body)}
+.history-row span{display:block;color:var(--muted);font-size:var(--fs-caption);margin-top:3px;overflow-wrap:anywhere}
+.history-row-actions{display:flex;gap:8px;flex-shrink:0}
+.history-export{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 10px}
+.history-export label{margin:0}
+.history-export .check{margin:0}
+.history-export select{width:auto;min-width:190px}
+#history-download-status{color:var(--muted);font-size:var(--fs-caption)}
+#history-transcript{max-height:420px}
+#history-transcript:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+/* Botones de icono con tooltip: mismo patrón cuadrado que la Biblioteca. */
+#history .icon-btn{width:38px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+#history .icon-btn svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#history [data-history-delete]:hover:not(:disabled){color:var(--fail);border-color:var(--fail)}
+[data-theme=light] #history [data-history-delete]:hover:not(:disabled){color:var(--error-ink-light);border-color:var(--error-ink-light)}

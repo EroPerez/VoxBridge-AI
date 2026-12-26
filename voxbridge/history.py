@@ -15,6 +15,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .history_export import FORMATS, format_session
 from .runtime import data_root
 
 MAGIC = b"VBHIST01"
@@ -23,6 +24,10 @@ MAX_SEGMENTS = 5000
 MAX_TEXT = 4000
 MAX_PASSPHRASE_FILE = 4096
 RETENTION_DAYS = 30
+MAX_SEARCH_TERM = 120
+MAX_SEARCH_MATCHES = 50
+SEARCH_CONTEXT = 40
+SEARCH_EXCERPT = 160
 
 
 def default_db():
@@ -165,6 +170,43 @@ class HistoryStore:
         return dict(id=session_id, created=row[0], ended=row[1], source=row[2], target=row[3],
                     expires=row[5], segments=segments)
 
+    def search(self, term, max_matches=MAX_SEARCH_MATCHES):
+        """Find a term across unlocked sessions; plaintext exists only in memory.
+
+        Returns bounded per-session match lists with small excerpts. Sessions
+        are decrypted one at a time and nothing is written to disk.
+        """
+        self._require_key()
+        if not isinstance(term, str) or not 1 <= len(term.strip()) <= MAX_SEARCH_TERM \
+                or any(ord(c) < 32 for c in term):
+            raise ValueError("Invalid search term")
+        if not isinstance(max_matches, int) or isinstance(max_matches, bool) or not 1 <= max_matches <= MAX_SEARCH_MATCHES:
+            raise ValueError("Search match limit must be 1-%d" % MAX_SEARCH_MATCHES)
+        needle = term.strip().casefold()
+        results = []
+        for meta in self.list_sessions():
+            session = self.get_session(meta["id"])
+            languages = {"original": session["source"], "translated": session["target"]}
+            matches = []
+            for index, segment in enumerate(session["segments"]):
+                for field in ("original", "translated"):
+                    text = segment.get(field) or ""
+                    folded = text.casefold()
+                    pos = folded.find(needle)
+                    while pos != -1 and len(matches) < max_matches:
+                        start = max(0, pos - SEARCH_CONTEXT)
+                        end = min(len(text), pos + len(needle) + SEARCH_EXCERPT - SEARCH_CONTEXT)
+                        matches.append({"segment": index, "channel": segment.get("channel"),
+                                        "language": languages[field], "time": segment.get("time", ""),
+                                        "excerpt": ("…" if start else "") + text[start:end]
+                                                   + ("…" if end < len(text) else "")})
+                        pos = folded.find(needle, pos + len(needle))
+                if len(matches) >= max_matches:
+                    break
+            if matches:
+                results.append({"session": meta["id"], "count": len(matches), "matches": matches})
+        return results
+
     def delete_session(self, session_id):
         with self.lock:
             self.db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
@@ -188,34 +230,73 @@ def enroll(path, profile):
     print("Encrypted meeting history enrolled; recordings stay opt-in.")
 
 
+MAX_BATCH_FILES = 50
+MAX_IMPORT_BYTES = 64 * 1024 * 1024
+
+
+def transcribe_file(store, providers_box, source, args):
+    """Decode, transcribe and seal one recording; returns a JSON-ready result.
+
+    Per-file problems never raise: they come back as ``error`` entries with
+    guidance-style messages only. ``providers_box`` is a one-element list so
+    callers can keep providers loaded across a batch or a watch loop.
+    """
+    from .providers import load_providers, decode_audio, ProviderError
+    result = {"file": str(source)}
+    try:
+        if not source.is_file() or source.stat().st_size > MAX_IMPORT_BYTES:
+            raise ValueError("Invalid meeting audio file")
+        if providers_box[0] is None:
+            needs = ("asr", "translator") if args.target and args.target != args.source else ("asr",)
+            providers_box[0] = load_providers(args.config, False, needs)
+            if providers_box[0].asr is None:
+                raise ValueError("Importing a meeting needs a profile with a local transcriber")
+        pcm = decode_audio(source.read_bytes())
+        text = providers_box[0].asr.transcribe(pcm, args.source).strip()
+        if providers_box[0].fillers is not None:
+            text = providers_box[0].fillers.strip(text, args.source) or text
+        if not text:
+            raise ValueError("No speech detected in the meeting file")
+        translated = text
+        if args.target and args.target != args.source:
+            if providers_box[0].s2s is not None:
+                translated = providers_box[0].s2s.translate_text(pcm, args.target)
+            else:
+                translated = providers_box[0].translator.translate(text, args.source, args.target)
+        result["session"] = store.add_session(args.source, args.target or args.source,
+                                              [{"channel": 0, "original": text, "translated": translated}],
+                                              retention_days=args.retention_days)
+        result["source"] = args.source
+        result["target"] = args.target or args.source
+        result["retention_days"] = args.retention_days
+    except (ProviderError, ValueError, OSError) as exc:
+        # Guidance-style messages only, never raw provider bodies or audio.
+        result["error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+    return result
+
+
 def import_meeting(args):
-    from .providers import load_providers, decode_audio
-    source = Path(args.input).expanduser().resolve()
-    if not source.is_file() or source.stat().st_size > 64 * 1024 * 1024:
-        raise ValueError("Invalid meeting audio file")
-    needs = ("asr", "translator") if args.target and args.target != args.source else ("asr",)
-    providers = load_providers(args.config, False, needs)
-    if providers.asr is None:
-        raise ValueError("Importing a meeting needs a profile with a local transcriber")
-    text = providers.asr.transcribe(decode_audio(source.read_bytes()), args.source).strip()
-    if not text:
-        raise ValueError("No speech detected in the meeting file")
-    translated = text
-    if args.target and args.target != args.source:
-        if providers.s2s is not None:
-            translated = providers.s2s.translate_text(decode_audio(source.read_bytes()), args.target)
-        else:
-            translated = providers.translator.translate(text, args.source, args.target)
+    """Transcribe one or more recordings into the encrypted history.
+
+    Each file is independent: a failure is recorded as an error result and
+    the batch continues. Providers load once for the whole batch.
+    """
+    inputs = [Path(name).expanduser().resolve() for name in args.input]
+    if not 1 <= len(inputs) <= MAX_BATCH_FILES:
+        raise ValueError("Batch import accepts 1-%d files" % MAX_BATCH_FILES)
+    providers_box = [None]
+    failures = 0
     store = HistoryStore(Path(args.db) if args.db else default_db(),
                          unlock_passphrase(args.keyring_profile, args.passphrase_file))
     try:
-        session_id = store.add_session(args.source, args.target or args.source,
-                                       [{"channel": 0, "original": text, "translated": translated}],
-                                       retention_days=args.retention_days)
+        for index, source in enumerate(inputs, 1):
+            print("Importing %s (%d/%d)..." % (source.name, index, len(inputs)), file=sys.stderr)
+            result = transcribe_file(store, providers_box, source, args)
+            failures += "error" in result
+            print(json.dumps(result, ensure_ascii=False))
     finally:
         store.close()
-    print(json.dumps({"session": session_id, "source": args.source,
-                      "target": args.target or args.source, "retention_days": args.retention_days}))
+    return 1 if failures else 0
 
 
 def main(argv=None):
@@ -233,16 +314,26 @@ def main(argv=None):
     db_arg(sub.add_parser("list"))
     show_p = key_args(db_arg(sub.add_parser("show")))
     show_p.add_argument("--session", type=int, required=True)
+    export_p = key_args(db_arg(sub.add_parser("export")))
+    export_p.add_argument("--session", type=int, required=True)
+    export_p.add_argument("--format", choices=FORMATS, required=True)
+    export_p.add_argument("--output", required=True)
+    export_p.add_argument("--mono", action="store_true", help="export the original text only")
+    search_p = key_args(db_arg(sub.add_parser("search")))
+    search_p.add_argument("--term", required=True)
     delete_p = db_arg(sub.add_parser("delete"))
     delete_p.add_argument("--session", type=int, required=True)
     delete_p.add_argument("--confirm-delete", action="store_true")
     db_arg(sub.add_parser("prune"))
     import_p = key_args(db_arg(sub.add_parser("import")))
     import_p.add_argument("--config", required=True)
-    import_p.add_argument("--input", required=True)
+    import_p.add_argument("--input", required=True, nargs="+",
+                          help="One or more audio recordings (batch of up to %d files)" % MAX_BATCH_FILES)
     import_p.add_argument("--source", choices=("en", "es"), required=True)
     import_p.add_argument("--target", choices=("en", "es"))
     import_p.add_argument("--retention-days", type=int, default=RETENTION_DAYS)
+    from .watch_folders import add_subcommand
+    add_subcommand(sub, key_args, db_arg)
     args = parser.parse_args(argv)
     path = Path(args.db) if args.db else default_db()
     try:
@@ -250,8 +341,10 @@ def main(argv=None):
             enroll(path, args.keyring_profile)
             return 0
         if args.action == "import":
-            import_meeting(args)
-            return 0
+            return import_meeting(args)
+        if args.action == "watch":
+            from .watch_folders import watch_directories
+            return watch_directories(args)
         if not path.is_file():
             raise ValueError("No meeting history yet; enroll first: python -m voxbridge.history enroll --keyring-profile NAME")
         if args.action == "delete":
@@ -268,6 +361,23 @@ def main(argv=None):
             return 0
         store = HistoryStore(path, unlock_passphrase(args.keyring_profile, args.passphrase_file))
         try:
+            if args.action == "search":
+                # Excerpts are transcript content and stay on this terminal only.
+                print(json.dumps({"term": args.term.strip(), "meetings": store.search(args.term)},
+                                 ensure_ascii=False))
+                return 0
+            if args.action == "export":
+                session = store.get_session(args.session)
+                text = format_session(session, args.format, mono=args.mono)
+                out = Path(args.output).expanduser().resolve()
+                if out.exists():
+                    raise ValueError("Output file already exists; choose a different path")
+                with open(out, "xb") as export:
+                    export.write(text.encode("utf-8"))
+                # Only a bounded summary reaches the terminal, never transcript contents.
+                print(json.dumps({"output": str(out), "format": args.format,
+                                  "session": args.session, "segments": len(session["segments"])}))
+                return 0
             print(json.dumps(store.get_session(args.session), ensure_ascii=False))
         finally:
             store.close()

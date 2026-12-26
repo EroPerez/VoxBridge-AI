@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VoxBridge Studio</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/app.css"><script defer src="/path-picker.js"></script><script defer src="/app.js"></script></head>
 <body><div class="shell">
 <aside class="sidebar"><div class="brand"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div><div>voxbridge<span>STUDIO</span><small id="app-version" hidden></small></div></div><div class="nav-caption">ESPACIO DE TRABAJO</div>
-<nav aria-label="Secciones"><button class="nav active" aria-current="page" data-tab="live"><span>◉</span><b>Conversación en vivo</b><em>En vivo</em></button><button class="nav" data-tab="practice"><span>♫</span><b>Practicar pronunciación</b><em>Práctica</em></button><button class="nav" data-tab="files"><span>▤</span><b>Archivos de audio</b><em>Archivos</em></button><button class="nav" data-tab="models"><span>◈</span><b>Model Studio</b><em>Modelos</em></button><button class="nav" data-tab="hex"><span>⬡</span><b>Integración Hex</b><em>Hex</em></button><button class="nav" data-tab="settings"><span>⚙</span><b>Configuración</b><em>Ajustes</em></button></nav>
+<nav aria-label="Secciones"><button class="nav active" aria-current="page" data-tab="live"><span>◉</span><b>Conversación en vivo</b><em>En vivo</em></button><button class="nav" data-tab="practice"><span>♫</span><b>Practicar pronunciación</b><em>Práctica</em></button><button class="nav" data-tab="files"><span>▤</span><b>Archivos de audio</b><em>Archivos</em></button><button class="nav" data-tab="history"><span>◷</span><b>Historial de reuniones</b><em>Historial</em></button><button class="nav" data-tab="models"><span>◈</span><b>Model Studio</b><em>Modelos</em></button><button class="nav" data-tab="hex"><span>⬡</span><b>Integración Hex</b><em>Hex</em></button><button class="nav" data-tab="settings"><span>⚙</span><b>Configuración</b><em>Ajustes</em></button></nav>
 <div class="side-bottom"><div class="privacy"><div class="privacy-icon">◆</div><div><strong>Privacidad primero</strong><small>Sin grabación automática</small></div></div><p>VoxBridge AI · Studio</p></div></aside>
 <main><header><div><h1 id="page-title">Conversación en vivo</h1><p id="page-description">Habla con naturalidad, sin barreras de idioma.</p></div><div class="header-status"><div class="status-pill" role="status"><span id="status-dot"></span><span id="status-text">Sin sesión</span></div><span id="rec-dot" class="rec-indicator" role="status" hidden>● GRABANDO</span><button id="global-stop" class="danger" hidden title="Detener la sesión · atajo: Esc" aria-keyshortcuts="Escape">■ Detener <kbd>Esc</kbd></button><div class="theme-switch" role="group" aria-label="Tema"><button type="button" data-theme="light" aria-pressed="false" aria-label="Tema claro" title="Tema claro">☀</button><button type="button" data-theme="dark" aria-pressed="true" aria-label="Tema oscuro" title="Tema oscuro">☾</button><button type="button" data-theme="system" aria-pressed="false" aria-label="Tema del sistema" title="Tema del sistema">◐</button></div></div></header>
 <div id="error" class="error" role="alert" hidden></div>
@@ -106,6 +106,33 @@
     <progress id="file-progress" aria-label="Procesando audio" hidden></progress>
     <button class="primary" id="file-run" disabled>Traducir audio</button>
   </div>
+</section>
+<section id="history" class="page" hidden>
+  <article class="card history-card" aria-labelledby="history-vault-heading">
+    <div class="card-head"><div><h3 id="history-vault-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"/><path d="M12 7v5l3 2"/></svg>Historial de reuniones</h3><p>Reuniones cifradas guardadas con tu consentimiento. Se descifran solo en memoria para leerlas, buscarlas o exportarlas.</p></div></div>
+    <div class="history-bar">
+      <label for="history-profile-input">Perfil de clave</label>
+      <input id="history-profile-input" placeholder="nombre-del-perfil" autocomplete="off">
+      <button id="history-open" class="secondary icon-btn" type="button" title="Abrir el historial" aria-label="Abrir el historial"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg></button>
+      <label for="history-term">Buscar</label>
+      <input id="history-term" placeholder="frase o palabra" autocomplete="off">
+      <button id="history-search" class="secondary icon-btn" type="button" disabled title="Buscar en el historial" aria-label="Buscar en el historial"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z"/><path d="M21 21l-4.35-4.35"/></svg></button>
+    </div>
+    <p id="history-status" class="notice" role="status" hidden></p>
+    <div id="history-sessions" hidden></div>
+    <div id="history-findings" hidden></div>
+  </article>
+  <article class="card" id="history-reader" aria-labelledby="history-reader-heading" hidden>
+    <div class="card-head"><div><h3 id="history-reader-heading">Reunión <span id="history-reader-id"></span></h3><p id="history-reader-meta"></p></div><button id="history-close" class="secondary icon-btn" type="button" title="Cerrar la reunión" aria-label="Cerrar la reunión"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="M6 6l12 12"/></svg></button></div>
+    <div class="history-export">
+      <label for="history-format">Formato</label>
+      <select id="history-format"><option value="txt">Texto (.txt)</option><option value="md">Markdown (.md)</option><option value="srt">Subtítulos (.srt)</option><option value="vtt">Subtítulos WebVTT (.vtt)</option></select>
+      <label class="check"><input id="history-mono" type="checkbox"> Solo texto original</label>
+      <button id="history-download" class="primary icon-btn" type="button" title="Descargar la exportación" aria-label="Descargar la exportación"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg></button>
+      <span id="history-download-status" role="status"></span>
+    </div>
+    <div id="history-transcript" class="transcript-list" tabindex="0" aria-label="Transcripción de la reunión"></div>
+  </article>
 </section>
 <section id="hex" class="page" hidden>
  <div class="hex-grid">

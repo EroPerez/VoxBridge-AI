@@ -264,5 +264,148 @@
     ],
     "done": [],
     "notes": "Account-level blocker: every job fails in ~9s with 'recent account payments have failed or your spending limit needs to be increased'. Nothing repo-side to fix; tracked so CI readiness (F7-01) has an explicit owner action."
+  },
+  {
+    "id": "F5-03",
+    "title": "Readable transcript exports (txt/md/srt/vtt)",
+    "depends_on": [
+      "F5-02"
+    ],
+    "acceptance": [
+      "unlocked meetings export from the CLI to txt, md, srt and vtt",
+      "bilingual output keeps original and translation; --mono exports original only",
+      "subtitle timing uses recorded timestamps; segments without timestamps get documented estimates",
+      "export never overwrites an existing file and prints no transcript contents",
+      "Studio browses history and exports from the UI"
+    ],
+    "done": [
+      "unlocked meetings export from the CLI to txt, md, srt and vtt",
+      "bilingual output keeps original and translation; --mono exports original only",
+      "subtitle timing uses recorded timestamps; segments without timestamps get documented estimates",
+      "export never overwrites an existing file and prints no transcript contents",
+      "Studio browses history and exports from the UI"
+    ],
+    "notes": "Inspired by the MacWhisper feature review (2026-12-26): rich export was the clearest gap while history only left as JSON. CLI ('voxbridge.history export') landed first with voxbridge/history_export.py; the Studio 'Historial de reuniones' tab now lists sessions, opens transcripts, searches and downloads txt/md/srt/vtt through authenticated loopback endpoints (metadata listings need no key; transcripts only through the unlocked store). Exclusive-create writes and summary-only stdout keep the sealed-store guarantees. .docx/.pdf deferred until a dependency is justified."
+  },
+  {
+    "id": "F3-03",
+    "title": "Filler-word cleanup for transcripts",
+    "depends_on": [
+      "F2-02",
+      "F3-01"
+    ],
+    "acceptance": [
+      "opt-in cleanup removes configurable filler words from final transcripts",
+      "never applied to partial captions; originals stay untouched unless explicitly requested",
+      "bounded es/en pattern list with unit tests"
+    ],
+    "done": [
+      "opt-in cleanup removes configurable filler words from final transcripts",
+      "never applied to partial captions; originals stay untouched unless explicitly requested",
+      "bounded es/en pattern list with unit tests"
+    ],
+    "notes": "MacWhisper 'auto cleanup' (remove um/uh), implemented as voxbridge/cleanup.py: deterministic word-boundary removal with conservative built-in es/en lists and optional bounded custom JSON (configs/fillers.example.json). Profile opt-in via \"fillers\": true|path; applied in the pipeline to final transcripts before translation/synthesis, in speech-server captions and in history import — never to partial captions; off by default. 13 unit/integration tests in tests/test_cleanup.py."
+  },
+  {
+    "id": "F5-04",
+    "title": "Consent-gated AI summaries with custom prompts",
+    "depends_on": [
+      "F5-02"
+    ],
+    "acceptance": [
+      "post-meeting summary requires explicit consent naming the provider and destination",
+      "works with local profiles (Ollama/LM Studio via openai-compatible) and cloud profiles",
+      "custom prompt templates stored under configs/ like glossary and server profiles",
+      "provider failures never affect the live session or the stored meeting"
+    ],
+    "done": [
+      "post-meeting summary requires explicit consent naming the provider and destination",
+      "works with local profiles (Ollama/LM Studio via openai-compatible) and cloud profiles",
+      "custom prompt templates stored under configs/ like glossary and server profiles",
+      "provider failures never affect the live session or the stored meeting"
+    ],
+    "notes": "MacWhisper summarize/custom-prompts, implemented as voxbridge/summarize.py: profile JSON (openai or openai-compatible chat completions via the bounded cloud_http_json helper, no new dependency) targeting Ollama/LM Studio on loopback by default; any non-local endpoint requires --allow-cloud and a vendor-bound API key. Transcript capped at 100k chars with a visible truncation warning; output file is checked before the model call and never overwritten; provider failures fail closed and the stored meeting is only read. Custom prompts via profile 'prompt'/'prompt_file' (configs/summarize.example.json). Anthropic/Gemini native protocols not supported yet. 12 tests in tests/test_summarize.py."
+  },
+  {
+    "id": "F5-05",
+    "title": "Batch import and transcription of meeting recordings",
+    "depends_on": [
+      "F5-02"
+    ],
+    "acceptance": [
+      "queue accepts multiple audio files with per-file progress and isolated failures",
+      "size/duration bounds larger than the 60 s pronunciation clip, still bounded",
+      "results can be saved into encrypted history or exported without re-running ASR"
+    ],
+    "done": [
+      "queue accepts multiple audio files with per-file progress and isolated failures",
+      "size/duration bounds larger than the 60 s pronunciation clip, still bounded",
+      "results can be saved into encrypted history or exported without re-running ASR"
+    ],
+    "notes": "MacWhisper batch transcription, implemented: 'voxbridge.history import --input' now accepts up to 50 files (64 MiB each); providers load once per batch, failures are isolated per file as JSON-line results with guidance-only messages, exit code is non-zero on any failure. Saved meetings export via F5-03 without re-running ASR. 4 new tests in test_history.py with faked providers."
+  },
+  {
+    "id": "F5-06",
+    "title": "Transcript search inside the encrypted history",
+    "depends_on": [
+      "F5-02"
+    ],
+    "acceptance": [
+      "search decrypts sessions in memory only; no plaintext index on disk",
+      "listings and results stay bounded; metadata-only until unlocked",
+      "CLI and Studio surfaces share the same contract tests"
+    ],
+    "done": [
+      "search decrypts sessions in memory only; no plaintext index on disk",
+      "listings and results stay bounded; metadata-only until unlocked",
+      "CLI and Studio surfaces share the same contract tests"
+    ],
+    "notes": "MacWhisper transcript search, CLI and Studio implemented: HistoryStore.search decrypts sessions one at a time in memory with bounded match lists (max 50/session) and 160-char excerpts; locked stores refuse search; no plaintext index is ever written. The Studio tab reuses the same store contract with HTTP tests."
+  },
+  {
+    "id": "F5-07",
+    "title": "Watched folders auto-transcription",
+    "depends_on": [
+      "F5-05"
+    ],
+    "acceptance": [
+      "explicit opt-in with an allowlisted directory and bounded file count/size",
+      "no automatic export, network or history write without the usual consent gates",
+      "privacy trade-off documented in the user guide"
+    ],
+    "done": [
+      "explicit opt-in with an allowlisted directory and bounded file count/size",
+      "no automatic export, network or history write without the usual consent gates",
+      "privacy trade-off documented in the user guide"
+    ],
+    "notes": "Inspired by the MacWhisper feature review (2026-12-26): implemented CLI-first as 'voxbridge.history watch' in voxbridge/watch_folders.py. Opt-in per invocation (named allowlisted directories, foreground, no daemon/autostart/network), bounded counts (1-8 dirs, --max-files 1-50 per cycle, --max-size 1-64 MiB), baseline scan so pre-existing files are never auto-imported, stability gate across two scans, symlink-escape/hidden/non-audio filtering, --once mode for scripts. History writes keep the usual profile/keyring consent gates; stdout carries bounded JSON summaries only. Privacy trade-off documented in the user guide. 6 tests in tests/test_watch.py."
+  },
+  {
+    "id": "F2-03",
+    "title": "Speaker diarization for imported recordings",
+    "depends_on": [
+      "F5-05"
+    ],
+    "acceptance": [
+      "local diarization engine installed explicitly with hash-verified weights",
+      "imported sessions store per-speaker segments and exports can group by speaker",
+      "CPU latency measured on the reference 16 GB machine before any release claim"
+    ],
+    "done": [],
+    "notes": "MacWhisper speaker recognition / per-speaker podcast files. Live calls already separate speakers by channel; this targets imported recordings. Heavy dependency (WhisperX/pyannote or embedding clustering): optional behind its own lock, decide after measuring."
+  },
+  {
+    "id": "F5-08",
+    "title": "Optional YouTube/URL transcription",
+    "depends_on": [
+      "F5-05"
+    ],
+    "acceptance": [
+      "optional extra with its own requirements lock; base install unaffected",
+      "network download requires explicit consent and cleans up temporary files",
+      "transcription stays local; source-site terms respected and failures fail closed"
+    ],
+    "done": [],
+    "notes": "MacWhisper YouTube transcription. Conceptually private (download locally, transcribe locally) but adds a heavy, fast-changing dependency; parked as optional until batch import (F5-05) exists."
   }
 ]

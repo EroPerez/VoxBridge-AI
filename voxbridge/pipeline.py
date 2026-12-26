@@ -86,6 +86,10 @@ def _speech_server(providers,pcm,route,metrics):
         before=time.perf_counter()
         original=providers.asr.transcribe(pcm,route.source).strip() or NO_ORIGINAL
         metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
+        fillers=getattr(providers,"fillers",None)
+        if fillers is not None:
+            # Captions only: the server audio is already synthesized.
+            original=fillers.strip(original,route.source) or original
     return original,translated,audio
 
 def _require_stages(providers,route):
@@ -102,12 +106,17 @@ def process(providers,pcm,route,metrics=None):
     before=time.perf_counter()
     text=providers.asr.transcribe(pcm,route.source).strip()
     metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
+    fillers=getattr(providers,"fillers",None)
+    if fillers is not None:text=fillers.strip(text,route.source)
     if not text:return "", "", b""
     translated=text
     if route.target!=route.source:
         before=time.perf_counter()
         translated=providers.translator.translate(text,route.source,route.target)
         metrics["translation_ms"]=round((time.perf_counter()-before)*1000,1)
+        if fillers is not None:
+            cleaned=fillers.strip(translated,route.target)
+            translated=cleaned or translated
     audio=b""
     if route.mode in ("translate","normalize"):
         before=time.perf_counter()
@@ -141,6 +150,8 @@ def process_stream(providers,pcm,route,metrics=None,*,deadline=None):
     before=time.perf_counter()
     text=providers.asr.transcribe(pcm,route.source).strip()
     metrics["asr_ms"]=round((time.perf_counter()-before)*1000,1)
+    fillers=getattr(providers,"fillers",None)
+    if fillers is not None:text=fillers.strip(text,route.source)
     if not text:return
     if deadline is not None and time.monotonic()>deadline:return
     translated=text
@@ -148,6 +159,9 @@ def process_stream(providers,pcm,route,metrics=None,*,deadline=None):
         before=time.perf_counter()
         translated=providers.translator.translate(text,route.source,route.target)
         metrics["translation_ms"]=round((time.perf_counter()-before)*1000,1)
+        if fillers is not None:
+            cleaned=fillers.strip(translated,route.target)
+            translated=cleaned or translated
     if route.mode not in ("translate","normalize"):
         yield text,translated,None
         return

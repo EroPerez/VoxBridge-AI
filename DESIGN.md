@@ -196,7 +196,7 @@ Radios en escala de uso, no de escala decorativa: tags 6px → inputs 7px → bo
 
 ## Components
 
-- **Botones.** Tres familias: primario (azul profundo, texto blanco, lift azul, hover #2f57c9), secundario/icono (#1c293d sobre #34445d, hover #2b3b55) y peligro (burdeos #3a232f, texto #ffb5c3, hover #552c3c; incluye `<kbd>` para el atajo Esc). Focus global: `outline: 2px solid #8cb4ff` con `outline-offset: 3px`.
+- **Botones.** Tres familias: primario (azul profundo, texto blanco, lift azul, hover #2f57c9), secundario/icono (#1c293d sobre #34445d, hover #2b3b55) y peligro (burdeos #3a232f, texto #ffb5c3, hover #552c3c; incluye `<kbd>` para el atajo Esc). Focus global: `outline: 2px solid #8cb4ff` con `outline-offset: 3px`. **Prioriza botones de icono con tooltip** (`.icon-btn` cuadrado 38px, SVG de trazo 1.8px, `title` + `aria-label` descriptivos) para acciones auxiliares, de fila o repetidas; reserva el botón con texto para la acción principal de cada tarjeta. El tooltip siempre nombra la acción y su objeto ("Eliminar reunión #3", nunca solo "Eliminar").
 - **Tarjetas (`.card`).** Panel sobre hairline; encabezado con título 16px + descripción 12px; padding 14px 16px. Las tarjetas internas (`.route`) bajan un tono de superficie (#0e1726) con radio 10px.
 - **Navegación.** Item en reposo: gris #93a3ba, peso 500, íconos 15px al 85 %. Activo: relleno tranquilo #1a2740 + barra inset de 2px a la izquierda en azul de señal — nunca caja con borde saturado. Light theme espeja la barra con #2859c4.
 - **Inputs y selects.** Superficie hundida (#0d1523), hairline #324158, radio 7px, padding 10px 9px, placeholder #7b8da9. Placeholders de dispositivo (`.device-trigger`, radio 12px) son botones con chevron rotatorio y popover propio.

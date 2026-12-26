@@ -40,6 +40,7 @@ python3 -m voxbridge process --config configs/local.example.json --source es --t
 ```
 Set source/target both en for re-synthesis with standardized pronunciation. This is not a phoneme-level assessment and does not guarantee ASR fidelity. File processor bounds audio to 60 seconds; output has a maximum 25 seconds per segment and no overwrites.
 Optional glossary: set a top-level `"glossary"` path in your profile config to a bounded JSON file with per-direction term maps (see `configs/glossary.example.json`). Glossary terms are masked before translation and restored afterwards; restoration is verified and phrases fail closed if the model invents or loses a placeholder. Protection depends on the translation model preserving distinctive placeholder tokens; measure adequacy on your own data before relying on it for critical terminology.
+Optional filler cleanup: set a top-level `"fillers": true` in your profile config for the conservative built-in es/en filler lists, or point it at a bounded JSON file (see `configs/fillers.example.json`) to extend them. Cleanup applies only to final transcripts — never to partial captions — before translation and synthesis, and it is off by default so verbatim output remains the contract. An utterance made only of fillers is dropped like silence.
 
 ## Live Linux speech interpretation
 Follow docs/linux-audio.md; compile the shared native library, then run:
@@ -112,13 +113,18 @@ Audio is never recorded. With explicit consent, VoxBridge can keep a local, encr
 python -m voxbridge.history enroll --keyring-profile mi-historial
 python -m voxbridge.history list
 python -m voxbridge.history show --session 1 --keyring-profile mi-historial
+python -m voxbridge.history export --session 1 --format md --output reunion.md --keyring-profile mi-historial
+python -m voxbridge.history search --term presupuesto --keyring-profile mi-historial
 python -m voxbridge.history prune
 python -m voxbridge.history delete --session 1 --confirm-delete
 ```
-Transcript segments are sealed with AES-GCM (scrypt KDF) before storage; only bounded metadata (timestamps, languages, retention, segment count) is stored in clear text so listings never expose content. A locked store refuses transcript reads. In Studio, enable "Grabar la transcripción de esta reunión", confirm the disclosure and enter the keyring profile; a red GRABANDO indicator is visible while recording and the meeting is saved encrypted when the session stops. Expired meetings are pruned automatically on open. Import an existing meeting recording with your local ASR (optionally translated):
+Transcript segments are sealed with AES-GCM (scrypt KDF) before storage; only bounded metadata (timestamps, languages, retention, segment count) is stored in clear text so listings never expose content. A locked store refuses transcript reads. In Studio, enable "Grabar la transcripción de esta reunión", confirm the disclosure and enter the keyring profile; a red GRABANDO indicator is visible while recording and the meeting is saved encrypted when the session stops. Expired meetings are pruned automatically on open. Import an existing meeting recording with your local ASR (optionally translated). `--input` accepts a batch of up to 50 files; each file is independent (one failure never stops the rest), providers load once, results are printed as one JSON line per file and the command exits non-zero when any file failed:
 ```sh
 python -m voxbridge.history import --config configs/installed.example.json --input reunion.wav --source es --target en --retention-days 30
+python -m voxbridge.history import --config configs/installed.example.json --input dia1.wav dia2.wav dia3.wav --source es
 ```
+An unlocked meeting can be exported to plain text, Markdown or bilingual subtitles (SRT/VTT); `--mono` keeps only the original text. Subtitle timing uses the timestamps recorded during the session, and imported segments without timestamps are placed after the previous cue with a duration estimated from the text length. Export never overwrites an existing file and prints only a bounded summary (path, format, segment count), never the transcript itself.
+`search` finds a term across the encrypted history: sessions are decrypted one at a time in memory, match lists and excerpts stay bounded, and nothing is ever written to disk in clear text.
 Headless or keyring-less hosts may instead keep the passphrase in an owner-only file and pass `--passphrase-file`. A read-only Model Context Protocol server exposes the history to MCP clients (for example Hex or other assistants); it can only list meetings and read transcripts, never write or delete:
 ```sh
 python -m voxbridge.mcp --keyring-profile mi-historial
@@ -128,6 +134,24 @@ MCP client configuration example:
 {"mcpServers":{"voxbridge-history":{"command":"python","args":["-m","voxbridge.mcp","--keyring-profile","mi-historial"]}}}
 ```
 Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
+
+### Watched folders (opt-in)
+
+A foreground command can watch allowlisted directories and import new recordings as they appear:
+```sh
+python -m voxbridge.history watch --config configs/installed.example.json --dir ~/incoming --source es --target en --keyring-profile mi-historial
+```
+`watch` is an explicit opt-in per invocation: you name the directories, the process runs in the foreground until Ctrl-C, and there is no daemon, no autostart and no network (the local ASR profile loads without cloud permission). Files already present at startup are only baselined, never imported — existing recordings stay a deliberate `import --input` action. A file is processed only once its size and modification time are stable across two consecutive scans. Bounds: 1-8 directories, at most `--max-files` imports per cycle (default 10, maximum 50) and a `--max-size` MiB per-file cap (default 64); hidden files, directories and symlinks escaping the allowlist are ignored. `--once` imports the currently eligible files and exits, which suits cron or scripts. Each file prints one bounded JSON line on stdout; transcripts never reach the terminal.
+
+Privacy trade-off: watching a directory means anything dropped into it is transcribed and stored without a further confirmation step. Point `--dir` only at folders you control (a dedicated inbox, for example), and remember the watcher only runs while its terminal is open. `watch` itself never exports, never uploads and never writes outside the encrypted history.
+
+## Optional AI summaries
+
+An unlocked meeting can be summarized by a local or cloud model with explicit consent:
+```sh
+python -m voxbridge.summarize --session 1 --profile configs/summarize.example.json --keyring-profile mi-historial
+```
+The profile points at any OpenAI-compatible chat endpoint: Ollama or LM Studio on loopback is local by default, and any other endpoint additionally requires `--allow-cloud` plus its API key (environment variable; a vendor key is never sent to a foreign origin). The transcript goes only to the configured endpoint, truncated with a visible warning past 100k characters; the summary prints to the terminal and can be saved with `--output` (never overwrites, checked before the model call); `--mono` summarizes the original text only. Custom system instructions live in the profile `prompt` or `prompt_file`; the built-in prompt treats the transcript strictly as data. Provider failures fail closed and never modify the stored meeting.
 
 ## Optional cloud
 Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Speech synthesis stays local unless you configure a speech server (below).

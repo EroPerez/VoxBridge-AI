@@ -70,3 +70,28 @@ These entries describe earlier runs in their original environments. For the curr
 - Voice vault enrollment with a real keyring profile sealed a 3-second synthetic WAV (96,044 bytes); unsealing via the vault-stored secret recovered the exact RIFF audio.
 - Cleanup verified: both keyring entries deleted (confirmed absent) and the database/temporary files removed; nothing persists on the host.
 - Still pending: Studio live-call recording with real audio and model-loaded ASR on target hosts. Transcripts used here are synthetic.
+
+## Meeting transcript exports (2026-12-26)
+
+- Added `voxbridge.history export` (formats: txt, md, srt, vtt; `--mono` for original-only) rendering an unlocked session through the new `voxbridge/history_export.py`.
+- 15 `tests/test_history.py` tests passed on this host (11 existing plus 4 new export tests): bilingual/plain/Markdown/subtitle rendering, fallback cue timing for segments without timestamps, empty-session exports, CLI overwrite refusal and locked-store refusal.
+- Verified CLI demo output for all four formats from a synthetic encrypted session; subtitle timestamps derive from recorded segment times, and segments without timestamps are placed after the previous cue with a text-length estimate (15 chars/s, clamped 2–60 s).
+- Export writes with exclusive creation (never overwrites) and prints only a bounded summary (path, format, session, segment count); transcript contents never reach the terminal.
+- Still pending: Studio history browser and UI export; per-speaker exports depend on diarization (backlog F2-03).
+
+## History search, batch import, AI summaries and the Studio history tab (2026-12-26)
+
+- `voxbridge.history search` decrypts sessions one at a time in memory, matches case-insensitively in original and translated text, and returns bounded per-session excerpts (max 50 matches, 160 chars); locked stores refuse it and no plaintext index is written.
+- `voxbridge.history import --input` now accepts batches of up to 50 recordings; providers load once, failures stay isolated per file as JSON-line results and the command exits non-zero on any failure.
+- `voxbridge.summarize` renders an unlocked session to a model: loopback OpenAI-compatible endpoints (Ollama, LM Studio) are local by default, any other endpoint requires `--allow-cloud` plus a vendor-bound API key; prompts are customizable per profile, the 100k-char transcript cap and the output path are checked before the model call, and provider failures fail closed without touching the stored meeting. 12 tests in `tests/test_summarize.py`.
+- Studio gained a "Historial de reuniones" tab: metadata-only listings without a key, transcripts only through the unlocked store, in-tab search and txt/md/srt/vtt downloads rendered server-side through the same `history_export` contract; delete asks for confirmation. Five HTTP contract tests cover list/get/search/export/delete, fail-closed validation and the 403 path.
+- Browser-verified this session with headless Chromium (real Studio server): tab switch, list, open transcript, search findings, light theme and 390 px mobile with no console errors and no horizontal overflow; the repo smoke suite passes with the compact-mobile-header threshold updated for the seventh tab (sidebar 197 px). Full suite: 477 tests passed.
+- Still pending: watched folders (F5-07), diarization (F2-03) and optional YouTube/URL transcription (F5-08).
+
+## Watched folders (2026-12-26)
+
+- `voxbridge.history watch` (new `voxbridge/watch_folders.py`) imports new recordings from allowlisted directories in the foreground: no daemon, no autostart, no network (providers load with cloud permission off), and the first scan only baselining existing files so they are never auto-imported.
+- Stability gate (size + mtime equal across two scans), bounds (1-8 directories, `--max-files` 1-50 per cycle, `--max-size` 1-64 MiB), and filtering of hidden files, directories, non-audio extensions and symlinks escaping the allowlist. `--once` imports eligible files for cron/scripts; each file prints one bounded JSON line.
+- `import_meeting` refactored onto the shared `transcribe_file` helper so watch and batch import keep identical per-file error isolation and consent gates; the 26 history tests still pass unchanged.
+- 6 tests in `tests/test_watch.py`: once-mode import with cloud permission off, poll baseline-then-import flow, per-cycle cap warning, scan filtering (hidden/non-audio/oversized/symlink escape), locked-profile fail-closed (no database created), and guidance-style validation errors. Full suite: 483 tests passed.
+- Still pending: diarization (F2-03) and optional YouTube/URL transcription (F5-08).

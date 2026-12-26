@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from voxbridge.history import HistoryStore, main, seal, unseal, unlock_passphrase, SERVICE
+from voxbridge.history_export import format_session
 from voxbridge.mcp import TOOLS, handle
 from voxbridge.studio import Server, Session
 
@@ -168,6 +169,229 @@ class HistoryStoreTest(unittest.TestCase):
 
 
 @unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class HistoryExportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.store = HistoryStore(self.db, PASSPHRASE)
+        self.session_id = self.store.add_session(
+            "es", "en",
+            [{"channel": 0, "original": "Hola", "translated": "Hello",
+              "time": "2026-12-26T10:00:00+00:00"},
+             {"channel": 1, "original": "Mundo", "translated": "World",
+              "time": "2026-12-26T10:00:05+00:00"},
+             {"channel": 0, "original": "Adiós", "translated": "Goodbye"}],
+            started=datetime(2026, 12, 26, 10, tzinfo=timezone.utc))
+        self.session = self.store.get_session(self.session_id)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_text_and_markdown(self):
+        txt = format_session(self.session, "txt")
+        self.assertIn("VoxBridge meeting #", txt)
+        self.assertIn("es -> en", txt)
+        self.assertIn("[00:00:00] You\nHola\nHello", txt)
+        self.assertIn("[00:00:05] Them\nMundo\nWorld", txt)
+        # The segment without timestamp follows the previous cue estimate (2 s).
+        self.assertIn("[00:00:07] You\nAdiós\nGoodbye", txt)
+        md = format_session(self.session, "md")
+        self.assertIn("# VoxBridge meeting", md)
+        self.assertIn("## [00:00:00] You", md)
+        self.assertIn("*Hello*", md)
+        mono = format_session(self.session, "txt", mono=True)
+        self.assertNotIn("Hello", mono)
+        self.assertNotIn("World", mono)
+        self.assertIn("Adiós", mono)
+
+    def test_subtitles(self):
+        srt = format_session(self.session, "srt")
+        self.assertIn("1\n00:00:00,000 --> 00:00:05,000\nHola\nHello", srt)
+        self.assertIn("00:00:05,000 --> 00:00:07,000", srt)
+        self.assertIn("00:00:07,000 --> 00:00:09,000\nAdiós\nGoodbye", srt)
+        vtt = format_session(self.session, "vtt")
+        self.assertTrue(vtt.startswith("WEBVTT"))
+        self.assertIn("00:00:00.000 --> 00:00:05.000", vtt)
+        with self.assertRaises(ValueError):
+            format_session(self.session, "pdf")
+
+    def test_empty_session_exports(self):
+        empty = self.store.get_session(self.store.add_session("en", "es", []))
+        self.assertEqual(format_session(empty, "srt"), "")
+        self.assertTrue(format_session(empty, "vtt").startswith("WEBVTT"))
+        self.assertIn("Segments: 0", format_session(empty, "txt"))
+
+    def test_cli_export_writes_and_never_overwrites(self):
+        key_file = Path(self.tmp.name) / "key.txt"
+        key_file.write_text(PASSPHRASE)
+        out = Path(self.tmp.name) / "meeting.md"
+        base = ["--db", str(self.db), "--passphrase-file", str(key_file)]
+        args = ["export", *base, "--session", str(self.session_id),
+                "--format", "md", "--output", str(out)]
+        with contextlib.redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(main(args), 0)
+            summary = json.loads(stream.getvalue().strip())
+        self.assertEqual(summary["output"], str(out.resolve()))
+        self.assertEqual(summary["format"], "md")
+        self.assertNotIn("Hola", json.dumps(summary))
+        self.assertIn("*Hello*", out.read_text(encoding="utf-8"))
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(main(args), 1)
+        self.assertIn("already exists", errors.getvalue())
+        # A locked store (no key source) refuses the export.
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["export", "--db", str(self.db), "--session", "1",
+                                   "--format", "txt", "--output",
+                                   str(Path(self.tmp.name) / "locked.txt")]), 1)
+        self.assertFalse((Path(self.tmp.name) / "locked.txt").exists())
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class HistorySearchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.store = HistoryStore(self.db, PASSPHRASE)
+        self.session_id = self.store.add_session("es", "en", [
+            {"channel": 0, "original": "Hola mundo", "translated": "Hello world"},
+            {"channel": 1, "original": "Mundo cruel", "translated": "Cruel world"},
+            {"channel": 0, "original": "otro mundo", "translated": "another world"}])
+        self.store.add_session("en", "es", [
+            {"channel": 0, "original": "prefijo " * 60 + "AGUJA" + " sufijo " * 60,
+             "translated": ""}])
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_search_finds_terms_case_insensitively(self):
+        results = self.store.search("mundo")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["session"], self.session_id)
+        self.assertEqual(results[0]["count"], 3)
+        self.assertEqual(results[0]["matches"][0]["language"], "es")
+        hello = self.store.search("HELLO")
+        self.assertEqual(hello[0]["count"], 1)
+        self.assertEqual(hello[0]["matches"][0]["language"], "en")
+        self.assertEqual(self.store.search("zzzz-no-match"), [])
+
+    def test_search_bounds_and_validation(self):
+        bounded = self.store.search("mundo", max_matches=2)
+        self.assertEqual(bounded[0]["count"], 2)
+        long_hit = self.store.search("aguja")
+        excerpt = long_hit[0]["matches"][0]["excerpt"]
+        self.assertLessEqual(len(excerpt), 200)
+        self.assertIn("AGUJA", excerpt)
+        self.assertTrue(excerpt.startswith("…") and excerpt.endswith("…"))
+        for bad in ("", "   ", "x" * 200, "mal\x00termino", 42):
+            with self.assertRaises(ValueError):
+                self.store.search(bad)
+        with self.assertRaises(ValueError):
+            self.store.search("mundo", max_matches=0)
+        with self.assertRaises(ValueError):
+            self.store.search("mundo", max_matches=51)
+
+    def test_search_requires_unlocked_store(self):
+        locked = HistoryStore(self.db)
+        try:
+            with self.assertRaises(ValueError):
+                locked.search("hola")
+        finally:
+            locked.close()
+
+    def test_cli_search(self):
+        key_file = Path(self.tmp.name) / "key.txt"
+        key_file.write_text(PASSPHRASE)
+        base = ["--db", str(self.db), "--passphrase-file", str(key_file)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(["search", *base, "--term", "hola"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["term"], "hola")
+        self.assertEqual(payload["meetings"][0]["session"], self.session_id)
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(main(["search", "--db", str(self.db), "--term", "hola"]), 1)
+        self.assertIn("keyring", errors.getvalue())
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class HistoryImportTest(unittest.TestCase):
+    class FakeASR:
+        def transcribe(self, pcm, language):
+            return "Hola lote"
+
+    class FakeProviders:
+        def __init__(self, asr=None):
+            self.asr = asr if asr is not None else HistoryImportTest.FakeASR()
+            self.translator = None
+            self.tts = None
+            self.s2s = None
+            self.fillers = None
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.key_file = Path(self.tmp.name) / "key.txt"
+        self.key_file.write_text(PASSPHRASE)
+        self.audio = Path(self.tmp.name) / "meeting.wav"
+        self.audio.write_bytes(b"RIFF-fake")
+        self.providers = self.FakeProviders()
+        self.base = ["--db", str(self.db), "--passphrase-file", str(self.key_file),
+                     "--config", "unused.json", "--source", "es"]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_import(self, *inputs, providers=None):
+        with patch("voxbridge.providers.load_providers", return_value=providers or self.providers), \
+             patch("voxbridge.providers.decode_audio", return_value=b"\x00\x00"), \
+             contextlib.redirect_stdout(io.StringIO()) as out, \
+             contextlib.redirect_stderr(io.StringIO()):
+            code = main(["import", *self.base, "--input", *inputs])
+        return code, [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+
+    def test_batch_creates_one_session_per_file(self):
+        second = Path(self.tmp.name) / "other.wav"
+        second.write_bytes(b"RIFF-fake")
+        code, results = self.run_import(str(self.audio), str(second))
+        self.assertEqual(code, 0)
+        self.assertEqual([result["session"] for result in results], [1, 2])
+        self.assertTrue(all(result["target"] == "es" for result in results))
+        store = HistoryStore(self.db, PASSPHRASE)
+        try:
+            self.assertEqual(len(store.list_sessions()), 2)
+            self.assertEqual(store.get_session(1)["segments"][0]["original"], "Hola lote")
+        finally:
+            store.close()
+
+    def test_failures_are_isolated_per_file(self):
+        missing = Path(self.tmp.name) / "missing.wav"
+        code, results = self.run_import(str(self.audio), str(missing))
+        self.assertEqual(code, 1)
+        self.assertEqual(results[0]["session"], 1)
+        self.assertEqual(results[1]["error"], "Invalid meeting audio file")
+        store = HistoryStore(self.db, PASSPHRASE)
+        try:
+            self.assertEqual(len(store.list_sessions()), 1)
+        finally:
+            store.close()
+
+    def test_no_speech_is_a_per_file_error(self):
+        silent = type(self.providers)()
+        silent.asr = type("Silent", (), {"transcribe": lambda self, pcm, language: "  "})()
+        code, results = self.run_import(str(self.audio), providers=silent)
+        self.assertEqual(code, 1)
+        self.assertEqual(results[0]["error"], "No speech detected in the meeting file")
+
+    def test_batch_file_bound(self):
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            code = main(["import", *self.base, "--input", *[str(self.audio)] * 51])
+        self.assertEqual(code, 1)
+        self.assertIn("1-50 files", errors.getvalue())
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
 class McpServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -302,6 +526,103 @@ class StudioRecordingTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
             worker.join()
+
+
+@unittest.skipUnless(cryptography, "cryptography optional dependency unavailable")
+class StudioHistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "meetings.sqlite"
+        self.ring = FakeRing()
+        self.ring.set_password(SERVICE, "test-profile", PASSPHRASE)
+        store = HistoryStore(self.db, PASSPHRASE)
+        self.session_id = store.add_session("es", "en", [
+            {"channel": 0, "original": "Hola presupuesto", "translated": "Hello budget",
+             "time": "2026-12-26T10:00:00+00:00"},
+            {"channel": 1, "original": "Gracias", "translated": "Thanks"}])
+        store.close()
+        self.server = Server()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        self.server.server_close()
+
+    def call(self, action, payload, token=None):
+        request = Request(self.server.origin + "/api/" + action,
+                          headers={"X-VoxBridge-Token": token or self.server.token,
+                                   "Content-Type": "application/json",
+                                   "Origin": self.server.origin},
+                          data=json.dumps(payload).encode())
+        return urlopen(request, timeout=5)
+
+    def serve(self, body, db=None):
+        worker = threading.Thread(target=self.server.serve_forever, daemon=True)
+        with patch("voxbridge.voice_vault.trusted_keyring", return_value=self.ring), \
+             patch("voxbridge.history.default_db", return_value=db or self.db):
+            worker.start()
+            try:
+                body()
+            finally:
+                self.server.shutdown()
+                worker.join()
+
+    def test_list_get_search_export_delete(self):
+        def run():
+            listing = json.loads(self.call("history-list", {"profile": "test-profile"}).read())
+            self.assertEqual(listing["sessions"][0]["segments"], 2)
+            meeting = json.loads(self.call("history-get",
+                                           {"profile": "test-profile", "session": self.session_id}).read())
+            self.assertEqual(meeting["session"]["segments"][0]["original"], "Hola presupuesto")
+            found = json.loads(self.call("history-search",
+                                         {"profile": "test-profile", "term": "presupuesto"}).read())
+            self.assertEqual(found["meetings"][0]["session"], self.session_id)
+            exported = json.loads(self.call("history-export", {"profile": "test-profile",
+                                           "session": self.session_id, "format": "srt"}).read())
+            self.assertEqual(exported["filename"], "voxbridge-reunion-%d.srt" % self.session_id)
+            self.assertIn("00:00:00,000", exported["content"])
+            self.assertIn("Hola presupuesto", exported["content"])
+            deleted = json.loads(self.call("history-delete",
+                                           {"profile": "test-profile", "session": self.session_id}).read())
+            self.assertTrue(deleted["ok"])
+            listing = json.loads(self.call("history-list", {"profile": "test-profile"}).read())
+            self.assertEqual(listing["sessions"], [])
+        self.serve(run)
+
+    def test_endpoints_fail_closed(self):
+        def run():
+            cases = [
+                ("history-list", {"profile": "mal perfil!"}),
+                ("history-get", {"profile": "desconocido", "session": self.session_id}),
+                ("history-get", {"profile": "test-profile", "session": "1"}),
+                ("history-search", {"profile": "test-profile", "term": ""}),
+                ("history-export", {"profile": "test-profile", "session": self.session_id,
+                                    "format": "pdf"}),
+            ]
+            for action, payload in cases:
+                with self.assertRaises(HTTPError) as context:
+                    self.call(action, payload)
+                self.assertEqual(context.exception.code, 400, action)
+                json.loads(context.exception.read())["error"]
+            with self.assertRaises(HTTPError) as context:
+                self.call("history-list", {"profile": "test-profile"}, token="wrong-token")
+            self.assertEqual(context.exception.code, 403)
+            # An unknown profile is guided to enrollment, never to transcript access.
+            with self.assertRaises(HTTPError) as context:
+                self.call("history-get", {"profile": "desconocido", "session": 1})
+            self.assertIn("enroll", json.loads(context.exception.read())["error"])
+        self.serve(run)
+
+    def test_missing_history_guides_to_enrollment(self):
+        missing = Path(self.tmp.name) / "absent.sqlite"
+
+        def run():
+            listing = json.loads(self.call("history-list", {"profile": "test-profile"}).read())
+            self.assertEqual(listing["sessions"], [])
+            with self.assertRaises(HTTPError) as context:
+                self.call("history-get", {"profile": "test-profile", "session": 1})
+            self.assertEqual(context.exception.code, 400)
+            self.assertIn("historial", json.loads(context.exception.read())["error"])
+        self.serve(run, db=missing)
 
 
 if __name__ == "__main__":
