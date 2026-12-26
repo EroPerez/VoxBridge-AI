@@ -76,9 +76,11 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
                 continue
             try:
                 _phrase(p,routes[ch],ch,created,pcm,results,max_age)
-            except TemporaryProviderError:
-                # Never resend speech. After repeated failures, probe with new
-                # phrases at increasing intervals, without blocking capture.
+            except Exception:
+                # A phrase-level failure (a local TTS hiccup, a bad decode,
+                # an engine bug) must not take the call down: back off and
+                # keep the audio devices alive. Only initialization failures
+                # or a dead worker stop the session.
                 failures=min(failures+1,6)
                 if failures>1:resume_at=time.monotonic()+2**(failures-2)
                 results.put(("unavailable",ch,created),timeout=2)
@@ -194,7 +196,13 @@ class LiveProcessor:
                 except queue.Full:
                     if self.full_since is None:self.full_since=now
                     if now-self.full_since>self.stall_seconds:
-                        raise ProviderError("Speech worker stalled; session stopped") from None
+                        # The worker lags behind the speech (slow CPU
+                        # synthesis or heavy models): drop the oldest queued
+                        # phrase so a slow engine degrades into skipped
+                        # captions instead of dropping the call.
+                        try:self.requests.get_nowait()
+                        except queue.Empty:pass
+                        self.full_since=now
                     self.dropped+=1
                     if self.json_events:
                         print("VB_EVENT "+json.dumps({"type":"dropped","channel":ch,"total":self.dropped}),flush=True)

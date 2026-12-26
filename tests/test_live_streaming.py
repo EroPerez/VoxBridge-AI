@@ -191,7 +191,7 @@ class WorkerProtocolTest(unittest.TestCase):
         self.assertEqual(msg[:3], ("ready", False, True))
         self.assertEqual(msg[3]["tts_streaming"], True)
 
-    def test_worker_reports_errors_without_audio(self):
+    def test_worker_degrades_phrase_errors_to_unavailable(self):
         requests, results = queue.Queue(), queue.Queue()
         fake = fake_providers(tts=StreamTTS([]))
         with patch("voxbridge.live.load_providers", return_value=fake):
@@ -199,7 +199,9 @@ class WorkerProtocolTest(unittest.TestCase):
             requests.put(None)
             worker("unused-config", False, [Route("es", "en", "translate")] * 2, requests, results)
         messages = [results.get_nowait() for _ in range(results.qsize())]
-        self.assertEqual(messages[-1][0], "error")
+        # A phrase-level failure no longer stops the session: the phrase is
+        # reported as unavailable and no bogus audio is ever emitted.
+        self.assertEqual(messages[-1][0], "unavailable")
         self.assertNotIn(b"\x00", b"".join(m[3] for m in messages if m[0] == "chunk"))
 
     def test_worker_cancels_stale_synthesis_and_survives(self):
@@ -629,7 +631,7 @@ class PartialStreamTest(unittest.TestCase):
         self.assertEqual(proc.dropped, 1)
         self.assertIn('"type": "dropped"', out.call_args_list[0].args[0])
 
-    def test_stalled_worker_still_stops_the_session(self):
+    def test_stalled_worker_drops_the_oldest_phrase_and_survives(self):
         from voxbridge.live import STALL_SECONDS
         proc = self.processor()
         proc.requests.put_nowait.side_effect = queue.Full
@@ -639,9 +641,12 @@ class PartialStreamTest(unittest.TestCase):
         with patch("voxbridge.live.time.monotonic", return_value=STALL_SECONDS + 5.0):
             for _ in range(10):
                 proc.accept(0, voiced)
-            with self.assertRaises(ProviderError):
-                for _ in range(20):
-                    proc.accept(0, silence)
+            for _ in range(20):
+                proc.accept(0, silence)  # trailing silence flushes the phrase
+        self.assertEqual(proc.dropped, 1)
+        # The oldest queued phrase is dropped once the backlog stalls; later
+        # frames only skip themselves.
+        self.assertEqual(proc.requests.get_nowait.call_count, 1)
 
     def test_original_and_mute_routes_never_stream_partials(self):
         proc = self.processor()
