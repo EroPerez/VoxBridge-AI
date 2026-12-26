@@ -317,8 +317,13 @@
       "custom prompt templates stored under configs/ like glossary and server profiles",
       "provider failures never affect the live session or the stored meeting"
     ],
-    "done": [],
-    "notes": "MacWhisper summarize/custom-prompts adapted to the VoxBridge trust model: the transcript leaves the machine only with explicit consent and local providers are preferred. Interactive chat is out of scope; the read-only MCP server already exposes history to assistants."
+    "done": [
+      "post-meeting summary requires explicit consent naming the provider and destination",
+      "works with local profiles (Ollama/LM Studio via openai-compatible) and cloud profiles",
+      "custom prompt templates stored under configs/ like glossary and server profiles",
+      "provider failures never affect the live session or the stored meeting"
+    ],
+    "notes": "MacWhisper summarize/custom-prompts, implemented as voxbridge/summarize.py: profile JSON (openai or openai-compatible chat completions via the bounded cloud_http_json helper, no new dependency) targeting Ollama/LM Studio on loopback by default; any non-local endpoint requires --allow-cloud and a vendor-bound API key. Transcript capped at 100k chars with a visible truncation warning; output file is checked before the model call and never overwritten; provider failures fail closed and the stored meeting is only read. Custom prompts via profile 'prompt'/'prompt_file' (configs/summarize.example.json). Anthropic/Gemini native protocols not supported yet. 12 tests in tests/test_summarize.py."
   },
   {
     "id": "F5-05",

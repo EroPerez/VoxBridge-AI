@@ -135,6 +135,14 @@ MCP client configuration example:
 ```
 Inform participants before recording where required by law or organizational policy. Original recordings created by your meeting application remain user-managed and are outside VoxBridge storage.
 
+## Optional AI summaries
+
+An unlocked meeting can be summarized by a local or cloud model with explicit consent:
+```sh
+python -m voxbridge.summarize --session 1 --profile configs/summarize.example.json --keyring-profile mi-historial
+```
+The profile points at any OpenAI-compatible chat endpoint: Ollama or LM Studio on loopback is local by default, and any other endpoint additionally requires `--allow-cloud` plus its API key (environment variable; a vendor key is never sent to a foreign origin). The transcript goes only to the configured endpoint, truncated with a visible warning past 100k characters; the summary prints to the terminal and can be saved with `--output` (never overwrites, checked before the model call); `--mono` summarizes the original text only. Custom system instructions live in the profile `prompt` or `prompt_file`; the built-in prompt treats the transcript strictly as data. Provider failures fail closed and never modify the stored meeting.
+
 ## Optional cloud
 Install `locks/cloud.txt` (`pip install --require-hashes -r locks/cloud.txt`), configure a valid API key via environment and use configs/cloud.example.json with --allow-cloud. The app transmits captured phrase audio or transcript/text to OpenAI only for stages explicitly enabled under this profile. Consent, organizational policy, provider pricing and retention apply. It never uses cloud as a fallback from local. The hybrid profile selects cloud ASR and/or cloud translation independently, with local TTS. Disable either flag to keep that stage local. Speech synthesis stays local unless you configure a speech server (below).
 
