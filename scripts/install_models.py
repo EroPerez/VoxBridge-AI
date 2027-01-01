@@ -25,11 +25,12 @@ from voxbridge.runtime import data_root, frozen, command
 # Official Helsinki-NLP/Tatoeba-Challenge archives. Both 2020-08-18
 # artifacts were removed upstream (HTTP 404). These are the successor
 # small bilingual models, verified by downloading the complete archives.
+# Upstream republished them on 2026-12-28 adding README and license files.
 OPUS_MODELS = {
     "en-es": ("https://object.pouta.csc.fi/Tatoeba-MT-models/eng-spa/opus-2021-02-19.zip",
-              "f76bd91280deb275a36ccee61c1069e7808badd3e19ac73f0def08f18aaf896d"),
+              "40d836e14538419576744a42594be39af5a54c2fdf62090f752a1009f651a31f"),
     "es-en": ("https://object.pouta.csc.fi/Tatoeba-MT-models/spa-eng/opus-2021-02-19.zip",
-              "9e8424c19bc86992b7d723c23d07193933e7c53d67f551ae3471af6065cc64f6"),
+              "3fd4c99a2ecb0d135030fdbbd780d74d8e3393a8489326d9cafacff2d0c94b7a"),
 }
 WHISPER = ("whisper-tiny", "whisper-base", "whisper-small")
 HF_REVISIONS = {

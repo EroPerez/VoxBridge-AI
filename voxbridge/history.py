@@ -260,7 +260,12 @@ def transcribe_file(store, providers_box, source, args):
         translated = text
         if args.target and args.target != args.source:
             if providers_box[0].s2s is not None:
-                translated = providers_box[0].s2s.translate_text(pcm, args.target)
+                server = providers_box[0].s2s
+                if server.format == "openai-realtime":
+                    # Built around one phrase: a recording could come back incomplete.
+                    raise ValueError("The openai-realtime speech server cannot translate recordings; "
+                                     "use a profile with a local translator")
+                _, translated = server.translate_text(pcm, args.target, args.source)
             else:
                 translated = providers_box[0].translator.translate(text, args.source, args.target)
         result["session"] = store.add_session(args.source, args.target or args.source,

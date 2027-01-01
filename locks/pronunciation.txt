@@ -8,9 +8,9 @@
 # torch wheels); older macOS fails loudly instead of getting old pins.
 # Install with: python -m pip install --require-hashes -r locks/pronunciation.txt
 # Regenerate after editing requirements-pronunciation.txt: python scripts/update_locks.py pronunciation
-coloredlogs==15.0.1 ; sys_platform == "darwin" and platform_machine == "x86_64" \
-    --hash=sha256:612ee75c546f53e92e70049c9dbfcc18c935a2b9a53b66085ce9ef6a6e5c0934 \
-    --hash=sha256:7c991aa71a4577af2f82600d8f8f3a89f936baeaf9b50a9c197da014e5bf16b0
+coloredlogs==15.0.2 ; sys_platform == "darwin" and platform_machine == "x86_64" \
+    --hash=sha256:1b36ffc4103ce4ff3ad35c4d442b5d536f9352663eaf3e84756bb2f3470a9afb \
+    --hash=sha256:c84a74f0db021a6af3a22bd99f545b1123cd9a8c35f04935c2eae2c7d5d4f4f8
     # via onnxruntime
 
 flatbuffers==26.12.11 \

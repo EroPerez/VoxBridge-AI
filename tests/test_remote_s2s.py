@@ -1,8 +1,10 @@
+import base64
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import threading
 import unittest
@@ -13,7 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from voxbridge.model_studio import (save_server_profile, server_profiles, delete_server_profile,
                                     inventory)
 from voxbridge.pipeline import NO_ORIGINAL, Route, process, process_stream
-from voxbridge.providers import Cloud, ProviderError, load_providers
+from voxbridge import history
+from voxbridge.providers import Cloud, ProviderError, load_providers, wav_bytes
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -22,6 +25,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
         self.seen.append(self.path)
+        if self.path.startswith("/api/s2st"):
+            return self.seamless()
         speech = "speech-to-speech" in self.path
         if speech:
             out = io.BytesIO()
@@ -36,6 +41,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         if speech:
             self.send_header("X-Text", "hello%20there")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    failure = None
+
+    def seamless(self):
+        status, reply = 200, {"source_text": "hola", "translated_text": "hello",
+                              "audio_base64": base64.b64encode(wav_bytes(b"\1\0" * 1600)).decode()}
+        if self.failure:
+            status, reply = 502, {"error": self.failure, "code": "engine_error"}
+        body = json.dumps(reply).encode()
+        self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -76,6 +94,50 @@ class SpeechServerTests(unittest.TestCase):
         self.assertEqual(process(providers, b"\0\0", route), (NO_ORIGINAL, "hello", b""))
         self.assertEqual(list(process_stream(providers, b"\0\0", route)), [(NO_ORIGINAL, "hello", None)])
         self.assertEqual(Handler.seen[0], "/v1/audio/translations?language=eng")
+
+    def test_seamless_driver_format_reports_the_original(self):
+        name = self.create(format="seamless-driver")
+        providers = load_providers(self.root / "configs" / (name + ".json"))
+        original, translated, audio = process(providers, b"\0\0" * 1600, Route("es", "en", "translate"))
+        self.assertEqual((original, translated, len(audio)), ("hola", "hello", 3200))
+        self.assertEqual(Handler.seen, ["/api/s2st?source_lang=spa&target_lang=eng"])
+        self.assertEqual(process(providers, b"\0\0", Route("es", "en", "captions")), ("hola", "hello", b""))
+        self.assertEqual([p["format"] for p in server_profiles(self.root)], ["seamless-driver"])
+
+    def test_seamless_driver_silence_is_not_a_failure(self):
+        providers = load_providers(self.root / "configs" / (self.create(format="seamless-driver") + ".json"))
+        route = Route("es", "en", "translate")
+        with patch.object(Handler, "failure", "No se reconoció ninguna palabra."):
+            self.assertEqual(process(providers, b"\0\0", route), ("", "", b""))
+        with patch.object(Handler, "failure", "motor roto"), self.assertRaisesRegex(ProviderError, "HTTP 502"):
+            process(providers, b"\0\0", route)
+
+    def import_recording(self, **spec):
+        providers = load_providers(self.root / "configs" / (self.create(**spec) + ".json"))
+        providers.asr = SimpleNamespace(transcribe=lambda pcm, language: "hola")
+        recording = self.root / "meeting.wav"
+        recording.write_bytes(wav_bytes(b"\0\0" * 1600))
+        sessions = []
+        store = SimpleNamespace(add_session=lambda *args, **_: sessions.append(args) or "id")
+        args = SimpleNamespace(source="es", target="en", config=None, retention_days=1)
+        with patch("voxbridge.providers.decode_audio", return_value=b"\0\0" * 1600):
+            result = history.transcribe_file(store, [providers], recording, args)
+        return result, sessions
+
+    def test_meeting_import_uses_the_speech_server(self):
+        for wire in ("gufo-s2st", "seamless-driver"):
+            result, sessions = self.import_recording(format=wire)
+            self.assertNotIn("error", result, wire)
+            self.assertIsInstance(sessions[0][2][0]["translated"], str)
+
+    def test_meeting_import_refuses_the_realtime_format(self):
+        result, sessions = self.import_recording(format="openai-realtime")
+        self.assertIn("cannot translate recordings", result["error"])
+        self.assertEqual(sessions, [])
+
+    def test_unknown_format_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.create(format="other")
 
     def test_normalize_needs_local_stages(self):
         with self.assertRaises(ProviderError):

@@ -768,7 +768,7 @@ class Session:
                                            latency=event.get("latency_ms"))
                                 continue
                             if event.get("type") == "metrics" and event.get("channel") in (0,1):
-                                keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms","first_audio_ms")
+                                keys=("latency_ms","queue_ms","input_ms","output_ms","asr_ms","translation_ms","tts_ms","first_audio_ms","tts_first_ms","endpoint_ms","s2st_ms")
                                 values={k:event[k] for k in keys if type(event.get(k)) in (int,float) and 0<=event[k]<=120000}
                                 self.append("metrics",channel=event["channel"],**values)
                                 continue
