@@ -145,6 +145,31 @@ class Whisper:
             condition_on_previous_text=False,temperature=0.0,vad_filter=False)
         return " ".join(s.text.strip() for s in segments).strip()
 
+class Parakeet:
+    """NVIDIA Parakeet TDT 0.6b v3 (int8 ONNX) through the optional onnx-asr package.
+
+    It recognises the language by itself, so the route language cannot be forced.
+    """
+    streams_audio=False  # transcription only; TTS is always local
+    def __init__(self,cfg,base):
+        require_model_python()
+        try:
+            import onnx_asr
+            import onnxruntime
+        except ImportError:
+            raise ProviderError("El reconocedor parakeet requiere el paquete 'onnx-asr' instalado en este equipo") from None
+        model=local_path(cfg["model"],base,"dir")
+        for f in ("config.json","vocab.txt","encoder-model.int8.onnx","decoder_joint-model.int8.onnx"):
+            local_path(f,model)
+        options=onnxruntime.SessionOptions()
+        options.intra_op_num_threads=asr_threads(cfg)
+        self.model=onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3",str(model),quantization="int8",
+                                       sess_options=options,providers=["CPUExecutionProvider"])
+    def transcribe(self,pcm,language):
+        import numpy as np
+        samples=np.frombuffer(pcm,dtype="<i2").astype(np.float32)/32768
+        return self.model.recognize(samples,sample_rate=16000).strip()
+
 class Marian:
     streams_audio=False  # translation only; TTS is always local
     def __init__(self,cfg,base,glossaries=None):
@@ -621,6 +646,7 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
                 from .hex_api import Hex
                 result.asr=Hex(asr,base)
             elif asr.get("provider","whisper")=="whisper":result.asr=Whisper(asr,base)
+            elif asr.get("provider")=="parakeet":result.asr=Parakeet(asr,base)
             else:raise ProviderError("Unknown ASR provider")
     if "translator" in needs:
         glossaries={}

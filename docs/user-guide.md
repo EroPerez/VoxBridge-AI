@@ -98,6 +98,30 @@ A frame counts as speech when it is louder than the threshold **and** Silero rec
 
 This applies to desktop live sessions. The mobile client segments on the phone.
 
+## Parakeet recogniser (experimental)
+
+A profile can transcribe with NVIDIA Parakeet TDT 0.6b v3 (int8 ONNX, CC-BY-4.0) in
+place of Whisper. It is not part of the locked dependencies or the model installer:
+
+```sh
+python -m pip install onnx-asr==0.14.0
+hf download istupakov/parakeet-tdt-0.6b-v3-onnx config.json vocab.txt nemo128.onnx \
+  encoder-model.int8.onnx decoder_joint-model.int8.onnx --local-dir models/parakeet-v3
+```
+
+Then set `"asr": {"provider": "parakeet", "model": "../models/parakeet-v3"}` in the
+profile. Parakeet detects the spoken language itself, so the route language cannot be
+forced. Packaged desktop builds do not include it.
+
+To compare recognisers on your own recordings, cut into phrases as live mode does:
+
+```sh
+python scripts/benchmark_asr.py recordings.tsv --language es --whole \
+  --engine base=whisper:models/whisper-base --engine parakeet=parakeet:models/parakeet-v3
+```
+
+Each line of the TSV is a 16 kHz mono PCM16 WAV path, a tab and its reference text.
+
 ## Hex
 
 En **Integración Hex**, la tarjeta de archivos comprueba si Studio encuentra
