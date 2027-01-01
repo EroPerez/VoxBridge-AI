@@ -8,9 +8,9 @@
 # torch wheels); older macOS fails loudly instead of getting old pins.
 # Install with: python -m pip install --require-hashes -r locks/clone.txt
 # Regenerate after editing requirements-clone.txt: python scripts/update_locks.py clone
-anyio==4.16.0 \
-    --hash=sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb \
-    --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
+anyio==4.17.0 \
+    --hash=sha256:211f4001d0faeb9c51acbb0555f063aa074a1b19f93ae577af258c1a4b6db765 \
+    --hash=sha256:2515199c94f945303809de7ec0437b677bee5d6e3900542e3b2d3c437aa39a87
     # via httpx
 
 certifi==2026.11.20 \
@@ -192,12 +192,12 @@ idna==3.22 \
     #   anyio
     #   httpx
 
-neutts==2.0.1 \
-    --hash=sha256:0342b5bb11134322873d29cf8ab0f118139b65dd06a362fc28c40d9a77aa3dc7 \
-    --hash=sha256:05c283f090dc5db15e23d6fec50a365dcb819a4bb6ef414c579cafa313184fc4 \
-    --hash=sha256:32365bbc0da068cff984c03591e3e5c38aeb89910306ea00002c4676917115b9 \
-    --hash=sha256:70d7bbab02e3ddc6d646acc1afeb31b5015ab15a8fbcc936f87f1574d814b8dc \
-    --hash=sha256:fcd679b7a0c96fd3c76f417a00dfbf998758d9ea111354b85f90563f12f3c3d9
+neutts==2.1.0 \
+    --hash=sha256:2628246d7e900b8dcb6099f0dd5560b0a44ec24378bcfa710afae41e68a9be7b \
+    --hash=sha256:b12d06c9fa102ebe5b3802e87ce83573ff602e8aaad4ccd25e235c052cf9866f \
+    --hash=sha256:db99aa1ba974dfe898a57bd8793dee80a1e4dd4c4c0a1d87296bb3bff03327ff \
+    --hash=sha256:e4e5e45ad552a8fb56e870f89a181015cdc96ec1129daa2c2b536b0533f28d5c \
+    --hash=sha256:fe43d3562927bbc9ac9793e1a4799d1e8ffc0eb97ba41eb8afe20bcb19260b26
     # via -r requirements-clone.txt
 
 numpy==2.4.6 \
@@ -283,9 +283,9 @@ packaging==26.4 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
     # via huggingface-hub
 
-pycparser==3.12 \
-    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
-    --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
+pycparser==3.13 \
+    --hash=sha256:45f3f62c019d9db141bffdf06f487b8c9407ba655e03e2718ef4e7f9b53b71d0 \
+    --hash=sha256:6a1b2214c736bc4a3b63775f12e9294dff7ce84665c25aa1110841aeba0515c3
     # via cffi
 
 pyyaml==6.0.5 \

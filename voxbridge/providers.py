@@ -1,6 +1,7 @@
 """Real, explicitly configured inference providers. No automatic downloads/fallback."""
 from dataclasses import dataclass
 import base64
+import importlib
 import io
 import json
 import os
@@ -494,7 +495,9 @@ def cloud_http_json(url, headers, payload):
 
 def _bound_response(response):
     """Apply MAX_CLOUD_RESPONSE to the SDK's requests, error bodies included."""
-    import httpx
+    # openai 3 is built on httpx2, earlier releases on httpx: the wrapper must
+    # subclass the stream type of whichever library produced the response.
+    httpx=importlib.import_module(type(response).__module__.partition(".")[0])
     inner=response.stream
     class Bounded(httpx.SyncByteStream):
         def __iter__(self):
