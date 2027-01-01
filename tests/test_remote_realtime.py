@@ -26,7 +26,7 @@ class RealtimeInterpreterTests(unittest.TestCase):
         from websockets.sync.server import serve
         self.sent, self.connections, self.busy = [], 0, 0
         self.transcript, self.status = "hola a todos", "completed"
-        self.turns = False
+        self.turns = self.silent = False
         self.server = serve(self.session, "127.0.0.1", 0)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -48,6 +48,10 @@ class RealtimeInterpreterTests(unittest.TestCase):
         self.connections += 1
         if self.connections <= self.busy:
             send("error", error={"type": "session_limit_reached"})
+            return
+        if self.silent:
+            for _ in ws:  # never grants the session
+                pass
             return
         send("session.created", session={})
         heard = False
@@ -150,6 +154,11 @@ class RealtimeInterpreterTests(unittest.TestCase):
         self.busy, self.status = 0, "failed"
         with self.assertRaises(TemporaryProviderError):
             self.run_route()
+
+    def test_deadline_during_a_retry_still_reports_busy_slots(self):
+        self.busy, self.silent = 1, True
+        with self.assertRaisesRegex(TemporaryProviderError, "sesiones libres"):
+            process(self.providers(timeout=1), b"\0\0", Route("es", "en", "translate"))
 
     def test_unreachable_server_and_plain_http_off_loopback(self):
         self.url = "http://127.0.0.1:1"

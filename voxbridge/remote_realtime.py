@@ -168,6 +168,11 @@ def converse(server, pcm, source, target, speech):
         options["additional_headers"] = {"Authorization": "Bearer " + server.key}
     if url.startswith("ws://"):
         options["proxy"] = None  # never hand local audio to a proxy
+    refused = False  # turned away at least once and still without a session
+
+    def full():
+        return TemporaryProviderError("El servidor de voz a voz no tiene sesiones libres")
+
     try:
         while True:
             with connect(url, **options) as ws:
@@ -178,15 +183,25 @@ def converse(server, pcm, source, target, speech):
                 guard.start()
                 try:
                     if _claimed(server, ws, deadline):
+                        refused = False
                         return _interpret(_Socket(ws, deadline), pcm, source, target, speech)
                 finally:
                     guard.cancel()
+            refused = True
             if time.monotonic() + SLOT_RETRY_SECONDS >= deadline:
-                raise TemporaryProviderError("El servidor de voz a voz no tiene sesiones libres")
+                raise full()
             time.sleep(SLOT_RETRY_SECONDS)
     except InvalidStatus as exc:
         raise ProviderError("El servidor de voz a voz respondió HTTP %d" % exc.response.status_code) from None
+    except TemporaryProviderError:
+        # The deadline can expire in the middle of a retry: the cause is still
+        # that every slot was taken.
+        if refused and time.monotonic() >= deadline:
+            raise full() from None
+        raise
     except (OSError, WebSocketException):
+        if refused and time.monotonic() >= deadline:
+            raise full() from None
         raise TemporaryProviderError("Sin conexión con el servidor de voz a voz") from None
     except (ValueError, KeyError, TypeError, binascii.Error):
         raise ProviderError("Respuesta no válida del servidor de voz a voz") from None
