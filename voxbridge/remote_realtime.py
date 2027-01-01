@@ -9,7 +9,10 @@ previous ones. One connection per phrase keeps turns from being stitched.
 import base64
 import binascii
 import json
+import socket
+import threading
 import time
+from urllib.parse import urlsplit, urlunsplit
 
 from .providers import ProviderError, TemporaryProviderError, MAX_TEXT, MAX_AUDIO
 
@@ -62,34 +65,34 @@ class _Socket:
         return event
 
 
-def _transcribe(socket, pcm):
-    socket.audio(pcm)
-    socket.audio(TRAILING)
+def _transcribe(link, pcm):
+    link.audio(pcm)
+    link.audio(TRAILING)
     started = time.monotonic()
-    turns, texts, done_at = set(), {}, None
+    turns, texts, done_at = {}, {}, None  # turns keeps the order speech started in
     while True:
-        event = socket.receive()
+        event = link.receive()
         now = time.monotonic()
         if event is None:
-            if turns and turns <= set(texts) and now - done_at >= SETTLE_SECONDS:
-                return " ".join(t for t in texts.values() if t)[:MAX_TEXT]
+            if turns and turns.keys() <= texts.keys() and now - done_at >= SETTLE_SECONDS:
+                return " ".join(texts[turn] for turn in turns if texts[turn])[:MAX_TEXT]
             if not turns and now - started >= NO_SPEECH_SECONDS:
                 return ""
-            socket.audio(TRAILING[:CHUNK])  # the turn closes on audio time as well
+            link.audio(TRAILING[:CHUNK])  # the turn closes on audio time as well
             continue
         kind, item = event.get("type"), event.get("item_id")
         if kind == "input_audio_buffer.speech_started":
-            turns.add(item)
+            turns[item] = None
         elif kind == "conversation.item.input_audio_transcription.completed":
-            turns.add(item)
+            turns[item] = None
             texts[item] = str(event.get("transcript") or "").strip()
             done_at = now
         elif kind == "conversation.item.input_audio_transcription.failed":
             raise TemporaryProviderError("El servidor de voz a voz no pudo transcribir")
 
 
-def _translate(socket, text, source, target, speech):
-    socket.send("response.create", response={
+def _translate(link, text, source, target, speech):
+    link.send("response.create", response={
         "conversation": "none",
         "output_modalities": ["audio" if speech else "text"],
         "instructions": PROMPT.format(source=NAMES[source], target=NAMES[target]),
@@ -97,7 +100,7 @@ def _translate(socket, text, source, target, speech):
                    "content": [{"type": "input_text", "text": text}]}]})
     audio, pieces = bytearray(), []
     while True:
-        event = socket.receive()
+        event = link.receive()
         if event is None:
             continue
         kind = event.get("type")
@@ -116,25 +119,32 @@ def _translate(socket, text, source, target, speech):
             return "".join(pieces).strip(), bytes(audio)
 
 
-def _interpret(socket, pcm, source, target, speech):
-    socket.send("session.update", session={"type": "realtime", "audio": {"input": {"turn_detection": {
+def _interpret(link, pcm, source, target, speech):
+    link.send("session.update", session={"type": "realtime", "audio": {"input": {"turn_detection": {
         "type": "server_vad", "create_response": False, "interrupt_response": False}}}})
-    original = _transcribe(socket, pcm)
+    original = _transcribe(link, pcm)
     if not original:
         return "", "", b""
     if source == target:
         return original, original, b""
-    translated, audio = _translate(socket, original, source, target, speech)
+    translated, audio = _translate(link, original, source, target, speech)
     return original, translated, audio
+
+
+def _abort(ws):
+    try:
+        ws.socket.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # already closed
 
 
 def _claimed(server, ws, deadline):
     """True once the server granted a session, False while all its slots are in use."""
     event = None
-    socket = _Socket(ws, deadline)
+    link = _Socket(ws, deadline)
     try:
         while event is None:
-            event = socket.receive()
+            event = link.receive()
     except TemporaryProviderError as exc:
         if str(exc).endswith(BUSY):
             return False
@@ -150,7 +160,9 @@ def converse(server, pcm, source, target, speech):
     except ImportError:
         raise ProviderError("El formato openai-realtime requiere el paquete 'websockets'") from None
     deadline = time.monotonic() + server.timeout
-    url = "ws" + server.base_url.removeprefix("http").removesuffix("/v1") + "/v1/realtime"
+    parts = urlsplit(server.base_url)  # lower-cases the scheme
+    url = urlunsplit(("wss" if parts.scheme == "https" else "ws", parts.netloc,
+                      parts.path.removesuffix("/v1") + "/v1/realtime", parts.query, ""))
     options = {"open_timeout": server.timeout, "close_timeout": 1, "max_size": MAX_MESSAGE}
     if server.key:
         options["additional_headers"] = {"Authorization": "Bearer " + server.key}
@@ -159,8 +171,16 @@ def converse(server, pcm, source, target, speech):
     try:
         while True:
             with connect(url, **options) as ws:
-                if _claimed(server, ws, deadline):
-                    return _interpret(_Socket(ws, deadline), pcm, source, target, speech)
+                # receive() checks the deadline, but a send to a peer that stopped
+                # reading blocks: cutting the connection releases it.
+                guard = threading.Timer(max(0, deadline - time.monotonic()), _abort, (ws,))
+                guard.daemon = True
+                guard.start()
+                try:
+                    if _claimed(server, ws, deadline):
+                        return _interpret(_Socket(ws, deadline), pcm, source, target, speech)
+                finally:
+                    guard.cancel()
             if time.monotonic() + SLOT_RETRY_SECONDS >= deadline:
                 raise TemporaryProviderError("El servidor de voz a voz no tiene sesiones libres")
             time.sleep(SLOT_RETRY_SECONDS)

@@ -72,13 +72,13 @@ Measured on the development host (32 cores; whisper-base int8, Marian OPUS-MT in
 
 The remaining floor is inherent to phrase-based interpretation: nothing dispatches until the speaker pauses (or the 4-second segment cap hits), so continuous speech is interpreted phrase by phrase, not word by word. Simultaneous word-level output would need streaming ASR (partial transcription during speech) and remains an open task.
 
-Diagnostics make the real path visible instead of implied. Each phrase's `metrics` event carries:
+Diagnostics make the real path visible instead of implied. Each finished phrase emits a `metrics` event (canceled phrases do not). Its fields depend on the route: a captions-only phrase has no `first_audio_ms` or synthesis times.
 
 | Field | Measures |
 | --- | --- |
 | `latency_ms` | End of speech → phrase finished, including the trailing silence |
 | `first_audio_ms` | End of speech → first PCM ready for playback; shown as «Primer audio» in Studio. It does not include the output device |
-| `endpoint_ms` | Trailing silence waited before the phrase was dispatched (0 on a forced cut) |
+| `endpoint_ms` | Trailing silence waited before the phrase was dispatched (0 when the length limit cuts during speech) |
 | `queue_ms`, `asr_ms`, `translation_ms`, `tts_ms`, `s2st_ms` | Each stage |
 | `tts_first_ms` | Synthesis alone: request → first PCM piece |
 
@@ -221,7 +221,12 @@ so a phrase never carries the previous ones. Points to keep in mind:
 - It serves one session at a time by default. Another connected client makes phrases
   fail until it disconnects.
 - Only speech-to-speech was tested, not OpenAI's hosted Realtime service.
-- Set `timeout` (default 15 s) higher if the model is slow.
+- Importing a meeting recording does not work with it; use a local translator.
+
+**Slow models.** Each request waits `timeout` seconds (default 15, maximum 30). Model
+Studio has no field for it: add `"timeout": 25` inside `s2st` in the profile file, and
+add it again after saving that profile from Studio, which rewrites the file. A live
+session also drops any phrase older than 20 seconds, whatever the timeout.
 
 Saved profiles are `configs/server-*.json` (ignored by git). Keys are never written
 to them, only the name of an environment variable. `strix-serve` may move a model to

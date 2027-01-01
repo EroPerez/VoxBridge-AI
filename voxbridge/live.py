@@ -277,7 +277,7 @@ class LiveProcessor:
                 # Only report once, on the terminal event for this phrase.
                 if kind!="done":continue
                 kind="canceled"
-                msg=(kind,msg[1],msg[2],round((time.monotonic()-msg[2])*1000,1))
+                msg=(kind,msg[1],msg[2],round((time.monotonic()-msg[2])*1000+msg[3].get("endpoint_ms",0),1))
             if kind=="text":
                 _,ch,created,original,translation,timing=msg
                 self.partial_text[ch]=""  # the final caption supersedes any partial

@@ -424,6 +424,17 @@ class DrainTest(unittest.TestCase):
                 self.assertEqual(list(proc.drain()),[(1,b"\x02\x00")])
             self.assertNotIn("Hola",out.getvalue())
 
+    def test_completion_drained_too_late_keeps_the_silence_in_its_latency(self):
+        proc = make_processor(json_events=True)
+        stale = time.monotonic() - MAX_AGE - 1
+        proc.results.put(("done", 0, stale, {"endpoint_ms": 400}))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(list(proc.drain()), [])
+        event = json.loads(output.getvalue().removeprefix("VB_EVENT "))
+        self.assertEqual(event["type"], "canceled")
+        self.assertGreaterEqual(event["latency_ms"], (MAX_AGE + 1) * 1000 + 400)
+
     def test_canceled_events_emit_diagnostics_without_audio(self):
         proc = make_processor(json_events=True)
         proc.results.put(("text", 0, time.monotonic(), "Hola", "Hello", {}))

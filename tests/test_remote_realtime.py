@@ -1,7 +1,11 @@
 import base64
+import hashlib
 import importlib.util
 import json
+import re
+import socket
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +26,7 @@ class RealtimeInterpreterTests(unittest.TestCase):
         from websockets.sync.server import serve
         self.sent, self.connections, self.busy = [], 0, 0
         self.transcript, self.status = "hola a todos", "completed"
+        self.turns = False
         self.server = serve(self.session, "127.0.0.1", 0)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -50,6 +55,12 @@ class RealtimeInterpreterTests(unittest.TestCase):
             event = json.loads(message)
             if event["type"] != "input_audio_buffer.append":
                 self.sent.append(event)
+            elif not heard and self.turns:
+                heard = True
+                for item in ("a", "b"):
+                    send("input_audio_buffer.speech_started", item_id=item)
+                send(TRANSCRIPT, item_id="b", transcript="segundo")
+                send(TRANSCRIPT, item_id="a", transcript="primero")
             elif not heard and self.transcript is not None:
                 heard = True
                 send("input_audio_buffer.speech_started", item_id="a")
@@ -79,6 +90,41 @@ class RealtimeInterpreterTests(unittest.TestCase):
         self.assertEqual(response["conversation"], "none")
         self.assertEqual([item["content"][0]["text"] for item in response["input"]], ["hola a todos"])
         self.assertIn("from Spanish to English", response["instructions"])
+
+    def test_turns_are_joined_in_the_order_they_were_spoken(self):
+        self.turns = True
+        self.assertEqual(self.run_route()[0], "primero segundo")
+
+    def test_uppercase_scheme(self):
+        self.url = self.url.replace("http", "HTTP")
+        self.assertEqual(self.run_route()[1], "hello everyone")
+
+    def test_a_server_that_stops_reading_does_not_outlive_the_timeout(self):
+        listener = socket.create_server(("127.0.0.1", 0))
+        release = threading.Event()
+        self.addCleanup(listener.close)
+        self.addCleanup(release.set)
+
+        def accept_and_stall():
+            peer, _ = listener.accept()
+            with peer:
+                request = b""
+                while b"\r\n\r\n" not in request:
+                    request += peer.recv(4096)
+                key = re.search(rb"(?i)sec-websocket-key: *(\S+)", request).group(1)
+                accept = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+                greeting = b'{"type":"session.created"}'
+                peer.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                             b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n"
+                             + bytes((0x81, len(greeting))) + greeting)
+                release.wait(15)  # never reads again
+
+        threading.Thread(target=accept_and_stall, daemon=True).start()
+        self.url = "http://127.0.0.1:%d" % listener.getsockname()[1]
+        started = time.monotonic()
+        with self.assertRaises(TemporaryProviderError):
+            process(self.providers(timeout=1), bytes(32000 * 600), Route("es", "en", "translate"))
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_captions_ask_for_text_only(self):
         self.assertEqual(self.run_route("captions"), ("hola a todos", "hello everyone", b""))

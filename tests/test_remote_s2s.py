@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import threading
 import unittest
@@ -14,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from voxbridge.model_studio import (save_server_profile, server_profiles, delete_server_profile,
                                     inventory)
 from voxbridge.pipeline import NO_ORIGINAL, Route, process, process_stream
+from voxbridge import history
 from voxbridge.providers import Cloud, ProviderError, load_providers, wav_bytes
 
 
@@ -109,6 +111,29 @@ class SpeechServerTests(unittest.TestCase):
             self.assertEqual(process(providers, b"\0\0", route), ("", "", b""))
         with patch.object(Handler, "failure", "motor roto"), self.assertRaisesRegex(ProviderError, "HTTP 502"):
             process(providers, b"\0\0", route)
+
+    def import_recording(self, **spec):
+        providers = load_providers(self.root / "configs" / (self.create(**spec) + ".json"))
+        providers.asr = SimpleNamespace(transcribe=lambda pcm, language: "hola")
+        recording = self.root / "meeting.wav"
+        recording.write_bytes(wav_bytes(b"\0\0" * 1600))
+        sessions = []
+        store = SimpleNamespace(add_session=lambda *args, **_: sessions.append(args) or "id")
+        args = SimpleNamespace(source="es", target="en", config=None, retention_days=1)
+        with patch("voxbridge.providers.decode_audio", return_value=b"\0\0" * 1600):
+            result = history.transcribe_file(store, [providers], recording, args)
+        return result, sessions
+
+    def test_meeting_import_uses_the_speech_server(self):
+        for wire in ("gufo-s2st", "seamless-driver"):
+            result, sessions = self.import_recording(format=wire)
+            self.assertNotIn("error", result, wire)
+            self.assertIsInstance(sessions[0][2][0]["translated"], str)
+
+    def test_meeting_import_refuses_the_realtime_format(self):
+        result, sessions = self.import_recording(format="openai-realtime")
+        self.assertIn("cannot translate recordings", result["error"])
+        self.assertEqual(sessions, [])
 
     def test_unknown_format_is_rejected(self):
         with self.assertRaises(ValueError):
