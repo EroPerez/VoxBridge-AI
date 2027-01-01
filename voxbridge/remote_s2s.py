@@ -1,14 +1,23 @@
 """One server that does the whole flow: speech in, translated speech out.
 
-Wire format ``gufo-s2st`` (the Gufo SeamlessM4T ``seamless_server``):
+Three wire formats, selected with ``format``:
 
+``gufo-s2st`` (the Gufo SeamlessM4T ``seamless_server``):
 ``POST {base_url}/v1/audio/speech-to-speech?language=spa&speaker=0``  WAV in,
-WAV out, translated text URL-escaped in ``X-Text``.
+WAV out, translated text URL-escaped in ``X-Text``;
 ``POST {base_url}/v1/audio/translations?language=spa``  WAV in, ``{"text"}`` out.
+The language parameter is the output one; the model finds the spoken one.
 
-The language parameter is the output one; the model finds the spoken one. The
-same network rules as the speech server apply.
+``seamless-driver`` (the local Seamless Driver service):
+``POST {base_url}/api/s2st?source_lang=spa&target_lang=eng``  WAV in, JSON out
+with ``source_text``, ``translated_text`` and ``audio_base64``.
+
+``openai-realtime`` (huggingface/speech-to-speech): see ``remote_realtime``.
+
+The same network rules as the speech server apply.
 """
+import base64
+import binascii
 import http.client
 import io
 import json
@@ -23,9 +32,11 @@ from .providers import (ProviderError, TemporaryProviderError, temporary_status,
                         _NoRedirect)
 from .remote_tts import check_url, is_loopback, DEFAULT_TIMEOUT, MAX_TIMEOUT, MAX_RESPONSE
 
-FORMATS = ("gufo-s2st",)
+FORMATS = ("gufo-s2st", "seamless-driver", "openai-realtime")
 LANGUAGES = {"en": "eng", "es": "spa"}
 MAX_SPEAKER = 199
+# Seamless Driver answers a phrase without words with this error.
+NOTHING_HEARD = "No se reconoció ninguna palabra."
 
 
 def is_external_s2s(spec):
@@ -59,6 +70,7 @@ class SpeechServer:
         self.rate = valid_rate(rate)
         self.base_url = check_url(spec)
         self.external = not is_loopback(self.base_url)
+        self.format = spec.get("format", "gufo-s2st")
         self.speaker = spec.get("speaker", 0)
         self.timeout = spec.get("timeout", DEFAULT_TIMEOUT)
         self.key = None
@@ -74,13 +86,10 @@ class SpeechServer:
             handlers.append(urllib.request.ProxyHandler({}))
         self.opener = urllib.request.build_opener(*handlers)
 
-    def _post(self, path, query, pcm, language):
-        if language not in LANGUAGES:
-            raise ProviderError("Voz a voz: idioma no admitido")
+    def _post(self, path, query, pcm):
         headers = {"Content-Type": "audio/wav"}
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
-        query = dict(language=LANGUAGES[language], **query)
         request = urllib.request.Request(self.base_url + path + "?" + urlencode(query),
                                          data=wav_bytes(pcm), headers=headers, method="POST")
         try:
@@ -88,6 +97,8 @@ class SpeechServer:
                 body = response.read(MAX_RESPONSE + 1)
                 text = response.headers.get("X-Text", "")
         except urllib.error.HTTPError as exc:
+            if self.format == "seamless-driver" and _nothing_heard(exc):
+                return None, ""
             exc.close()
             error = TemporaryProviderError if temporary_status(exc.code) else ProviderError
             raise error("El servidor de voz a voz respondió HTTP %d" % exc.code) from None
@@ -97,19 +108,52 @@ class SpeechServer:
             raise ProviderError("Respuesta demasiado grande del servidor de voz a voz")
         return body, text
 
-    def translate_text(self, pcm, language):
-        body, _ = self._post("/v1/audio/translations", {}, pcm, language)
+    def translate_text(self, pcm, language, source=None):
+        """Return (original text or "", translated text)."""
+        if self.format != "gufo-s2st":
+            original, translated, _ = self._converse(pcm, language, source, False)
+            return original, translated
+        body, _ = self._post("/v1/audio/translations", {"language": _code(language)}, pcm)
         try:
             text = json.loads(body.decode("utf-8"))["text"]
             if not isinstance(text, str):
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             raise ProviderError("Respuesta no válida del servidor de voz a voz") from None
-        return text.strip()[:MAX_TEXT]
+        return "", text.strip()[:MAX_TEXT]
 
-    def translate_speech(self, pcm, language):
-        """Return (translated text, 16 kHz PCM)."""
-        body, header = self._post("/v1/audio/speech-to-speech", {"speaker": self.speaker}, pcm, language)
+    def translate_speech(self, pcm, language, source=None):
+        """Return (original text or "", translated text, 16 kHz PCM)."""
+        if self.format != "gufo-s2st":
+            return self._converse(pcm, language, source, True)
+        body, header = self._post("/v1/audio/speech-to-speech",
+                                  {"language": _code(language), "speaker": self.speaker}, pcm)
+        return "", unquote(header).strip()[:MAX_TEXT], self._audio(body)
+
+    def _converse(self, pcm, language, source, speech):
+        """The formats that also report what was said."""
+        _code(source), _code(language)  # both are needed and must be supported
+        if self.format == "openai-realtime":
+            from .remote_realtime import converse
+            original, translated, raw = converse(self, pcm, source, language, speech)
+            if speech and raw:
+                raw = speed_audio(raw, self.rate)
+            return original, translated, raw
+        body, _ = self._post("/api/s2st", {"source_lang": _code(source), "target_lang": _code(language)}, pcm)
+        if body is None:
+            return "", "", b""
+        try:
+            reply = json.loads(body.decode("utf-8"))
+            original, translated = reply["source_text"], reply["translated_text"]
+            if not isinstance(original, str) or not isinstance(translated, str):
+                raise ValueError
+            wav = base64.b64decode(reply["audio_base64"], validate=True) if speech else b""
+        except (ValueError, KeyError, TypeError, binascii.Error):
+            raise ProviderError("Respuesta no válida del servidor de voz a voz") from None
+        return (original.strip()[:MAX_TEXT], translated.strip()[:MAX_TEXT],
+                self._audio(wav) if wav else b"")
+
+    def _audio(self, body):
         try:
             with wave.open(io.BytesIO(body)) as audio:
                 if audio.getnchannels() != 1 or audio.getsampwidth() != 2:
@@ -118,7 +162,19 @@ class SpeechServer:
                 data = audio.readframes(audio.getnframes())
         except (wave.Error, EOFError):
             raise ProviderError("El servidor de voz a voz no devolvió un WAV válido") from None
-        text = unquote(header).strip()[:MAX_TEXT]
         if not data:
-            return text, b""
-        return text, speed_audio(resample(data, rate), self.rate)
+            return b""
+        return speed_audio(resample(data, rate), self.rate)
+
+
+def _code(language):
+    if language not in LANGUAGES:
+        raise ProviderError("Voz a voz: idioma no admitido")
+    return LANGUAGES[language]
+
+
+def _nothing_heard(error):
+    try:
+        return json.loads(error.read(4096).decode("utf-8")).get("error") == NOTHING_HEARD
+    except (OSError, ValueError, AttributeError):
+        return False

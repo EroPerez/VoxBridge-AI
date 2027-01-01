@@ -106,11 +106,11 @@ class FakeTTS:
 
 
 class FakeS2S:
-    def translate_speech(self, pcm, target):
-        return "server text", b"\x00\x00"
+    def translate_speech(self, pcm, target, source):
+        return "", "server text", b"\x00\x00"
 
-    def translate_text(self, pcm, target):
-        return "server text"
+    def translate_text(self, pcm, target, source):
+        return "", "server text"
 
 
 class FakeProviders:

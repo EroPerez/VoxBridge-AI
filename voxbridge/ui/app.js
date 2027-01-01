@@ -523,7 +523,7 @@ $("log-copy").onclick=async()=>{
  if(!entries.length)return;
  const body=entries.map(e=>logTime(e)+" | "+logLevels[logLevel(e)]+" | "+logComponent(e)+" | "+logMessage(e)).join("\n");
  const latest=lastEvents.filter(e=>e.kind==="metrics").at(-1);
- const timing=latest?["latency_ms","first_audio_ms","asr_ms","translation_ms","tts_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):"Sin mediciones";
+ const timing=latest?["latency_ms","first_audio_ms","endpoint_ms","asr_ms","translation_ms","s2st_ms","tts_ms","tts_first_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):"Sin mediciones";
  const report="VoxBridge Studio · diagnóstico local\n"+timing+"\n"+body;
  const fallback=$("log-copy-fallback");fallback.hidden=true;
  try{await navigator.clipboard.writeText(report);$("copy-status").textContent="Diagnóstico copiado. Revisa los identificadores y rutas locales antes de compartirlo.";}
@@ -958,7 +958,8 @@ async function reloadProfiles(removed){
   refreshCloneProfiles();
 }
 let serverEditing="";
-const SERVER_DEFAULTS={s2st:{url:"http://127.0.0.1:8095",model:""},
+const S2ST_URLS={"gufo-s2st":"http://127.0.0.1:8095","seamless-driver":"http://127.0.0.1:8766","openai-realtime":"http://127.0.0.1:8765"};
+const SERVER_DEFAULTS={s2st:{url:S2ST_URLS["gufo-s2st"],model:""},
  "tts-gufo":{url:"http://127.0.0.1:8084/v1",model:"gufo/qwen3-tts-tts"},"tts-openai":{url:"",model:""}};
 function serverFields(){
  const kind=value("remote-kind");
@@ -973,6 +974,7 @@ function fillServer(profile){
  $("remote-model").value=profile?.model??defaults.model;
  for(const [field,key] of [["voice","voice"],["reference","reference"],["reference-text","reference_text"],["env","api_key_env"]])$("remote-"+field).value=profile?.[key]||"";
  $("remote-speaker").value=profile?.speaker??0;
+ $("remote-format").value=profile?.format||"gufo-s2st";
  $("remote-transcripts").checked=profile?profile.transcripts:true;
  $("remote-consent").checked=!!profile?.consent;
  $("remote-off-device").checked=!!profile?.send_off_device;
@@ -1019,11 +1021,15 @@ function renderServers(){
  $("remote-profiles").replaceChildren(...rows);
 }
 $("remote-kind").onchange=()=>fillServer();
+$("remote-format").onchange=()=>{
+ // Replace only a suggested address, never one the user typed.
+ if(Object.values(S2ST_URLS).includes(value("remote-url"))||!value("remote-url"))$("remote-url").value=S2ST_URLS[value("remote-format")];
+};
 $("remote-reset").onclick=()=>{$("remote-kind").disabled=false;fillServer();};
 $("remote-save").onclick=async()=>{
  if(sessionBusy||jobActive){$("remote-result").textContent="Detén la sesión antes de cambiar perfiles.";return;}
  const data={kind:value("remote-kind"),id:serverEditing,name:value("remote-name"),base_url:value("remote-url"),
-  model:value("remote-model"),voice:value("remote-voice"),speaker:Number(value("remote-speaker")),
+  model:value("remote-model"),voice:value("remote-voice"),format:value("remote-format"),speaker:Number(value("remote-speaker")),
   reference:value("remote-reference"),reference_text:value("remote-reference-text"),api_key_env:value("remote-env"),
   consent:$("remote-consent").checked,send_off_device:$("remote-off-device").checked,
   allow_lan:$("remote-lan").checked,transcripts:$("remote-transcripts").checked};

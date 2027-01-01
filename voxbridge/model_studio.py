@@ -274,6 +274,7 @@ def server_profiles(root):
                 id=path.stem, kind=kind, name=path.stem.removeprefix("server-"),
                 base_url=spec.get("base_url", ""), model=spec.get("model", ""),
                 voice=spec.get("voice", ""), speaker=spec.get("speaker", 0),
+                format=spec.get("format", "gufo-s2st") if kind == "s2st" else "",
                 reference=spec.get("reference_wav", ""), reference_text=spec.get("reference_text", ""),
                 consent=spec.get("consent") == "own_or_authorized_voice",
                 api_key_env=spec.get("api_key_env", ""), allow_lan=spec.get("allow_insecure_lan") is True,
@@ -311,7 +312,8 @@ def save_server_profile(root, data):
     folder = (root / "configs").resolve()
     if kind == "s2st":
         speaker = data.get("speaker", 0)
-        spec.update(provider="gufo-s2st", format="gufo-s2st", speaker=speaker)
+        wire = data.get("format") or "gufo-s2st"
+        spec.update(provider=wire, format=wire, speaker=speaker)
         problem = s2s_problem(spec)
         external = is_external_s2s(spec)
         cfg = _local_stages(translate=False) if data.get("transcripts") is True else {}

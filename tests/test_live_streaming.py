@@ -137,14 +137,16 @@ class ProcessStreamTest(unittest.TestCase):
         list(process_stream(fake_providers(tts=StreamTTS([b"\x01\x00" * 100, b"\x02\x00" * 100])),
                             bytes(640), Route("es", "en", "translate"), metrics))
         # First audio is timed from the first synthesized piece, not the last.
-        self.assertIn("first_audio_ms", metrics)
-        self.assertLessEqual(metrics["first_audio_ms"], metrics["tts_ms"])
+        self.assertIn("tts_first_ms", metrics)
+        self.assertLessEqual(metrics["tts_first_ms"], metrics["tts_ms"])
+        # Only the live worker knows when speech ended.
+        self.assertNotIn("first_audio_ms", metrics)
 
     def test_one_shot_fallback_reports_first_audio_equal_to_tts(self):
         metrics = {}
         list(process_stream(fake_providers(tts=BatchTTS(b"\x03\x00" * 50)),
                             bytes(640), Route("es", "en", "translate"), metrics))
-        self.assertEqual(metrics["first_audio_ms"], metrics["tts_ms"])
+        self.assertEqual(metrics["tts_first_ms"], metrics["tts_ms"])
 
 
 class WorkerProtocolTest(unittest.TestCase):

@@ -48,7 +48,9 @@ flowchart TD
     S --> R["Audio de salida"]
 ```
 
-El [pipeline](../voxbridge/pipeline.py) trabaja con PCM mono de 16 bits a 16 kHz en tramas de 20 ms. El modo y los idiomas determinan las etapas activas. La latencia incluye la segmentación y la inferencia. Las vistas previas dependen del proveedor.
+El [pipeline](../voxbridge/pipeline.py) trabaja con PCM mono de 16 bits a 16 kHz en tramas de 20 ms. El modo y los idiomas determinan las etapas activas. La latencia incluye la segmentación y la inferencia. Las vistas previas dependen del proveedor. En directo, la [segmentación](../voxbridge/vad.py) exige volumen suficiente y voz reconocida por Silero. Las latencias se miden desde el fin del habla.
+
+Un perfil puede delegar el recorrido completo en un [servidor de voz a voz](../voxbridge/remote_s2s.py): Gufo, Seamless Driver o un [servidor Realtime](../voxbridge/remote_realtime.py) usado como intérprete. Consulta la [guía](user-guide.md#server-profiles-in-model-studio).
 
 [Model Studio](../voxbridge/model_studio.py) gestiona componentes y perfiles. Los [proveedores](../voxbridge/providers.py) incluyen Whisper o Hex para transcripción, Marian para traducción y Piper, Flite o XTTS para síntesis. El [adaptador Hex](../voxbridge/hex_api.py) serializa las frases ante el límite de un flujo simultáneo. La clonación requiere autorización y utiliza el [almacén de voces](../voxbridge/voice_vault.py).
 

@@ -72,7 +72,31 @@ Measured on the development host (32 cores; whisper-base int8, Marian OPUS-MT in
 
 The remaining floor is inherent to phrase-based interpretation: nothing dispatches until the speaker pauses (or the 4-second segment cap hits), so continuous speech is interpreted phrase by phrase, not word by word. Simultaneous word-level output would need streaming ASR (partial transcription during speech) and remains an open task.
 
-Two diagnostics make the real path visible instead of implied: every phrase's `metrics` event carries `first_audio_ms` (phrase end → first synthesized PCM piece; shown as «Primer audio» in Studio), and the `engine_ready` diagnostic reports `audio_streaming` — true only for a provider that actually streams synthesis (Piper, NeuTTS). One-shot voices (Flite) say so explicitly; NeuTTS streams, so nobody mistakes block-synthesis latency for streaming.
+Diagnostics make the real path visible instead of implied. Each phrase's `metrics` event carries:
+
+| Field | Measures |
+| --- | --- |
+| `latency_ms` | End of speech → phrase finished, including the trailing silence |
+| `first_audio_ms` | End of speech → first PCM ready for playback; shown as «Primer audio» in Studio. It does not include the output device |
+| `endpoint_ms` | Trailing silence waited before the phrase was dispatched (0 on a forced cut) |
+| `queue_ms`, `asr_ms`, `translation_ms`, `tts_ms`, `s2st_ms` | Each stage |
+| `tts_first_ms` | Synthesis alone: request → first PCM piece |
+
+Numbers recorded before this definition left out the trailing silence, and `first_audio_ms` left out recognition and translation: do not compare them with new ones.
+
+The `engine_ready` diagnostic reports `vad` and `audio_streaming`; the latter is true only for a provider that actually streams synthesis (Piper, NeuTTS).
+
+### Voice detection
+
+A frame counts as speech when it is louder than the threshold **and** Silero recognises a voice, so noise and music no longer open or prolong phrases. The model ships with faster-whisper: nothing is downloaded. Set `"vad"` in a profile to change it:
+
+| `vad` | Behaviour |
+| --- | --- |
+| `auto` (default) | Silero; volume only, with a warning, if it cannot load |
+| `silero` | Silero, or the session fails to start |
+| `rms` | Volume only, as before |
+
+This applies to desktop live sessions. The mobile client segments on the phone.
 
 ## Hex
 
@@ -164,15 +188,40 @@ JSON editing is needed. Three kinds exist:
 
 | Kind | What it replaces | Typical URL |
 |---|---|---|
-| Speech to speech (`gufo-s2st`, the Gufo `seamless_server`) | Transcription, translation and voice | `http://127.0.0.1:8095` |
+| Speech to speech (three APIs, below) | Transcription, translation and voice | see below |
 | Gufo speech with a reference sample | Voice only | the URL shown by `strix-serve ps` |
 | OpenAI-compatible speech | Voice only | your server's `/v1` |
 
-With a speech-to-speech profile the server translates and speaks. Ticking the local
-transcription box adds Whisper only to show the original captions; without it they
-appear as `—`. The model chooses its own voice (`speaker`), so it cannot imitate your
-sample, and it cannot normalize pronunciation in the same language. SeamlessM4T is
-licensed CC-BY-NC (non-commercial).
+With a speech-to-speech profile the server translates and speaks. Choose its API
+(`s2st.format`):
+
+| `format` | Server | Typical URL | Original captions |
+| --- | --- | --- | --- |
+| `gufo-s2st` (default) | Gufo `seamless_server` | `http://127.0.0.1:8095` | Only with local Whisper |
+| `seamless-driver` | [Seamless Driver](https://github.com/EroPerez/seamless-driver) daemon, same computer | `http://127.0.0.1:8766` | From the server |
+| `openai-realtime` | [speech-to-speech](https://github.com/huggingface/speech-to-speech) `serve` | `http://127.0.0.1:8765` | From the server |
+
+Ticking the local transcription box adds Whisper for the original captions; without
+it `gufo-s2st` shows `—`. The server chooses its own voice (`speaker` only applies to
+Gufo), so it cannot imitate your sample, and no format normalizes pronunciation in
+the same language. SeamlessM4T is licensed CC-BY-NC (non-commercial).
+
+**Seamless Driver** uses its own configured engines and voices. Its daemon answers
+only local requests.
+
+**speech-to-speech** is a conversational server used here as an interpreter: VoxBridge
+turns its automatic reply off and asks for each translation outside the conversation,
+so a phrase never carries the previous ones. Points to keep in mind:
+
+- The translator is a language model. It is told not to answer what it hears, but that
+  is not guaranteed.
+- The server's turn detection adds delay. With stand-in models, a phrase took about
+  1.3 s with default settings and 0.6 s with `--speculative_reopen_ms 100`; real
+  models add their own time.
+- It serves one session at a time by default. Another connected client makes phrases
+  fail until it disconnects.
+- Only speech-to-speech was tested, not OpenAI's hosted Realtime service.
+- Set `timeout` (default 15 s) higher if the model is slow.
 
 Saved profiles are `configs/server-*.json` (ignored by git). Keys are never written
 to them, only the name of an environment variable. `strix-serve` may move a model to

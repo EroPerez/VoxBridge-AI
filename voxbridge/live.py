@@ -6,7 +6,8 @@ import re
 import struct
 import time
 from .pipeline import Route,Segmenter,process_stream,SILENCE_FRAMES,MAX_SEGMENT_FRAMES
-from .providers import Cloud,CLOUD_TIMEOUT,load_providers,ProviderError,TemporaryProviderError
+from .providers import Cloud,CLOUD_TIMEOUT,load_config,load_providers,ProviderError,TemporaryProviderError
+from .vad import load_detectors
 
 MAX_AGE=20
 MAX_QUEUE=4
@@ -59,7 +60,8 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         while True:
             job=requests.get()
             if job is None:break
-            kind,ch,created,pcm=job
+            kind,ch,created,pcm,*rest=job
+            tail_ms=rest[0] if rest else 0
             if kind=="partial":
                 # Best effort: stale, full-queue or failed partials never stop
                 # the session — the phrase segment carries the real contract.
@@ -75,7 +77,7 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
                 results.put(("unavailable",ch,created),timeout=2)
                 continue
             try:
-                _phrase(p,routes[ch],ch,created,pcm,results,max_age)
+                _phrase(p,routes[ch],ch,created,pcm,results,max_age,tail_ms)
             except Exception:
                 # A phrase-level failure (a local TTS hiccup, a bad decode,
                 # an engine bug) must not take the call down: back off and
@@ -91,24 +93,29 @@ def worker(config,cloud,routes,requests,results,max_age=MAX_AGE):
         try:results.put(("error",type(exc).__name__,safe_detail(exc)),timeout=1)
         except queue.Full:pass
 
-def _phrase(p,route,ch,created,pcm,results,max_age):
+def _phrase(p,route,ch,created,pcm,results,max_age,tail_ms=0):
+    """``tail_ms`` is the silence already waited before dispatch. The reported
+    latencies start at the end of speech, so they include it."""
     deadline=created+max_age
     now=time.monotonic()
     if now<=deadline:
-        metrics={"queue_ms":round((now-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
+        metrics={"endpoint_ms":tail_ms,"queue_ms":round((now-created)*1000,1),"input_ms":round(len(pcm)/32,1)}
         total=0
         for original,translation,chunk in process_stream(p,pcm,route,metrics,deadline=deadline):
             if time.monotonic()>deadline:break
             if chunk is None:
                 results.put(("text",ch,created,original,translation,dict(metrics)),timeout=2)
             elif chunk:
+                if not total:
+                    # End of speech to the first PCM ready for playback.
+                    metrics["first_audio_ms"]=round((time.monotonic()-created)*1000+tail_ms,1)
                 total+=len(chunk)
                 results.put(("chunk",ch,created,chunk),timeout=2)
         if time.monotonic()<=deadline:
             metrics["output_ms"]=round(total/32,1)
             results.put(("done",ch,created,dict(metrics)),timeout=2)
             return
-    results.put(("canceled",ch,created,round((time.monotonic()-created)*1000,1)),timeout=2)
+    results.put(("canceled",ch,created,round((time.monotonic()-created)*1000+tail_ms,1)),timeout=2)
 
 class AudioChunk(tuple):
     """``(channel, pcm)`` tuple carrying the phrase token it belongs to."""
@@ -132,7 +139,11 @@ class LiveProcessor:
             raise ValueError("Max segment length must be 160–8000 ms")
         self.routes=routes
         max_frames=max(1,max_segment_ms//20)
-        self.segmenters=[Segmenter(threshold,silence_ms,max_frames),Segmenter(threshold,silence_ms,max_frames)]
+        try:mode=load_config(config)[0].get("vad","auto")
+        except (OSError,ValueError,ProviderError):mode="auto"  # the worker reports the broken profile
+        try:detectors,self.vad=load_detectors(mode)
+        except (ValueError,RuntimeError) as exc:raise ProviderError(str(exc)) from None
+        self.segmenters=[Segmenter(threshold,silence_ms,max_frames,detector) for detector in detectors]
         self.stream_captions=stream_captions
         # Partials only make sense where a route transcribes (not original/mute).
         self.streams=[r.mode not in ("original","mute") for r in routes]
@@ -175,7 +186,7 @@ class LiveProcessor:
                 self.route_info=msg[3] if len(msg)>3 and isinstance(msg[3],dict) else {}
                 if self.json_events:
                     event={"type":"diagnostic","code":"engine_ready",
-                           "audio_streaming":self.audio_streaming}
+                           "audio_streaming":self.audio_streaming,"vad":self.vad}
                     if self.route_info:event["route"]=self.route_info
                     print("VB_EVENT "+json.dumps(event),flush=True)
                 break
@@ -188,7 +199,8 @@ class LiveProcessor:
         # arriving after unmute. The incoming route is never reset.
         self.microphone_cutoff=time.monotonic()
         segmenter=self.segmenters[0]
-        self.segmenters[0]=Segmenter(segmenter.threshold,segmenter.silence_frames*20,segmenter.max_frames)
+        self.segmenters[0]=Segmenter(segmenter.threshold,segmenter.silence_frames*20,segmenter.max_frames,
+                                     segmenter.detector)
         self.acc[0].clear()
         self.partial_text[0]=""
         self.levels[0]=0
@@ -206,7 +218,8 @@ class LiveProcessor:
                 self.acc[ch].clear()
                 self.next_partial[ch]=now
                 try:
-                    self.requests.put_nowait(("segment",ch,now,segment))
+                    tail_ms=getattr(self.segmenters[ch],"tail_ms",0)
+                    self.requests.put_nowait(("segment",ch,now,segment,tail_ms))
                     self.full_since=None
                 except queue.Full:
                     if self.full_since is None:self.full_since=now
@@ -266,11 +279,11 @@ class LiveProcessor:
                 kind="canceled"
                 msg=(kind,msg[1],msg[2],round((time.monotonic()-msg[2])*1000,1))
             if kind=="text":
-                _,ch,created,original,translation,_metrics=msg
+                _,ch,created,original,translation,timing=msg
                 self.partial_text[ch]=""  # the final caption supersedes any partial
                 if original and self.show_captions:
                     if self.json_events:
-                        print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe_text(original),"translated":safe_text(translation),"latency_ms":round((time.monotonic()-created)*1000)},ensure_ascii=False),flush=True)
+                        print("VB_EVENT "+json.dumps({"type":"caption","channel":ch,"original":safe_text(original),"translated":safe_text(translation),"latency_ms":round((time.monotonic()-created)*1000+timing.get("endpoint_ms",0))},ensure_ascii=False),flush=True)
                     else:
                         print(f"[{'YOU' if ch==0 else 'THEM'}] {safe_text(original)}",flush=True)
                         if translation!=original:print(f"  → {safe_text(translation)}",flush=True)
@@ -299,7 +312,7 @@ class LiveProcessor:
             elif kind=="done":
                 _,ch,created,metrics=msg
                 if self.json_events:
-                    print("VB_EVENT "+json.dumps({"type":"metrics","channel":ch,"latency_ms":round((time.monotonic()-created)*1000),**metrics}),flush=True)
+                    print("VB_EVENT "+json.dumps({"type":"metrics","channel":ch,"latency_ms":round((time.monotonic()-created)*1000+metrics.get("endpoint_ms",0)),**metrics}),flush=True)
             else:raise ProviderError("Unexpected inference event")
         if not self.process.is_alive():raise ProviderError("Inference worker exited")
     def close(self):
