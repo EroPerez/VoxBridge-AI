@@ -34,6 +34,21 @@ class PipelineTests(unittest.TestCase):
         voiced=struct.pack("<320h",*([1000]*320))
         for _ in range(49):self.assertIsNone(s.feed(voiced))
         self.assertEqual(len(s.feed(voiced)),50*640)
+    def test_long_phrase_is_cut_in_the_quietest_stretch(self):
+        voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
+        s=Segmenter(max_frames=100)
+        for i in range(99):self.assertIsNone(s.feed(silence if 70<=i<80 else voiced))
+        head=s.feed(voiced)
+        self.assertEqual(len(head),75*640)  # the middle of the pause
+        self.assertEqual((len(s.data),s.tail_ms),(25,500))
+        # Nothing is lost: the rest opens the next phrase.
+        self.assertEqual(head+s.flush(),voiced*70+silence*10+voiced*20)
+    def test_cut_remainder_closes_on_silence(self):
+        voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
+        s=Segmenter(max_frames=100)
+        for i in range(100):s.feed(silence if 70<=i<80 else voiced)
+        for _ in range(19):self.assertIsNone(s.feed(silence))
+        self.assertEqual(len(s.feed(silence)),45*640)
     def test_invalid_segment_length_rejected(self):
         for bad in (7,401,"x"):
             with self.assertRaises(ValueError):Segmenter(max_frames=bad)

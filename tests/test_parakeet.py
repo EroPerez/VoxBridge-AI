@@ -2,11 +2,27 @@ import json
 from pathlib import Path
 import sys
 import tempfile
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from voxbridge.providers import ProviderError, load_providers
+from voxbridge.providers import ProviderError, Whisper, load_providers
+
+try:  # before any patch.dict(sys.modules): numpy cannot be imported twice
+    import numpy
+except ImportError:
+    numpy = None
+
+
+class WhisperRepetitionTests(unittest.TestCase):
+    @unittest.skipUnless(numpy, "optional numpy not installed")
+    def test_looping_text_is_not_returned(self):
+        asr = object.__new__(Whisper)
+        asr.model = Mock()
+        asr.model.transcribe.return_value = (
+            [SimpleNamespace(text=" Hola.", compression_ratio=1.1),
+             SimpleNamespace(text=" de la" * 80, compression_ratio=12.0)], None)
+        self.assertEqual(asr.transcribe(b"\0\0" * 320, "es"), "Hola.")
 
 
 class ParakeetProfileTests(unittest.TestCase):
@@ -19,6 +35,10 @@ class ParakeetProfileTests(unittest.TestCase):
             (self.root / "model" / name).write_bytes(b"x")
         self.profile = self.root / "profile.json"
         self.profile.write_text(json.dumps({"asr": {"provider": "parakeet", "model": "model", "threads": 2}}))
+        # The stand-in modules load no native code, so any Python version will do.
+        python = patch("voxbridge.providers.require_model_python")
+        python.start()
+        self.addCleanup(python.stop)
 
     def modules(self, calls):
         class Model:
@@ -31,7 +51,7 @@ class ParakeetProfileTests(unittest.TestCase):
         runtime.SessionOptions = type("SessionOptions", (), {})
         return patch.dict(sys.modules, {"onnx_asr": onnx_asr, "onnxruntime": runtime})
 
-    @unittest.skipUnless(__import__("importlib").util.find_spec("numpy"), "optional numpy not installed")
+    @unittest.skipUnless(numpy, "optional numpy not installed")
     def test_profile_loads_a_local_model_and_transcribes(self):
         calls = []
         with self.modules(calls):

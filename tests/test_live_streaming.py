@@ -339,6 +339,19 @@ class PartialGateTest(unittest.TestCase):
         self.assertEqual(len(proc.acc[0]), 640)
 
 
+class CutPhrasePartialTest(unittest.TestCase):
+    def test_partial_captions_keep_the_audio_carried_past_a_cut(self):
+        proc = make_processor()
+        proc.microphone_muted = False
+        proc.stream_captions = True
+        proc.full_since = None
+        proc.segmenters = [Segmenter(max_frames=100), Segmenter()]
+        voiced = struct.pack("<320h", *([1000] * 320))
+        for i in range(100):
+            proc.accept(0, bytes(640) if 70 <= i < 80 else voiced)
+        self.assertEqual(bytes(proc.acc[0]), bytes(640) * 5 + voiced * 20)
+
+
 class MaxSegmentConfigTest(unittest.TestCase):
     """The adjustable phrase cap reaches both segmenters and fails closed."""
 

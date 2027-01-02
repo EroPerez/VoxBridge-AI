@@ -8,6 +8,8 @@ from .providers import ProviderError
 
 FRAME=640
 MAX_SEGMENT_FRAMES=200  # four seconds: bounded phrase length keeps latency predictable
+CUT_SEARCH_FRAMES=100  # how far back from that limit to look for a pause (2 s, at most half)
+CUT_PAUSE_FRAMES=10  # width of the quietest stretch looked for (200 ms)
 MIN_VOICE=8
 SILENCE_FRAMES=20       # default trailing silence: 400 ms (20 ms frames)
 MAX_RESULT=16000*2*25
@@ -52,7 +54,9 @@ class Segmenter:
     pauses longer than the window split the phrase. Range 100–1000 ms.
 
     ``max_frames`` bounds the phrase length (default four seconds); a longer
-    utterance is force-flushed so latency stays predictable.
+    utterance is cut so latency stays predictable. The cut falls in the quietest
+    recent stretch rather than mid-word, and the audio after it opens the next
+    phrase.
 
     With a ``detector`` (speech probability) a frame counts as speech only when
     it is both loud enough and recognised as a voice, so noise and music no
@@ -70,6 +74,7 @@ class Segmenter:
         self.max_frames=max_frames
         self.pre=deque(maxlen=5)
         self.data=[]
+        self.levels=[]  # (is speech, energy) of each frame in data
         self.voiced=self.quiet=0
         self.tail_ms=0
         self.detector=detector
@@ -77,7 +82,8 @@ class Segmenter:
     def feed(self,frame):
         if len(frame)!=FRAME:raise ValueError("Expected 20ms PCM")
         samples=struct.unpack("<320h",frame)
-        active=math.sqrt(sum(x*x for x in samples)/320)>=self.threshold
+        energy=math.sqrt(sum(x*x for x in samples)/320)
+        active=energy>=self.threshold
         if self.detector is not None:
             # Fed every frame, loud or not: its state follows the whole stream.
             speech=self.detector(frame)
@@ -86,16 +92,35 @@ class Segmenter:
             if not active:
                 self.pre.append(frame);return None
             self.data=list(self.pre);self.pre.clear()
+            self.levels=[(False,0.0)]*len(self.data)
         self.data.append(frame)
+        self.levels.append((active,energy))
         self.voiced+=int(active)
         self.quiet=0 if active else self.quiet+1
-        if self.quiet>=self.silence_frames or len(self.data)>=self.max_frames:
-            return self.flush()
+        if self.quiet>=self.silence_frames:return self.flush()
+        if len(self.data)>=self.max_frames:return self._cut()
         return None
+    def _cut(self):
+        """Emit up to the quietest recent stretch and keep the rest."""
+        end=len(self.data)
+        span=min(CUT_PAUSE_FRAMES,self.max_frames//4)
+        first=max(span,end-min(CUT_SEARCH_FRAMES,self.max_frames//2))
+        def loudness(at):  # the latest of equally quiet points wins
+            around=self.levels[at-span//2:at+span-span//2]
+            return sum(active for active,_ in around),sum(energy for _,energy in around),-at
+        at=min(range(first,end-(span-span//2)+1),key=loudness,default=end)
+        if loudness(at)[:2]>=loudness(end-(span-span//2))[:2]:at=end  # nothing quieter
+        head,self.data=self.data[:at],self.data[at:]
+        levels,self.levels=self.levels[:at],self.levels[at:]
+        spoken=sum(active for active,_ in levels)
+        self.voiced-=spoken
+        self.quiet=min(self.quiet,len(self.data))
+        self.tail_ms=len(self.data)*20
+        return b"".join(head) if spoken>=MIN_VOICE else None
     def flush(self):
         data=b"".join(self.data) if self.voiced>=MIN_VOICE else None
         self.tail_ms=self.quiet*20
-        self.data.clear();self.pre.clear();self.voiced=self.quiet=0
+        self.data.clear();self.levels.clear();self.pre.clear();self.voiced=self.quiet=0
         return data
 
 def _speech_server(providers,pcm,route,metrics):
