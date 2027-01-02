@@ -130,6 +130,19 @@ class StudioSelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.compose(asrEn=pick)
 
+    def test_picking_parakeet_adds_no_bundle_manifest(self):
+        for name in ("base", "parakeet"):
+            path = self.root / "configs" / (name + ".json")
+            cfg = json.loads(path.read_text())
+            if name == "parakeet":
+                path.write_text(json.dumps({**cfg, "manifest": "m.json"}))
+        composed = compose(self.root, self.configs, {"config": "base", "asrEs": "parakeet"})
+        self.assertNotIn("manifest", composed)
+        self.assertEqual(compose(self.root, self.configs, {"config": "parakeet"})["manifest"], "m.json")
+        entry = next(m for m in inventory(self.root, self.configs) if m["id"] == "parakeet")
+        self.assertIn("manifiesto", entry["missing"])
+        self.assertEqual({k: v["manifest"] for k, v in entry["asr"].items()}, {"es": False, "en": False})
+
     def test_the_picks_are_saved_with_the_other_preferences(self):
         saved = {"call": "base", "callAsrEs": "parakeet"}
         preferences(self.root, self.configs, saved)
@@ -150,6 +163,22 @@ class StudioRequirementTests(unittest.TestCase):
             ';console.log(JSON.stringify(["engine","voice"].map(part=>missingFor(m,part))))'
         out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out), [asr, ["muestra de voz"]])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_only_the_recognisers_in_use_are_required(self):
+        source = (Path(__file__).parents[1] / "voxbridge/ui/app.js").read_text(encoding="utf-8")
+        functions = ""
+        for name in ("missingFor", "recogniserMissing"):
+            start = source.index("function " + name + "(")
+            functions += source[start:source.index("\nfunction ", start + 1)] + "\n"
+        ready, absent = {"missing": "", "manifest": False}, {"missing": "Parakeet", "manifest": False}
+        models = [{"id": "base", "missing": ["Parakeet"], "asr": {"es": absent, "en": ready}},
+                  {"id": "tiny", "missing": [], "asr": {"es": ready, "en": ready}}]
+        chains = [{"config": "base"}, {"config": "base", "asrEs": "tiny"}, {"config": "base", "asrEn": "tiny"}]
+        script = functions + "const info={models:" + json.dumps(models) + "};console.log(JSON.stringify(" \
+            + json.dumps(chains) + ".map(recogniserMissing)))"
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [["Parakeet"], [], ["Parakeet"]])
 
 
 if __name__ == "__main__":

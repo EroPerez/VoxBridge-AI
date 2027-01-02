@@ -668,7 +668,7 @@ class Session:
             self.levels = None
             self.last_contact = time.monotonic()
             try:
-                if action != "hex" and ("translation" in data or "voice" in data):
+                if action != "hex" and any(key in data for key in ("translation", "voice", "asrEs", "asrEn")):
                     snapshot = compose(ROOT, CONFIGS, data)
                     if snapshot.get("profile") == "hybrid" and data.get("cloud") is not True:
                         raise ValueError("Explicit cloud permission required")

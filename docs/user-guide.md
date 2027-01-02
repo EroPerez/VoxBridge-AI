@@ -131,7 +131,8 @@ load one model; different ones are both held in memory.
 
 In Studio, **Modelos → Transcripción → Reconocedor por idioma** makes the same choice
 for each use (calls, media, files) without editing a profile; `parakeet.example` is the
-ready-made Parakeet entry. A mobile client uses its profile file, not this selector.
+ready-made Parakeet entry. A mobile client uses its profile file, not this selector,
+and does not support Parakeet: it accepts only local Whisper or Hex.
 
 To compare recognisers on your own recordings, cut into phrases as live mode does:
 

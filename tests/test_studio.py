@@ -119,6 +119,14 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(error.exception.code, 400)
             popen.assert_not_called()
 
+    def test_recogniser_picks_alone_compose_the_session_profile(self):
+        for key in ("asrEs", "asrEn"):
+            with patch("voxbridge.studio.build_command", return_value=["x", "--config", "c"]), \
+                 patch("voxbridge.studio.compose", side_effect=ValueError("composed")) as composed:
+                with self.assertRaisesRegex(ValueError, "composed"):
+                    self.server.session.start("benchmark", {"config": "installed.example", key: "installed.example"})
+            composed.assert_called_once()
+
     def test_file_transfer_returns_wav_and_removes_private_files(self):
         from pathlib import Path
         buffer = io.BytesIO()

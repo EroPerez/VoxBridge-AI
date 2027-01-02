@@ -139,6 +139,9 @@ def inventory(root, configs):
         sections = asr_sections(cfg)
         hex_engine = uses_asr(cfg, "hex")
         missing = [asr_problem(cfg)] if asr_problem(cfg) else []
+        manifest_missing = bool(cfg.get("manifest")) and not (base / cfg["manifest"]).is_file()
+        # What each language needs from this profile's recogniser, for picks in Studio.
+        recognisers = {}
         if cloud.get("asr"):
             engine = cloud.get("asr_model", "Cloud")
         elif server is not None and "asr" not in cfg:
@@ -153,8 +156,11 @@ def inventory(root, configs):
                     problem = "Parakeet"  # optional engine: its package is not installed
                 if problem and problem not in missing:
                     missing.append(problem)
+                needs_manifest = manifest_missing and section.get("provider") != "parakeet"
+                for spoken in ("es", "en") if language is None else (language,):
+                    recognisers[spoken] = dict(missing=problem, manifest=needs_manifest)
             engine = " / ".join(labels)
-        if cfg.get("manifest") and not (base / cfg["manifest"]).is_file():
+        if manifest_missing:
             missing.append("manifiesto")
         if not cloud.get("translation"):
             for pair, spec in cfg.get("translation", {}).items():
@@ -170,7 +176,7 @@ def inventory(root, configs):
             problem = s2s_problem(server)
             if problem:
                 missing.append(problem)
-        result.append(dict(s2st=server is not None, id=name, engine=engine, hex=hex_engine, missing=missing, missing_packages=packages,
+        result.append(dict(s2st=server is not None, id=name, engine=engine, asr=recognisers, hex=hex_engine, missing=missing, missing_packages=packages,
                            hybrid=cfg.get("profile") == "hybrid", voice=kind,
                            remoteAsr=cloud.get("asr") is True,
                            localAsr=server is None and cloud.get("asr") is not True and bool(asr_sections(cfg)),
@@ -456,7 +462,9 @@ def with_recognisers(root, configs, result, engine, picks):
             raise ValueError("El perfil elegido no incluye reconocimiento local para " + language.upper())
         if base != (root / "configs").resolve():
             raise ValueError("Las etapas deben compartir la carpeta de configuración")
-        if language in picks and cfg.get("manifest"):
+        # Parakeet is installed outside the model bundle, so picking it must not
+        # make a setup without a bundle manifest start requiring one.
+        if language in picks and cfg.get("manifest") and section.get("provider") != "parakeet":
             if result.setdefault("manifest", cfg["manifest"]) != cfg["manifest"]:
                 raise ValueError("Los manifiestos de los motores son incompatibles")
         sections[language] = section

@@ -319,7 +319,7 @@ function fileSettings(){
 }
 function refreshFile(){
  const data=fileSettings();
- const signature=JSON.stringify([data.mine,data.theirs,data.config,data.translation,data.voice,data.preset]);
+ const signature=JSON.stringify([data.mine,data.theirs,data.config,data.translation,data.voice,data.preset,data.asrEs,data.asrEn]);
  if(signature!==fileSignature&&!filePending){
   fileSignature=signature;
   resetResult();
@@ -778,7 +778,7 @@ function benchmarkState(){
  if($("strict").checked)return "Prueba no disponible con aislamiento de red estricto.";
  if([data.asrEs,data.asrEn].some(id=>id&&(find(id)?.engine||"").indexOf("Faster Whisper")!==0))
   return "Solo para Whisper, OPUS-MT y Piper locales. No se probará otro perfil.";
- if([data.asrEs,data.asrEn].some(id=>id&&missingFor(find(id),"engine").length)||missingFor(asr,"engine").length||missingFor(mt,"translation").length||missingFor(tts,"voice").length)
+ if(recogniserMissing(data).length||missingFor(mt,"translation").length||missingFor(tts,"voice").length)
   return "Completa las descargas indicadas antes de probar.";
  return "";
 }
@@ -803,13 +803,13 @@ function iconFor(part,remote,hex){
 function renderRecognisers(use,chain){
  const engine=info.models.find(m=>m.id===chain.config);
  $("asr-languages").hidden=stage!=="engine"||!engine?.localAsr;
- for(const [id,key,suffix] of [["asr-es","asrEs","AsrEs"],["asr-en","asrEn","AsrEn"]]){
+ for(const [id,key,suffix,language] of [["asr-es","asrEs","AsrEs","es"],["asr-en","asrEn","AsrEn","en"]]){
   const select=$(id);
   // One entry per recogniser: many profiles share one. The saved pick always stays.
   const options=new Map();
   for(const m of info.models)if(m.localAsr&&(m.id===chain[key]||!options.has(m.engine)))options.set(m.engine,m);
-  select.replaceChildren(new Option("El del perfil elegido",""),...[...options.values()].map(m=>
-   new Option(m.engine+(missingFor(m,"engine").length?" (sin instalar)":""),m.id)));
+  const label=m=>m.engine+(m.asr?.[language]?.missing||m.asr?.[language]?.manifest?" (sin instalar)":"");
+  select.replaceChildren(new Option("El del perfil elegido",""),...[...options.values()].map(m=>new Option(label(m),m.id)));
   select.value=chain[key];
   select.disabled=sessionBusy;
   select.onchange=()=>{
@@ -2107,6 +2107,19 @@ function missingFor(model,part){
   part==="translation"?["en-es","es-en"].includes(x):
   !asr(x)&&!["en-es","es-en"].includes(x)));
 }
+function recogniserMissing(chain){
+ // With a pick, each language needs its own recogniser, not the engine profile's.
+ const find=id=>info.models.find(m=>m.id===id);
+ const engine=find(chain.config),picks={es:find(chain.asrEs),en:find(chain.asrEn)};
+ if(!picks.es&&!picks.en)return missingFor(engine,"engine");
+ const missing=engine.missing.filter(x=>x==="manifiesto");
+ for(const [language,pick] of Object.entries(picks)){
+  const needs=(pick||engine).asr?.[language];
+  if(needs?.missing)missing.push(needs.missing);
+  if(pick&&needs?.manifest)missing.push("manifiesto");
+ }
+ return [...new Set(missing)];
+}
 function stageNeeded(use,part){
  if(use==="file")return true;
  const modes=use==="call"?[value("inMode"),value("outMode")]:[value("inMode")];
@@ -2129,12 +2142,7 @@ function checkProfile(id,use){
   if(id==="live-check"&&!stageNeeded(use,part))continue;
   if(part!=="engine"&&wholeFlow(chain))continue;
   const model=info.models.find(m=>m.id===key);
-  let missing=missingFor(model,part);
-  if(part==="engine"&&!wholeFlow(chain)&&!model?.remoteAsr){
-   const other=[chain.asrEs,chain.asrEn].filter(Boolean).flatMap(id=>missingFor(info.models.find(m=>m.id===id),"engine"));
-   if(chain.asrEs&&chain.asrEn)missing=missing.filter(x=>x==="manifiesto");
-   missing=[...new Set([...missing,...other])];
-  }
+  const missing=part==="engine"&&!wholeFlow(chain)&&!model?.remoteAsr?recogniserMissing(chain):missingFor(model,part);
   if(!missing.length)continue;
   const clone=part==="voice"&&(model?.voice==="neutts"||model?.voice==="xtts");
   next??=clone&&model.missing_packages?.length?"clone":part;
