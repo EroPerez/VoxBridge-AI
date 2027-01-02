@@ -111,16 +111,18 @@ class Segmenter:
             return sum(active for active,_ in around),sum(energy for _,energy in around),-at
         at=min(range(first,end-(span-span//2)+1),key=loudness,default=end)
         if loudness(at)[:2]>=loudness(end-(span-span//2))[:2]:at=end  # nothing quieter
-        if 0<sum(active for active,_ in self.levels[:at])<MIN_VOICE:at=end  # too short to keep on its own
+        if not self.carried and 0<sum(active for active,_ in self.levels[:at])<MIN_VOICE:
+            at=end  # too short to keep on its own
+        accepted=self.carried or self.voiced>=MIN_VOICE  # still true for a remainder cut again
         head,self.data=self.data[:at],self.data[at:]
         levels,self.levels=self.levels[:at],self.levels[at:]
         spoken=sum(active for active,_ in levels)
         self.voiced-=spoken
         self.quiet=min(self.quiet,len(self.data))
-        self.carried=spoken>=MIN_VOICE and self.voiced>0
+        self.carried=accepted and self.voiced>0
         pause=next((i for i,(active,_) in enumerate(reversed(levels)) if active),len(levels))
         self.tail_ms=(pause+len(self.data))*20  # since the last speech that was sent
-        return b"".join(head) if spoken>=MIN_VOICE else None
+        return b"".join(head) if spoken and accepted else None
     def flush(self):
         # The rest of a cut phrase is kept however short: it may be the last word.
         data=b"".join(self.data) if self.voiced>=(1 if self.carried else MIN_VOICE) else None

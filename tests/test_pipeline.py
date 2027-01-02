@@ -66,6 +66,12 @@ class PipelineTests(unittest.TestCase):
         for i in range(19):self.assertIsNone(s.feed(silence if 7<=i<12 else voiced))
         head=s.feed(voiced)
         self.assertEqual((head+(s.flush() or b"")).count(voiced),15)
+    def test_carried_remainder_survives_reaching_the_limit_again(self):
+        voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
+        s=Segmenter(max_frames=20)
+        frames=[voiced]*8+[silence]*5+[voiced]*7+[silence]*40
+        heard=[s.feed(frame) for frame in frames]+[s.flush()]
+        self.assertEqual(b"".join(filter(None,heard)).count(voiced),15)
     def test_invalid_segment_length_rejected(self):
         for bad in (7,401,"x"):
             with self.assertRaises(ValueError):Segmenter(max_frames=bad)
