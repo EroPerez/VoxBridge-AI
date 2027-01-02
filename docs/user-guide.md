@@ -101,7 +101,9 @@ This applies to desktop live sessions. The mobile client segments on the phone.
 ## Parakeet recogniser (experimental)
 
 A profile can transcribe with NVIDIA Parakeet TDT 0.6b v3 (int8 ONNX, CC-BY-4.0) in
-place of Whisper. It is not part of the locked dependencies or the model installer:
+place of Whisper. It is not part of the locked dependencies or the model installer.
+Install the base model bundle first if you use it: `install_desktop.py --models` skips
+its download when `models/` already exists, and then fails verification. For v3:
 
 ```sh
 python -m pip install onnx-asr==0.14.0
