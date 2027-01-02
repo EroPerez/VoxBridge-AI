@@ -6,7 +6,7 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from voxbridge.providers import ProviderError, Whisper, load_providers
+from voxbridge.providers import ProviderError, Whisper, cuts_at_pause, load_providers
 
 try:  # before any patch.dict(sys.modules): numpy cannot be imported twice
     import numpy
@@ -23,6 +23,15 @@ class WhisperRepetitionTests(unittest.TestCase):
             [SimpleNamespace(text=" Hola.", compression_ratio=1.1),
              SimpleNamespace(text=" de la" * 80, compression_ratio=12.0)], None)
         self.assertEqual(asr.transcribe(b"\0\0" * 320, "es"), "Hola.")
+
+
+class CutAtPauseProfileTests(unittest.TestCase):
+    def test_only_a_local_parakeet_recogniser_asks_for_it(self):
+        parakeet = {"asr": {"provider": "parakeet", "model": "m"}}
+        self.assertTrue(cuts_at_pause(parakeet))
+        for other in ({}, {"asr": {"model": "m"}}, {"asr": {"provider": "hex"}}, {"asr": None},
+                      {**parakeet, "profile": "hybrid", "cloud": {"asr": True}}):
+            self.assertFalse(cuts_at_pause(other), other)
 
 
 class ParakeetProfileTests(unittest.TestCase):

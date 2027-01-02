@@ -345,7 +345,7 @@ class CutPhrasePartialTest(unittest.TestCase):
         proc.microphone_muted = False
         proc.stream_captions = True
         proc.full_since = None
-        proc.segmenters = [Segmenter(max_frames=100), Segmenter()]
+        proc.segmenters = [Segmenter(max_frames=100, cut_at_pause=True), Segmenter()]
         voiced = struct.pack("<320h", *([1000] * 320))
         for i in range(100):
             proc.accept(0, bytes(640) if 70 <= i < 80 else voiced)

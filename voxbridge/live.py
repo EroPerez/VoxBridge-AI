@@ -6,7 +6,7 @@ import re
 import struct
 import time
 from .pipeline import Route,Segmenter,process_stream,SILENCE_FRAMES,MAX_SEGMENT_FRAMES
-from .providers import Cloud,CLOUD_TIMEOUT,load_config,load_providers,ProviderError,TemporaryProviderError
+from .providers import Cloud,CLOUD_TIMEOUT,load_config,load_providers,ProviderError,TemporaryProviderError,cuts_at_pause
 from .vad import load_detectors
 
 MAX_AGE=20
@@ -139,11 +139,13 @@ class LiveProcessor:
             raise ValueError("Max segment length must be 160–8000 ms")
         self.routes=routes
         max_frames=max(1,max_segment_ms//20)
-        try:mode=load_config(config)[0].get("vad","auto")
-        except (OSError,ValueError,ProviderError):mode="auto"  # the worker reports the broken profile
+        try:profile=load_config(config)[0]
+        except (OSError,ValueError,ProviderError):profile={}  # the worker reports the broken profile
+        mode=profile.get("vad","auto")
         try:detectors,self.vad=load_detectors(mode)
         except (ValueError,RuntimeError) as exc:raise ProviderError(str(exc)) from None
-        self.segmenters=[Segmenter(threshold,silence_ms,max_frames,detector) for detector in detectors]
+        self.segmenters=[Segmenter(threshold,silence_ms,max_frames,detector,cuts_at_pause(profile))
+                         for detector in detectors]
         self.stream_captions=stream_captions
         # Partials only make sense where a route transcribes (not original/mute).
         self.streams=[r.mode not in ("original","mute") for r in routes]
@@ -200,7 +202,7 @@ class LiveProcessor:
         self.microphone_cutoff=time.monotonic()
         segmenter=self.segmenters[0]
         self.segmenters[0]=Segmenter(segmenter.threshold,segmenter.silence_frames*20,segmenter.max_frames,
-                                     segmenter.detector)
+                                     segmenter.detector,segmenter.cut_at_pause)
         self.acc[0].clear()
         self.partial_text[0]=""
         self.levels[0]=0
