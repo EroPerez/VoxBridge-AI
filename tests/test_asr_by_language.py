@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 from voxbridge import providers
 from voxbridge.model_studio import hex_preflight, inventory
-from voxbridge.providers import (PARAKEET_FILES, WHISPER_FILES, PerLanguageASR, ProviderError, asr_sections,
+from voxbridge.providers import (PARAKEET_FILES, WHISPER_FILES, PerLanguageASR, ProviderError, asr_problem, asr_sections,
                                  cuts_at_pause, load_providers, uses_asr)
 from voxbridge.studio import mobile_profile_problem
 
@@ -91,6 +93,27 @@ class AsrLoadingTests(unittest.TestCase):
         with patch("voxbridge.hex_api.Hex") as hex_engine:
             hex_preflight(cfg, self.root)
         hex_engine.assert_called_once_with({"provider": "hex"}, self.root)
+
+    def test_mobile_preflights_hex_beside_a_speech_server(self):
+        self.profile({"es": {"provider": "hex"}, "en": {"provider": "hex"}}, s2st={"url": "x"})
+        with patch("voxbridge.remote_s2s.is_external_s2s", return_value=False), \
+             patch("voxbridge.remote_s2s.s2s_problem", return_value=""), \
+             patch("voxbridge.studio.hex_preflight", side_effect=ValueError("Hex no responde")):
+            self.assertEqual(mobile_profile_problem(self.root, {"p": "configs/p.json"}, "p"), "Hex no responde")
+
+
+class StudioRequirementTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_recogniser_problems_count_as_transcription_not_voice(self):
+        source = (Path(__file__).parents[1] / "voxbridge/ui/app.js").read_text(encoding="utf-8")
+        start = source.index("function missingFor(")
+        function = source[start:source.index("\nfunction ", start + 1)]
+        asr = ["Whisper", "Parakeet", asr_problem({"asr": {"es": PARAKEET}})]
+        model = {"missing": [*asr, "en-es", "muestra de voz"]}
+        script = function + ";const m=" + json.dumps(model) + \
+            ';console.log(JSON.stringify(["engine","voice"].map(part=>missingFor(m,part))))'
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [asr, ["muestra de voz"]])
 
 
 if __name__ == "__main__":

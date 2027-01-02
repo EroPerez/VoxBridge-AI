@@ -122,6 +122,10 @@ def mobile_profile_problem(root, configs, name):
         problem = asr_problem(cfg)
         if problem:
             return problem
+        try:
+            hex_preflight(cfg, base)  # the optional recogniser may be Hex
+        except ValueError as exc:
+            return str(exc)
         for section in asr_sections(cfg).values():
             missing = missing_asr_files(section, base)
             if missing:
