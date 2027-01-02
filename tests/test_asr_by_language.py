@@ -85,7 +85,10 @@ class AsrLoadingTests(unittest.TestCase):
             (self.root / "models" / folder).mkdir(parents=True)
             for name in files:
                 (self.root / "models" / folder / name).write_bytes(b"x")
-        self.assertNotIn("Parakeet", inventory(self.root, configs)[0]["missing"])
+        with patch("voxbridge.model_studio.find_spec", return_value=object()):  # onnx-asr installed
+            self.assertNotIn("Parakeet", inventory(self.root, configs)[0]["missing"])
+        with patch("voxbridge.model_studio.find_spec", return_value=None):  # files alone are not enough
+            self.assertIn("Parakeet", inventory(self.root, configs)[0]["missing"])
         self.assertIn("Whisper o Hex", mobile_profile_problem(self.root, configs, "p"))
 
     def test_hex_for_one_language_is_preflighted(self):
