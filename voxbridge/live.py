@@ -144,8 +144,9 @@ class LiveProcessor:
         mode=profile.get("vad","auto")
         try:detectors,self.vad=load_detectors(mode)
         except (ValueError,RuntimeError) as exc:raise ProviderError(str(exc)) from None
-        self.segmenters=[Segmenter(threshold,silence_ms,max_frames,detector,cuts_at_pause(profile))
-                         for detector in detectors]
+        # Each channel has its own spoken language, so possibly its own recogniser.
+        self.segmenters=[Segmenter(threshold,silence_ms,max_frames,detector,cuts_at_pause(profile,route.source))
+                         for route,detector in zip(routes,detectors)]
         self.stream_captions=stream_captions
         # Partials only make sense where a route transcribes (not original/mute).
         self.streams=[r.mode not in ("original","mute") for r in routes]

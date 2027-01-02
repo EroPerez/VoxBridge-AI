@@ -1,0 +1,97 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from voxbridge import providers
+from voxbridge.model_studio import hex_preflight, inventory
+from voxbridge.providers import (PARAKEET_FILES, WHISPER_FILES, PerLanguageASR, ProviderError, asr_sections,
+                                 cuts_at_pause, load_providers, uses_asr)
+from voxbridge.studio import mobile_profile_problem
+
+PARAKEET = {"provider": "parakeet", "model": "../models/parakeet"}
+WHISPER = {"model": "../models/whisper-base"}
+BOTH = {"es": PARAKEET, "en": WHISPER}
+
+
+class AsrSectionTests(unittest.TestCase):
+    def test_single_and_per_language_shapes(self):
+        self.assertEqual(asr_sections({"asr": WHISPER}), {None: WHISPER})
+        self.assertEqual(asr_sections({"asr": BOTH}), BOTH)
+        self.assertEqual(asr_sections({}), {})
+        self.assertTrue(uses_asr({"asr": BOTH}, "parakeet"))
+        self.assertTrue(uses_asr({"asr": BOTH}, "whisper"))
+        self.assertFalse(uses_asr({"asr": BOTH}, "hex"))
+
+    def test_the_pause_cut_follows_the_spoken_language(self):
+        self.assertTrue(cuts_at_pause({"asr": BOTH}, "es"))
+        self.assertFalse(cuts_at_pause({"asr": BOTH}, "en"))
+        self.assertFalse(cuts_at_pause({"asr": BOTH}))
+
+
+class AsrLoadingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "configs").mkdir()
+
+    def profile(self, asr, **extra):
+        path = self.root / "configs/p.json"
+        path.write_text(json.dumps({"asr": asr, **extra}))
+        return path
+
+    def engines(self):
+        return (patch.object(providers, "Parakeet", side_effect=lambda *a: Mock(**{"transcribe.return_value": "hola"})),
+                patch.object(providers, "Whisper", side_effect=lambda *a: Mock(**{"transcribe.return_value": "hello"})))
+
+    def test_each_language_reaches_its_own_recogniser(self):
+        parakeet, whisper = self.engines()
+        with parakeet, whisper:
+            asr = load_providers(self.profile(BOTH), needs=("asr",)).asr
+        self.assertIsInstance(asr, PerLanguageASR)
+        self.assertEqual((asr.transcribe(b"", "es"), asr.transcribe(b"", "en")), ("hola", "hello"))
+        with self.assertRaises(ProviderError):
+            asr.transcribe(b"", "fr")
+
+    def test_identical_sections_load_one_model(self):
+        parakeet, whisper = self.engines()
+        with parakeet, whisper as loader:
+            load_providers(self.profile({"es": WHISPER, "en": dict(WHISPER)}), needs=("asr",))
+        self.assertEqual(loader.call_count, 1)
+
+    def test_a_single_section_is_loaded_as_before(self):
+        parakeet, whisper = self.engines()
+        with parakeet, whisper:
+            asr = load_providers(self.profile(WHISPER), needs=("asr",)).asr
+        self.assertNotIsInstance(asr, PerLanguageASR)
+
+    def test_incomplete_or_mixed_shapes_fail(self):
+        for bad in ({"es": PARAKEET}, {**BOTH, "model": "x"}, {"es": PARAKEET, "en": {}}, {"es": PARAKEET, "en": "x"}):
+            with self.assertRaisesRegex(ProviderError, "asr.es"):
+                load_providers(self.profile(bad), needs=("asr",))
+
+    def test_model_studio_and_mobile_checks_read_both_sections(self):
+        self.profile(BOTH)
+        configs = {"p": "configs/p.json"}
+        entry = inventory(self.root, configs)[0]
+        self.assertEqual(entry["engine"], "ES: Parakeet v3 / EN: Faster Whisper · base")
+        self.assertIn("Parakeet", entry["missing"])
+        self.assertIn("Whisper", entry["missing"])
+        for folder, files in (("parakeet", PARAKEET_FILES), ("whisper-base", WHISPER_FILES)):
+            (self.root / "models" / folder).mkdir(parents=True)
+            for name in files:
+                (self.root / "models" / folder / name).write_bytes(b"x")
+        self.assertNotIn("Parakeet", inventory(self.root, configs)[0]["missing"])
+        self.assertIn("Whisper o Hex", mobile_profile_problem(self.root, configs, "p"))
+
+    def test_hex_for_one_language_is_preflighted(self):
+        cfg = {"asr": {"es": {"provider": "hex"}, "en": WHISPER}}
+        with patch("voxbridge.hex_api.Hex") as hex_engine:
+            hex_preflight(cfg, self.root)
+        hex_engine.assert_called_once_with({"provider": "hex"}, self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()
