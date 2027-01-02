@@ -76,6 +76,7 @@ class Segmenter:
         self.data=[]
         self.levels=[]  # (is speech, energy) of each frame in data
         self.voiced=self.quiet=0
+        self.carried=False  # data is the rest of a phrase that was cut
         self.tail_ms=0
         self.detector=detector
         if detector is not None:detector.reset()
@@ -110,17 +111,22 @@ class Segmenter:
             return sum(active for active,_ in around),sum(energy for _,energy in around),-at
         at=min(range(first,end-(span-span//2)+1),key=loudness,default=end)
         if loudness(at)[:2]>=loudness(end-(span-span//2))[:2]:at=end  # nothing quieter
+        if 0<sum(active for active,_ in self.levels[:at])<MIN_VOICE:at=end  # too short to keep on its own
         head,self.data=self.data[:at],self.data[at:]
         levels,self.levels=self.levels[:at],self.levels[at:]
         spoken=sum(active for active,_ in levels)
         self.voiced-=spoken
         self.quiet=min(self.quiet,len(self.data))
-        self.tail_ms=len(self.data)*20
+        self.carried=spoken>=MIN_VOICE and self.voiced>0
+        pause=next((i for i,(active,_) in enumerate(reversed(levels)) if active),len(levels))
+        self.tail_ms=(pause+len(self.data))*20  # since the last speech that was sent
         return b"".join(head) if spoken>=MIN_VOICE else None
     def flush(self):
-        data=b"".join(self.data) if self.voiced>=MIN_VOICE else None
+        # The rest of a cut phrase is kept however short: it may be the last word.
+        data=b"".join(self.data) if self.voiced>=(1 if self.carried else MIN_VOICE) else None
         self.tail_ms=self.quiet*20
         self.data.clear();self.levels.clear();self.pre.clear();self.voiced=self.quiet=0
+        self.carried=False
         return data
 
 def _speech_server(providers,pcm,route,metrics):
