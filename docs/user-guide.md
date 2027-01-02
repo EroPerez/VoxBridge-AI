@@ -127,8 +127,12 @@ Spanish and Whisper for English:
 
 Both `es` and `en` are required. Each channel uses the recogniser of the language it
 listens to, including whether long phrases are cut at a pause. Identical sections
-load one model; different ones are both held in memory. Set this in the profile
-file: Studio has no selector for it.
+load one model; different ones are both held in memory.
+
+In Studio, **Modelos → Transcripción → Reconocedor por idioma** makes the same choice
+for each use (calls, media, files) without editing a profile; `parakeet.example` is the
+ready-made Parakeet entry. A mobile client uses its profile file, not this selector,
+and does not support Parakeet: it accepts only local Whisper or Hex.
 
 To compare recognisers on your own recordings, cut into phrases as live mode does:
 

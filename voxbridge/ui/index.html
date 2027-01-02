@@ -195,6 +195,14 @@
   </div>
   <h4 id="stage-heading"></h4>
   <div id="model-cards"></div>
+  <div id="asr-languages" role="group" aria-labelledby="asr-languages-title" hidden>
+   <h4 id="asr-languages-title">Reconocedor por idioma</h4>
+   <label for="asr-es">Cuando se habla en español</label>
+   <select id="asr-es"></select>
+   <label for="asr-en">Cuando se habla en inglés</label>
+   <select id="asr-en"></select>
+   <p class="help">Usar dos reconocedores distintos carga ambos modelos en memoria. No se aplica a la inferencia desde el móvil.</p>
+  </div>
   <div id="hex-tools">
    <div class="hex-models-head"><h4 id="hex-models-title">Modelos de Hex</h4>
     <button id="discover-hex" class="secondary">Consultar modelos de Hex</button>

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from voxbridge import providers
-from voxbridge.model_studio import hex_preflight, inventory
+from voxbridge.model_studio import compose, hex_preflight, inventory, preferences
 from voxbridge.providers import (PARAKEET_FILES, WHISPER_FILES, PerLanguageASR, ProviderError, asr_problem, asr_sections,
                                  cuts_at_pause, load_providers, uses_asr)
 from voxbridge.studio import mobile_profile_problem
@@ -85,7 +85,10 @@ class AsrLoadingTests(unittest.TestCase):
             (self.root / "models" / folder).mkdir(parents=True)
             for name in files:
                 (self.root / "models" / folder / name).write_bytes(b"x")
-        self.assertNotIn("Parakeet", inventory(self.root, configs)[0]["missing"])
+        with patch("voxbridge.model_studio.find_spec", return_value=object()):  # onnx-asr installed
+            self.assertNotIn("Parakeet", inventory(self.root, configs)[0]["missing"])
+        with patch("voxbridge.model_studio.find_spec", return_value=None):  # files alone are not enough
+            self.assertIn("Parakeet", inventory(self.root, configs)[0]["missing"])
         self.assertIn("Whisper o Hex", mobile_profile_problem(self.root, configs, "p"))
 
     def test_hex_for_one_language_is_preflighted(self):
@@ -102,6 +105,52 @@ class AsrLoadingTests(unittest.TestCase):
             self.assertEqual(mobile_profile_problem(self.root, {"p": "configs/p.json"}, "p"), "Hex no responde")
 
 
+class StudioSelectionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "configs").mkdir()
+        common = {"profile": "local", "translation": {"es-en": {"model": "m"}}, "tts": {"provider": "piper"}}
+        profiles = {"base": {"asr": WHISPER}, "parakeet": {"asr": PARAKEET}, "none": {}}
+        for name, extra in profiles.items():
+            (self.root / "configs" / (name + ".json")).write_text(json.dumps({**common, **extra}))
+        self.configs = {name: "configs/" + name + ".json" for name in profiles}
+
+    def compose(self, **picks):
+        return compose(self.root, self.configs, {"config": "base", **picks})["asr"]
+
+    def test_a_pick_applies_to_its_language_only(self):
+        self.assertEqual(self.compose(asrEs="parakeet"), BOTH)
+        self.assertEqual(self.compose(asrEs="", asrEn=""), WHISPER)
+        self.assertEqual(self.compose(asrEs="parakeet", asrEn="parakeet"), PARAKEET)
+
+    def test_unknown_or_recogniser_less_picks_fail(self):
+        for pick in ("missing", "none"):
+            with self.assertRaises(ValueError):
+                self.compose(asrEn=pick)
+
+    def test_picking_parakeet_adds_no_bundle_manifest(self):
+        for name in ("base", "parakeet"):
+            path = self.root / "configs" / (name + ".json")
+            cfg = json.loads(path.read_text())
+            if name == "parakeet":
+                path.write_text(json.dumps({**cfg, "manifest": "m.json"}))
+        composed = compose(self.root, self.configs, {"config": "base", "asrEs": "parakeet"})
+        self.assertNotIn("manifest", composed)
+        self.assertEqual(compose(self.root, self.configs, {"config": "parakeet"})["manifest"], "m.json")
+        entry = next(m for m in inventory(self.root, self.configs) if m["id"] == "parakeet")
+        self.assertIn("manifiesto", entry["missing"])
+        self.assertEqual({k: v["manifest"] for k, v in entry["asr"].items()}, {"es": False, "en": False})
+
+    def test_the_picks_are_saved_with_the_other_preferences(self):
+        saved = {"call": "base", "callAsrEs": "parakeet"}
+        preferences(self.root, self.configs, saved)
+        self.assertEqual(preferences(self.root, self.configs), saved)
+        with self.assertRaises(ValueError):
+            preferences(self.root, self.configs, {"callAsrEn": "missing"})
+
+
 class StudioRequirementTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_recogniser_problems_count_as_transcription_not_voice(self):
@@ -114,6 +163,22 @@ class StudioRequirementTests(unittest.TestCase):
             ';console.log(JSON.stringify(["engine","voice"].map(part=>missingFor(m,part))))'
         out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out), [asr, ["muestra de voz"]])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_only_the_recognisers_in_use_are_required(self):
+        source = (Path(__file__).parents[1] / "voxbridge/ui/app.js").read_text(encoding="utf-8")
+        functions = ""
+        for name in ("missingFor", "recogniserMissing"):
+            start = source.index("function " + name + "(")
+            functions += source[start:source.index("\nfunction ", start + 1)] + "\n"
+        ready, absent = {"missing": "", "manifest": False}, {"missing": "Parakeet", "manifest": False}
+        models = [{"id": "base", "missing": ["Parakeet"], "asr": {"es": absent, "en": ready}},
+                  {"id": "tiny", "missing": [], "asr": {"es": ready, "en": ready}}]
+        chains = [{"config": "base"}, {"config": "base", "asrEs": "tiny"}, {"config": "base", "asrEn": "tiny"}]
+        script = functions + "const info={models:" + json.dumps(models) + "};console.log(JSON.stringify(" \
+            + json.dumps(chains) + ".map(recogniserMissing)))"
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [["Parakeet"], [], ["Parakeet"]])
 
 
 if __name__ == "__main__":

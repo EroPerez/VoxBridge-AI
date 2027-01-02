@@ -668,7 +668,7 @@ class Session:
             self.levels = None
             self.last_contact = time.monotonic()
             try:
-                if action != "hex" and ("translation" in data or "voice" in data):
+                if action != "hex" and any(key in data for key in ("translation", "voice", "asrEs", "asrEn")):
                     snapshot = compose(ROOT, CONFIGS, data)
                     if snapshot.get("profile") == "hybrid" and data.get("cloud") is not True:
                         raise ValueError("Explicit cloud permission required")
@@ -1086,6 +1086,7 @@ class Server(ThreadingHTTPServer):
         context = dict(operation=action, component=component)
         if action == "benchmark":
             selection = {k: data.get(k, "installed.example") for k in ("config", "translation", "voice")}
+            selection.update({k: data[k] for k in ("asrEs", "asrEn") if data.get(k)})
             cfg = compose(ROOT, CONFIGS, selection)
             if (cfg.get("profile") != "local" or cfg.get("tts", {}).get("provider") != "piper"
                     or any(section.get("provider", "whisper") != "whisper"

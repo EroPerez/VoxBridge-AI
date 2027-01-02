@@ -1,4 +1,5 @@
 """Non-secret Studio preferences and local model inventory."""
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -44,7 +45,8 @@ def valid(key, value, configs):
         return value in ("compact", "comfortable")
     if key == "theme":
         return value in ("dark", "light", "system")
-    if key in {use + field for use in ("call", "listen", "file") for field in ("", "Translation", "Voice")}:
+    if key in {use + field for use in ("call", "listen", "file")
+               for field in ("", "Translation", "Voice", "AsrEs", "AsrEn")}:
         return value in configs
     return key in ("callPreset", "listenPreset", "filePreset") and value in PRESETS
 
@@ -56,7 +58,7 @@ def practice_voices(root, configs, platform):
         cfg, base = load_config(root / path)
         if cfg.get("profile", "local") != "local":
             continue
-        if name in ("whisper-tiny.example", "whisper-small.example"):
+        if name in ("whisper-tiny.example", "whisper-small.example", "parakeet.example"):
             continue  # These packaged variants only change recognition.
         spec = cfg.get("tts", {})
         provider = spec.get("provider", "piper")
@@ -137,6 +139,9 @@ def inventory(root, configs):
         sections = asr_sections(cfg)
         hex_engine = uses_asr(cfg, "hex")
         missing = [asr_problem(cfg)] if asr_problem(cfg) else []
+        manifest_missing = bool(cfg.get("manifest")) and not (base / cfg["manifest"]).is_file()
+        # What each language needs from this profile's recogniser, for picks in Studio.
+        recognisers = {}
         if cloud.get("asr"):
             engine = cloud.get("asr_model", "Cloud")
         elif server is not None and "asr" not in cfg:
@@ -147,10 +152,15 @@ def inventory(root, configs):
                 label = asr_label(section, base)
                 labels.append(label if language is None else language.upper() + ": " + label)
                 problem = missing_asr_files(section, base)
+                if section.get("provider") == "parakeet" and not find_spec("onnx_asr"):
+                    problem = "Parakeet"  # optional engine: its package is not installed
                 if problem and problem not in missing:
                     missing.append(problem)
+                needs_manifest = manifest_missing and section.get("provider") != "parakeet"
+                for spoken in ("es", "en") if language is None else (language,):
+                    recognisers[spoken] = dict(missing=problem, manifest=needs_manifest)
             engine = " / ".join(labels)
-        if cfg.get("manifest") and not (base / cfg["manifest"]).is_file():
+        if manifest_missing:
             missing.append("manifiesto")
         if not cloud.get("translation"):
             for pair, spec in cfg.get("translation", {}).items():
@@ -166,9 +176,10 @@ def inventory(root, configs):
             problem = s2s_problem(server)
             if problem:
                 missing.append(problem)
-        result.append(dict(s2st=server is not None, id=name, engine=engine, hex=hex_engine, missing=missing, missing_packages=packages,
+        result.append(dict(s2st=server is not None, id=name, engine=engine, asr=recognisers, hex=hex_engine, missing=missing, missing_packages=packages,
                            hybrid=cfg.get("profile") == "hybrid", voice=kind,
                            remoteAsr=cloud.get("asr") is True,
+                           localAsr=server is None and cloud.get("asr") is not True and bool(asr_sections(cfg)),
                            remoteVoice=is_external(voice) or is_external_s2s(server),
                            remoteTranslation=cloud.get("translation") is True,
                            translation="Incluida en S2ST" if server is not None else
@@ -429,6 +440,39 @@ def compose(root, configs, data):
         return whole  # one model covers every stage: the other selectors do not apply
     if any("s2st" in load_config(root / configs[n])[0] for n in names[1:]):
         raise ValueError("Un perfil de voz a voz se elige como motor, no como traducción o voz")
+    result = compose_stages(root, configs, names)
+    picks = {language: data.get(key) for language, key in (("es", "asrEs"), ("en", "asrEn")) if data.get(key)}
+    if not picks or (result.get("cloud") or {}).get("asr") is True:
+        return result  # cloud transcription takes the place of any local recogniser
+    return with_recognisers(root, configs, result, names[0], picks)
+
+
+def with_recognisers(root, configs, result, engine, picks):
+    """Give each language the recogniser of the profile picked for it (the engine's otherwise)."""
+    sections = {}
+    for language in ("es", "en"):
+        name = picks.get(language, engine)
+        if not isinstance(name, str) or name not in configs:
+            raise ValueError("Selecciona perfiles válidos")
+        cfg, base = load_config(root / configs[name])
+        cloud = cfg.get("cloud", {}) if cfg.get("profile") == "hybrid" else {}
+        found = asr_sections(cfg)
+        section = found.get(None) or found.get(language)
+        if not section or cloud.get("asr") is True or "s2st" in cfg:
+            raise ValueError("El perfil elegido no incluye reconocimiento local para " + language.upper())
+        if base != (root / "configs").resolve():
+            raise ValueError("Las etapas deben compartir la carpeta de configuración")
+        # Parakeet is installed outside the model bundle, so picking it must not
+        # make a setup without a bundle manifest start requiring one.
+        if language in picks and cfg.get("manifest") and section.get("provider") != "parakeet":
+            if result.setdefault("manifest", cfg["manifest"]) != cfg["manifest"]:
+                raise ValueError("Los manifiestos de los motores son incompatibles")
+        sections[language] = section
+    result["asr"] = sections["es"] if sections["es"] == sections["en"] else sections
+    return result
+
+
+def compose_stages(root, configs, names):
     if len(set(names)) == 1:
         return load_config(root / configs[names[0]])[0]
     result = {"profile": "local"}
