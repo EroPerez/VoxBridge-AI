@@ -850,7 +850,7 @@ function renderModels(){
   if(stage==="phoneme")return m.voice==="phoneme";
   if(m.voice==="phoneme"||stage==="server")return false;
   if(m.s2st&&stage!=="engine")return false;
-  if(m.id==="parakeet.example"&&stage!=="engine"&&m.id!==chain[key])return false;
+  if(m.id.startsWith("parakeet")&&m.id.endsWith(".example")&&stage!=="engine"&&m.id!==chain[key])return false;
   if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
   if(m.id===chain[key] && key!=="voice")return true;
   if(stage==="clone")return (m.voice==="neutts"||m.voice==="xtts");
@@ -2083,7 +2083,7 @@ $("signaling-ca-qr").onclick=async()=>{
  }catch(e){img.hidden=true;status.textContent=e.message||"No se pudo generar el código QR.";}
 };
 const profileNames={
- "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small","parakeet.example":"Parakeet v3",
+ "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small","parakeet.example":"Parakeet v3","parakeet-ultra.example":"Parakeet Ultra",
  "installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex",
  "voice-vault.example":"Muestra cifrada","voice-clone.example":"Muestra local",
  "local.example":"Perfil local","flite-en":"Inglés integrado"
