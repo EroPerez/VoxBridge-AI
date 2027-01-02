@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from voxbridge import providers
-from voxbridge.model_studio import hex_preflight, inventory
+from voxbridge.model_studio import compose, hex_preflight, inventory, preferences
 from voxbridge.providers import (PARAKEET_FILES, WHISPER_FILES, PerLanguageASR, ProviderError, asr_problem, asr_sections,
                                  cuts_at_pause, load_providers, uses_asr)
 from voxbridge.studio import mobile_profile_problem
@@ -100,6 +100,39 @@ class AsrLoadingTests(unittest.TestCase):
              patch("voxbridge.remote_s2s.s2s_problem", return_value=""), \
              patch("voxbridge.studio.hex_preflight", side_effect=ValueError("Hex no responde")):
             self.assertEqual(mobile_profile_problem(self.root, {"p": "configs/p.json"}, "p"), "Hex no responde")
+
+
+class StudioSelectionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "configs").mkdir()
+        common = {"profile": "local", "translation": {"es-en": {"model": "m"}}, "tts": {"provider": "piper"}}
+        profiles = {"base": {"asr": WHISPER}, "parakeet": {"asr": PARAKEET}, "none": {}}
+        for name, extra in profiles.items():
+            (self.root / "configs" / (name + ".json")).write_text(json.dumps({**common, **extra}))
+        self.configs = {name: "configs/" + name + ".json" for name in profiles}
+
+    def compose(self, **picks):
+        return compose(self.root, self.configs, {"config": "base", **picks})["asr"]
+
+    def test_a_pick_applies_to_its_language_only(self):
+        self.assertEqual(self.compose(asrEs="parakeet"), BOTH)
+        self.assertEqual(self.compose(asrEs="", asrEn=""), WHISPER)
+        self.assertEqual(self.compose(asrEs="parakeet", asrEn="parakeet"), PARAKEET)
+
+    def test_unknown_or_recogniser_less_picks_fail(self):
+        for pick in ("missing", "none"):
+            with self.assertRaises(ValueError):
+                self.compose(asrEn=pick)
+
+    def test_the_picks_are_saved_with_the_other_preferences(self):
+        saved = {"call": "base", "callAsrEs": "parakeet"}
+        preferences(self.root, self.configs, saved)
+        self.assertEqual(preferences(self.root, self.configs), saved)
+        with self.assertRaises(ValueError):
+            preferences(self.root, self.configs, {"callAsrEn": "missing"})
 
 
 class StudioRequirementTests(unittest.TestCase):

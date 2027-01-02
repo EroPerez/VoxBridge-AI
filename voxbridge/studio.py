@@ -1086,6 +1086,7 @@ class Server(ThreadingHTTPServer):
         context = dict(operation=action, component=component)
         if action == "benchmark":
             selection = {k: data.get(k, "installed.example") for k in ("config", "translation", "voice")}
+            selection.update({k: data[k] for k in ("asrEs", "asrEn") if data.get(k)})
             cfg = compose(ROOT, CONFIGS, selection)
             if (cfg.get("profile") != "local" or cfg.get("tts", {}).get("provider") != "piper"
                     or any(section.get("provider", "whisper") != "whisper"

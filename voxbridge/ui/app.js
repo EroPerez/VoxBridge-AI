@@ -36,7 +36,8 @@ document.querySelectorAll(".nav").forEach(button=>button.addEventListener("click
 function value(id){return $(id).value;}
 function stagesFor(use){
  const config=prefs[use]||value("config");
- return {config,translation:prefs[use+"Translation"]||config,voice:prefs[use+"Voice"]||config};
+ return {config,translation:prefs[use+"Translation"]||config,voice:prefs[use+"Voice"]||config,
+  asrEs:prefs[use+"AsrEs"]||"",asrEn:prefs[use+"AsrEn"]||""};
 }
 function settings(use=value("session-mode")){return {...stagesFor(use),preset:prefs[use+"Preset"]||"balanced",mine:value("mine"),theirs:value("theirs"),cloud:$("cloud").checked,strict:$("strict").checked};}
 function wholeFlow(data){return info.models.find(m=>m.id===data.config&&m.s2st);}
@@ -89,7 +90,10 @@ function engineRows(data){
  const whole=wholeFlow(data);
  if(whole)return [["Voz a voz",profileName(whole.id),whole.remoteVoice]];
  const asr=find(data.config),mt=find(data.translation),tts=find(data.voice);
- return [["Transcripción",asr?.remoteAsr&&prefs.cloud?.asr_model||asr?.engine||data.config,asr?.remoteAsr],
+ const picked=!asr?.remoteAsr&&(data.asrEs||data.asrEn);
+ const recogniser=id=>find(id||data.config)?.engine||id||data.config;
+ return [["Transcripción",picked?"ES: "+recogniser(data.asrEs)+" / EN: "+recogniser(data.asrEn):
+          asr?.remoteAsr&&prefs.cloud?.asr_model||asr?.engine||data.config,asr?.remoteAsr],
          ["Traducción",mt?.remoteTranslation&&prefs.cloud?.translation_model||mt?.translation||data.translation,mt?.remoteTranslation],
          ["Voz",tts?.voice==="remote"?profileName(tts.id):(tts?.voice||data.voice).toUpperCase(),!!tts?.remoteVoice]];
 }
@@ -772,7 +776,9 @@ function benchmarkState(){
  if(!asr||!mt||!tts||asr.hex||usesCloud(data)||tts.voice!=="piper")
   return "Solo para Whisper, OPUS-MT y Piper locales. No se probará otro perfil.";
  if($("strict").checked)return "Prueba no disponible con aislamiento de red estricto.";
- if(missingFor(asr,"engine").length||missingFor(mt,"translation").length||missingFor(tts,"voice").length)
+ if([data.asrEs,data.asrEn].some(id=>id&&(find(id)?.engine||"").indexOf("Faster Whisper")!==0))
+  return "Solo para Whisper, OPUS-MT y Piper locales. No se probará otro perfil.";
+ if([data.asrEs,data.asrEn].some(id=>id&&missingFor(find(id),"engine").length)||missingFor(asr,"engine").length||missingFor(mt,"translation").length||missingFor(tts,"voice").length)
   return "Completa las descargas indicadas antes de probar.";
  return "";
 }
@@ -794,6 +800,24 @@ function iconFor(part,remote,hex){
   phoneme:"M4 12h3l2-7 3 14 2-7h3M17 5v14"};
  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[remote?"cloud":hex?"hex":part]+'"/></svg>';
 }
+function renderRecognisers(use,chain){
+ const engine=info.models.find(m=>m.id===chain.config);
+ $("asr-languages").hidden=stage!=="engine"||!engine?.localAsr;
+ for(const [id,key,suffix] of [["asr-es","asrEs","AsrEs"],["asr-en","asrEn","AsrEn"]]){
+  const select=$(id);
+  // One entry per recogniser: many profiles share one. The saved pick always stays.
+  const options=new Map();
+  for(const m of info.models)if(m.localAsr&&(m.id===chain[key]||!options.has(m.engine)))options.set(m.engine,m);
+  select.replaceChildren(new Option("El del perfil elegido",""),...[...options.values()].map(m=>
+   new Option(m.engine+(missingFor(m,"engine").length?" (sin instalar)":""),m.id)));
+  select.value=chain[key];
+  select.disabled=sessionBusy;
+  select.onchange=()=>{
+   if(select.value)prefs[use+suffix]=select.value;else delete prefs[use+suffix];
+   renderModels();savePreferences();
+  };
+ }
+}
 function renderModels(){
  refreshChecks();
  if(lastTest&&$("job-message").textContent==="Prueba superada"&&!testMatches())$("job-message").textContent="";
@@ -813,6 +837,7 @@ function renderModels(){
  document.querySelectorAll("[data-stage]").forEach(b=>b.setAttribute("aria-pressed",stage===b.dataset.stage));
  $("stage-heading").textContent=({engine:"Reconocimiento de voz",translation:"Traducción",voice:"Síntesis de voz",clone:"Clonación de voz",phoneme:"Modelo fonético",server:"Modelos en servidor"})[stage];
  $("hex-tools").hidden=stage!=="engine";
+ renderRecognisers(use,chain);
  $("clone-tools").hidden=stage!=="clone";
  if(stage==="clone") refreshClone();
  $("remote-tools").hidden=stage!=="server";
@@ -823,6 +848,7 @@ function renderModels(){
   if(stage==="phoneme")return m.voice==="phoneme";
   if(m.voice==="phoneme"||stage==="server")return false;
   if(m.s2st&&stage!=="engine")return false;
+  if(m.id==="parakeet.example"&&stage!=="engine"&&m.id!==chain[key])return false;
   if(stage!=="engine"&&m.id.startsWith("whisper-")&&m.id!==chain[key])return false;
   if(m.id===chain[key] && key!=="voice")return true;
   if(stage==="clone")return (m.voice==="neutts"||m.voice==="xtts");
@@ -876,6 +902,7 @@ function renderModels(){
     prefs[use+"Translation"]=keep(chain.translation);
     prefs[use+"Voice"]=keep(chain.voice);
     prefs[use]=m.id;
+    if(m.s2st){delete prefs[use+"AsrEs"];delete prefs[use+"AsrEn"];}
     if(use===value("session-mode"))$("config").value=m.id;
    }else prefs[use+(key==="translation"?"Translation":"Voice")]=m.id;
    renderModels();savePreferences();
@@ -887,7 +914,7 @@ function renderModels(){
 document.querySelectorAll(".theme-switch button,.look-options button[data-theme]").forEach(button=>button.onclick=()=>{prefs.theme=button.dataset.theme;applyTheme();syncTheme();savePreferences();});
 $("model-use").onchange=renderModels;
 $("config").onchange=()=>{const use=value("session-mode");prefs[use]=value("config");
- delete prefs[use+"Translation"];delete prefs[use+"Voice"];syncProfile();savePreferences();};
+ for(const suffix of ["Translation","Voice","AsrEs","AsrEn"])delete prefs[use+suffix];syncProfile();savePreferences();};
 document.querySelectorAll("[data-stage]").forEach(b=>b.onclick=()=>{stage=b.dataset.stage;renderModels();});
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
  prefs[value("model-use")+"Preset"]=b.dataset.preset;renderModels();savePreferences();
@@ -944,7 +971,7 @@ async function reloadProfiles(removed){
     const fallback=info.configs.includes("installed.example")?"installed.example":value("config");
     for(const use of ["call","listen","file"]){
       if(prefs[use]===removed)prefs[use]=fallback;
-      for(const suffix of ["Translation","Voice"]){
+      for(const suffix of ["Translation","Voice","AsrEs","AsrEn"]){
         const key=use+suffix;
         if(prefs[key]===removed)delete prefs[key];
       }
@@ -986,7 +1013,7 @@ function fillServer(profile){
 function useServer(profile){
  const use=value("model-use");
  if(profile.kind==="s2st"){
-  prefs[use]=profile.id;delete prefs[use+"Translation"];delete prefs[use+"Voice"];
+  prefs[use]=profile.id;for(const suffix of ["Translation","Voice","AsrEs","AsrEn"])delete prefs[use+suffix];
   if(use===value("session-mode"))$("config").value=profile.id;
  }else{
   if(info.models.find(m=>m.id===prefs[use])?.s2st){
@@ -2054,7 +2081,7 @@ $("signaling-ca-qr").onclick=async()=>{
  }catch(e){img.hidden=true;status.textContent=e.message||"No se pudo generar el código QR.";}
 };
 const profileNames={
- "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small",
+ "whisper-tiny.example":"Whisper Tiny","whisper-small.example":"Whisper Small","parakeet.example":"Parakeet v3",
  "installed.example":"Paquete instalado","cloud.example":"Servicio externo","hex.example":"Hex",
  "voice-vault.example":"Muestra cifrada","voice-clone.example":"Muestra local",
  "local.example":"Perfil local","flite-en":"Inglés integrado"
@@ -2102,7 +2129,12 @@ function checkProfile(id,use){
   if(id==="live-check"&&!stageNeeded(use,part))continue;
   if(part!=="engine"&&wholeFlow(chain))continue;
   const model=info.models.find(m=>m.id===key);
-  const missing=missingFor(model,part);
+  let missing=missingFor(model,part);
+  if(part==="engine"&&!wholeFlow(chain)&&!model?.remoteAsr){
+   const other=[chain.asrEs,chain.asrEn].filter(Boolean).flatMap(id=>missingFor(info.models.find(m=>m.id===id),"engine"));
+   if(chain.asrEs&&chain.asrEn)missing=missing.filter(x=>x==="manifiesto");
+   missing=[...new Set([...missing,...other])];
+  }
   if(!missing.length)continue;
   const clone=part==="voice"&&(model?.voice==="neutts"||model?.voice==="xtts");
   next??=clone&&model.missing_packages?.length?"clone":part;
