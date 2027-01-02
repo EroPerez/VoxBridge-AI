@@ -48,7 +48,7 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             browser = pw.chromium.launch()
-            context = browser.new_context(ignore_https_errors=True)
+            context = browser.new_context(ignore_https_errors=True, locale="es-ES")
             pc = context.new_page()
             phone = context.new_page()
             phone.set_viewport_size({"width":390, "height":844})

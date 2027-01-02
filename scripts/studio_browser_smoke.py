@@ -61,7 +61,7 @@ def main(screenshots=None):
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            desktop = browser.new_page(viewport={"width":1440,"height":920})
+            desktop = browser.new_page(viewport={"width":1440,"height":920}, locale="es-ES")
             errors = []
             desktop.on("pageerror", lambda error: errors.append(str(error)))
             url = server.origin + "/#" + server.token
@@ -315,7 +315,7 @@ def main(screenshots=None):
             assert desktop.locator("#settings").is_visible()
             desktop.locator('[data-tab="live"]').click()
             assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            mobile = browser.new_page(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
+            mobile = browser.new_page(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True, locale="es-ES")
             mobile.goto(url)
             wait_for(mobile, "document.querySelector('#platform').textContent !== 'Local'")
             assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
