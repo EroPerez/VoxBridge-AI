@@ -216,6 +216,9 @@ class LiveProcessor:
             if segment:
                 now=time.monotonic()
                 self.acc[ch].clear()
+                if self.stream_captions and self.streams[ch]:
+                    # A cut phrase leaves its last words in the segmenter.
+                    self.acc[ch].extend(b"".join(getattr(self.segmenters[ch],"data",())))
                 self.next_partial[ch]=now
                 try:
                     tail_ms=getattr(self.segmenters[ch],"tail_ms",0)

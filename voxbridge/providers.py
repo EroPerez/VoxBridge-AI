@@ -143,7 +143,9 @@ class Whisper:
         samples=np.frombuffer(pcm,dtype="<i2").astype(np.float32)/32768
         segments,info=self.model.transcribe(samples,language=language,beam_size=decoding_beams()[0],
             condition_on_previous_text=False,temperature=0.0,vad_filter=False)
-        return " ".join(s.text.strip() for s in segments).strip()
+        # Greedy temperature 0 has no retry, so a short phrase can decode as one word
+        # repeated hundreds of times. Whisper's own threshold tells them apart.
+        return " ".join(s.text.strip() for s in segments if s.compression_ratio<=2.4).strip()
 
 class Parakeet:
     """NVIDIA Parakeet TDT 0.6b v3 (int8 ONNX) through the optional onnx-asr package.
