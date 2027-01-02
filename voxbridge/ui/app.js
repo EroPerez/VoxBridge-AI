@@ -2075,9 +2075,10 @@ $("hex-models").onclick=()=>openStage(value("hex-use"),"engine");
 function missingFor(model,part){
  if(!model)return ["perfil no disponible"];
  if(model.s2st)return part==="engine"?model.missing:[];
- return model.missing.filter(x=>x==="manifiesto"||(part==="engine"?x==="Whisper":
+ const asr=x=>x==="Whisper"||x==="Parakeet"||x.startsWith("Un reconocedor por idioma");
+ return model.missing.filter(x=>x==="manifiesto"||(part==="engine"?asr(x):
   part==="translation"?["en-es","es-en"].includes(x):
-  !["Whisper","en-es","es-en"].includes(x)));
+  !asr(x)&&!["en-es","es-en"].includes(x)));
 }
 function stageNeeded(use,part){
  if(use==="file")return true;

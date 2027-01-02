@@ -113,6 +113,23 @@ Then set `"asr": {"provider": "parakeet", "model": "../models/parakeet-v3"}` in 
 profile. Parakeet detects the spoken language itself, so the route language cannot be
 forced. Packaged desktop builds do not include it.
 
+### One recogniser per language
+
+`asr` may name one recogniser for each spoken language, for example Parakeet for
+Spanish and Whisper for English:
+
+```json
+"asr": {
+  "es": {"provider": "parakeet", "model": "../models/parakeet-v3"},
+  "en": {"model": "../models/whisper-base"}
+}
+```
+
+Both `es` and `en` are required. Each channel uses the recogniser of the language it
+listens to, including whether long phrases are cut at a pause. Identical sections
+load one model; different ones are both held in memory. Set this in the profile
+file: Studio has no selector for it.
+
 To compare recognisers on your own recordings, cut into phrases as live mode does:
 
 ```sh

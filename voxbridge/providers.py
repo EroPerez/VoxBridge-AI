@@ -161,7 +161,7 @@ class Parakeet:
         except ImportError:
             raise ProviderError("El reconocedor parakeet requiere el paquete 'onnx-asr' instalado en este equipo") from None
         model=local_path(cfg["model"],base,"dir")
-        for f in ("config.json","vocab.txt","encoder-model.int8.onnx","decoder_joint-model.int8.onnx"):
+        for f in PARAKEET_FILES:
             local_path(f,model)
         options=onnxruntime.SessionOptions()
         options.intra_op_num_threads=asr_threads(cfg)
@@ -610,16 +610,82 @@ def load_config(path):
     if not isinstance(data,dict):raise ProviderError("Configuration must be an object")
     return data,path.parent
 
-def cuts_at_pause(cfg):
-    """Whether long phrases should be cut at a pause for this profile's recogniser.
+ASR_LANGUAGES=("es","en")
+WHISPER_FILES=("model.bin","config.json","tokenizer.json")
+PARAKEET_FILES=("config.json","vocab.txt","encoder-model.int8.onnx","decoder_joint-model.int8.onnx")
+
+def asr_sections(cfg):
+    """The profile's recognisers as ``{language: section}``.
+
+    ``asr`` is either one section (key ``None``) or one per language, ``es`` and
+    ``en``. Invalid shapes give an empty dict; asr_problem() says why.
+    """
+    asr=cfg.get("asr")
+    if not isinstance(asr,dict) or not asr:return {}
+    if not any(language in asr for language in ASR_LANGUAGES):return {None:asr}
+    if asr_problem(cfg):return {}
+    return {language:asr[language] for language in ASR_LANGUAGES}
+
+def asr_problem(cfg):
+    asr=cfg.get("asr")
+    if not isinstance(asr,dict) or not any(language in asr for language in ASR_LANGUAGES):return ""
+    if set(asr)!=set(ASR_LANGUAGES) or not all(isinstance(asr[language],dict) and asr[language] for language in ASR_LANGUAGES):
+        return "Un reconocedor por idioma necesita exactamente las secciones asr.es y asr.en"
+    return ""
+
+def uses_asr(cfg,provider):
+    return any(section.get("provider","whisper")==provider for section in asr_sections(cfg).values())
+
+def missing_asr_files(section,base):
+    """Which local recogniser has incomplete model files ("" when none)."""
+    provider=section.get("provider","whisper")
+    files={"whisper":WHISPER_FILES,"parakeet":PARAKEET_FILES}.get(provider,())
+    model=base/section.get("model","")
+    if all((model/item).is_file() for item in files):return ""
+    return provider.capitalize()
+
+class PerLanguageASR:
+    """Sends each phrase to the recogniser configured for its spoken language."""
+    streams_audio=False
+    def __init__(self,engines):
+        self.engines=engines
+    def transcribe(self,pcm,language):
+        engine=self.engines.get(language)
+        if engine is None:raise ProviderError("No hay reconocedor configurado para el idioma "+str(language))
+        return engine.transcribe(pcm,language)
+
+def load_asr(cfg,base):
+    problem=asr_problem(cfg)
+    if problem:raise ProviderError(problem)
+    def load(asr):
+        provider=asr.get("provider","whisper")
+        if provider=="hex":
+            from .hex_api import Hex
+            return Hex(asr,base)
+        if provider=="whisper":return Whisper(asr,base)
+        if provider=="parakeet":return Parakeet(asr,base)
+        raise ProviderError("Unknown ASR provider")
+    sections=asr_sections(cfg)
+    if None in sections or not sections:return load(cfg["asr"])
+    loaded={}  # identical sections share one model in memory
+    engines={}
+    for language,section in sections.items():
+        key=json.dumps(section,sort_keys=True)
+        if key not in loaded:loaded[key]=load(section)
+        engines[language]=loaded[key]
+    return PerLanguageASR(engines)
+
+def cuts_at_pause(cfg,language=None):
+    """Whether long phrases spoken in ``language`` should be cut at a pause.
 
     Parakeet loses much accuracy on words split by the length limit. Whisper
     gains little, and the audio carried to the next phrase would only add delay.
     """
-    asr=cfg.get("asr")
     cloud=cfg.get("cloud")
     if cfg.get("profile")=="hybrid" and isinstance(cloud,dict) and cloud.get("asr") is True:return False
-    return isinstance(asr,dict) and asr.get("provider")=="parakeet"
+    sections=asr_sections(cfg)
+    asr=sections.get(None) or sections.get(language)
+    return asr is not None and asr.get("provider")=="parakeet"
 
 def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
     cfg,base=load_config(path)
@@ -654,13 +720,7 @@ def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
     if "asr" in needs:
         if cloud and cloud_cfg.get("asr") is True:result.asr=cloud
         else:
-            asr=cfg["asr"]
-            if asr.get("provider","whisper")=="hex":
-                from .hex_api import Hex
-                result.asr=Hex(asr,base)
-            elif asr.get("provider","whisper")=="whisper":result.asr=Whisper(asr,base)
-            elif asr.get("provider")=="parakeet":result.asr=Parakeet(asr,base)
-            else:raise ProviderError("Unknown ASR provider")
+            result.asr=load_asr(cfg,base)
     if "translator" in needs:
         glossaries={}
         if cfg.get("glossary"):

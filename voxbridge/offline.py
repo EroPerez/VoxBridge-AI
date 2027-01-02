@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
-from .providers import load_config,ProviderError
+from .providers import load_config,ProviderError,uses_asr
 
 from .runtime import command as child_command, data_root
 
@@ -27,7 +27,7 @@ def command(config,action,args):
     cfg,_=load_config(config)
     if cfg.get("profile","local")!="local":
         raise ProviderError("Strict offline mode requires a local profile")
-    if cfg.get("asr",{}).get("provider")=="hex":
+    if uses_asr(cfg,"hex"):
         raise ProviderError("Hex localhost is outside the isolated network namespace; use in-process ASR")
     if cfg.get("tts",{}).get("provider")=="remote" or "s2st" in cfg:
         raise ProviderError("A speech server is outside the isolated network namespace; use an in-process voice")

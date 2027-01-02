@@ -29,7 +29,7 @@ from .model_studio import (PRESETS, inventory, practice_voices, preferences, hex
 from .pipeline import Route
 from .path_picker import pick_path
 from .version import app_version
-from .providers import (load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
+from .providers import (asr_problem, asr_sections, missing_asr_files, uses_asr, load_config, text_limit, ProviderError, CLOUD_DEFAULTS, CLOUD_FIELDS,
                         CLOUD_KEY_SERVICE, cloud_api_key, cloud_key_user, cloud_config_valid, cloud_base_url,
                         hex_cli_path, missing_xtts_packages)
 from .history import HistoryStore, default_db, unlock_passphrase
@@ -119,25 +119,34 @@ def mobile_profile_problem(root, configs, name):
         from .remote_s2s import is_external_s2s, s2s_problem
         if is_external_s2s(server):
             return "El móvil solo admite un servidor de voz a voz en este equipo"
-        model = base / (cfg.get("asr") or {}).get("model", "")
-        if cfg.get("asr") and not all((model / item).is_file()
-                                      for item in ("model.bin", "config.json", "tokenizer.json")):
-            return "Falta el modelo Whisper del perfil"
-        return s2s_problem(server)
-    asr = cfg.get("asr") or {}
-    if not asr:
-        return "El perfil no incluye transcripción de voz"
-    provider = asr.get("provider", "whisper")
-    if provider == "hex":
+        problem = asr_problem(cfg)
+        if problem:
+            return problem
         try:
-            hex_preflight(cfg, base)
+            hex_preflight(cfg, base)  # the optional recogniser may be Hex
         except ValueError as exc:
             return str(exc)
-    elif provider != "whisper":
-        return "El móvil solo admite transcripción local Whisper o Hex"
-    else:
-        model = base / asr.get("model", "")
-        if not all((model / item).is_file() for item in ("model.bin", "config.json", "tokenizer.json")):
+        for section in asr_sections(cfg).values():
+            missing = missing_asr_files(section, base)
+            if missing:
+                return "Falta el modelo " + missing + " del perfil"
+        return s2s_problem(server)
+    problem = asr_problem(cfg)
+    if problem:
+        return problem
+    sections = asr_sections(cfg)
+    if not sections:
+        return "El perfil no incluye transcripción de voz"
+    for section in sections.values():
+        provider = section.get("provider", "whisper")
+        if provider == "hex":
+            try:
+                hex_preflight(cfg, base)
+            except ValueError as exc:
+                return str(exc)
+        elif provider != "whisper":
+            return "El móvil solo admite transcripción local Whisper o Hex"
+        elif missing_asr_files(section, base):
             return "Falta el modelo Whisper del perfil"
     translation = cfg.get("translation") or {}
     if not translation:
@@ -281,7 +290,7 @@ def build_command(action, data):
         raise ValueError("Select a configuration")
     path = ROOT / CONFIGS[config]
     cfg = compose(ROOT, CONFIGS, data)
-    if data.get("strict") and cfg.get("asr", {}).get("provider") == "hex":
+    if data.get("strict") and uses_asr(cfg, "hex"):
         raise ValueError("Hex requiere acceso local. Desactiva el aislamiento de red estricto o elige Whisper.")
     if data.get("strict") and (cfg.get("tts", {}).get("provider") == "remote" or "s2st" in cfg):
         raise ValueError("La voz remota usa la red. Desactiva el aislamiento de red estricto o elige una voz local.")
@@ -1079,7 +1088,8 @@ class Server(ThreadingHTTPServer):
             selection = {k: data.get(k, "installed.example") for k in ("config", "translation", "voice")}
             cfg = compose(ROOT, CONFIGS, selection)
             if (cfg.get("profile") != "local" or cfg.get("tts", {}).get("provider") != "piper"
-                    or cfg.get("asr", {}).get("provider", "whisper") != "whisper"
+                    or any(section.get("provider", "whisper") != "whisper"
+                           for section in asr_sections(cfg).values())
                     or not {"es-en", "en-es"}.issubset(cfg.get("translation", {}))):
                 raise ValueError("La prueba requiere Whisper, OPUS-MT y Piper locales en ambos idiomas.")
             if data.get("strict"):

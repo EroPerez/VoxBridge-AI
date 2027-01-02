@@ -6,7 +6,7 @@ import re
 import tempfile
 import shutil
 
-from .providers import (load_config, cloud_config_valid, missing_xtts_packages,
+from .providers import (asr_problem, asr_sections, missing_asr_files, uses_asr, load_config, cloud_config_valid, missing_xtts_packages,
                         XTTS_PACKAGES, NEUTTS_PACKAGES, NEUTTS_FILES)  # NEUTTS_FILES redefined below with model constants
 from .remote_tts import is_external, voice_problem
 from .remote_s2s import is_external_s2s, s2s_problem
@@ -115,6 +115,15 @@ def voice_requirements(voice, base):
     return missing
 
 
+def asr_label(section, base):
+    provider = section.get("provider", "whisper")
+    if provider == "hex":
+        return "Hex · modelo activo"
+    if provider == "parakeet":
+        return "Parakeet v3"
+    return "Faster Whisper · " + (base / section.get("model", "")).name.removeprefix("whisper-")
+
+
 def inventory(root, configs):
     result = []
     for name, path in sorted(configs.items()):
@@ -125,19 +134,22 @@ def inventory(root, configs):
         if not asr and not cloud.get("asr") and server is None:
             continue
         kind = voice.get("provider", "piper")
-        hex_engine = asr.get("provider") == "hex"
-        missing = []
+        sections = asr_sections(cfg)
+        hex_engine = uses_asr(cfg, "hex")
+        missing = [asr_problem(cfg)] if asr_problem(cfg) else []
         if cloud.get("asr"):
             engine = cloud.get("asr_model", "Cloud")
-        elif hex_engine:
-            engine = "Hex · modelo activo"
         elif server is not None and "asr" not in cfg:
             engine = ""
         else:
-            model = base / asr.get("model", "")
-            engine = "Faster Whisper · " + model.name.removeprefix("whisper-")
-            if not all((model / f).is_file() for f in ("model.bin", "config.json", "tokenizer.json")):
-                missing.append("Whisper")
+            labels = []
+            for language, section in sections.items():
+                label = asr_label(section, base)
+                labels.append(label if language is None else language.upper() + ": " + label)
+                problem = missing_asr_files(section, base)
+                if problem and problem not in missing:
+                    missing.append(problem)
+            engine = " / ".join(labels)
         if cfg.get("manifest") and not (base / cfg["manifest"]).is_file():
             missing.append("manifiesto")
         if not cloud.get("translation"):
@@ -391,12 +403,14 @@ def hex_catalog():
 
 def hex_preflight(cfg, base=None):
     """Fail fast, in Spanish, before a session spawns workers if Hex cannot stream."""
-    if cfg.get("asr", {}).get("provider") != "hex":
+    sections = [s for s in asr_sections(cfg).values() if s.get("provider") == "hex"]
+    if not sections:
         return
     from .hex_api import Hex
     from .providers import ProviderError
     try:
-        Hex(cfg["asr"], base or Path.cwd())
+        for section in sections:
+            Hex(section, base or Path.cwd())
     except FileNotFoundError as exc:
         raise ValueError("No se encontró la API local de Hex. Abre Hex y activa su API local.") from exc
     except ProviderError as exc:
