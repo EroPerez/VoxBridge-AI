@@ -60,7 +60,7 @@ def practice_voices(root, configs, platform):
         cfg, base = load_config(root / path)
         if cfg.get("profile", "local") != "local":
             continue
-        if name in ("whisper-tiny.example", "whisper-small.example", "parakeet.example"):
+        if name in ("whisper-tiny.example", "whisper-small.example", "parakeet.example", "parakeet-ultra.example"):
             continue  # These packaged variants only change recognition.
         spec = cfg.get("tts", {})
         provider = spec.get("provider", "piper")
@@ -124,7 +124,8 @@ def asr_label(section, base):
     if provider == "hex":
         return "Hex · modelo activo"
     if provider == "parakeet":
-        return "Parakeet v3"
+        # Same provider and file layout; the model folder says which weights these are.
+        return "Parakeet Ultra" if "ultra" in Path(section.get("model", "")).name.lower() else "Parakeet v3"
     return "Faster Whisper · " + (base / section.get("model", "")).name.removeprefix("whisper-")
 
 

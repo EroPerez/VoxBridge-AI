@@ -101,7 +101,9 @@ This applies to desktop live sessions. The mobile client segments on the phone.
 ## Parakeet recogniser (experimental)
 
 A profile can transcribe with NVIDIA Parakeet TDT 0.6b v3 (int8 ONNX, CC-BY-4.0) in
-place of Whisper. It is not part of the locked dependencies or the model installer:
+place of Whisper. It is not part of the locked dependencies or the model installer.
+Install the base model bundle first if you use it: `install_desktop.py --models` skips
+its download when `models/` already exists, and then fails verification. For v3:
 
 ```sh
 python -m pip install onnx-asr==0.14.0
@@ -112,6 +114,28 @@ hf download istupakov/parakeet-tdt-0.6b-v3-onnx config.json vocab.txt nemo128.on
 Then set `"asr": {"provider": "parakeet", "model": "../models/parakeet-v3"}` in the
 profile. Parakeet detects the spoken language itself, so the route language cannot be
 forced. Packaged desktop builds do not include it.
+
+**Parakeet Ultra** is [Moondream's post-trained v3](https://huggingface.co/moondream/parakeet-ultra)
+(CC-BY-4.0, based on NVIDIA's Parakeet). It loads the same way. The ONNX files are a
+[third-party export](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx)
+(CC-BY-4.0) that also rounds weights and disables the `<unk>` token, so the command
+pins the tested revision. The two `int8` files must end up beside the others:
+
+```sh
+hf download Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx config.json vocab.txt nemo128.onnx \
+  int8/encoder-model.int8.onnx int8/decoder_joint-model.int8.onnx \
+  --revision 1024c48eabd5238be40858ec784ddd2c67ab0a5a --local-dir models/parakeet-ultra
+mv models/parakeet-ultra/int8/*.onnx models/parakeet-ultra/
+```
+
+Use `"model": "../models/parakeet-ultra"`, or the `parakeet-ultra.example` profile.
+Keep `ultra` in the folder name: Studio uses it to tell the two apart.
+
+On read FLEURS sentences (60 Spanish and 60 English per set, x86 CPU), cut into phrases
+as in live mode, Ultra made fewer word errors than v3 (Spanish 8.0 → 5.3 % and
+8.6 → 7.6 %; English, volume-normalised, 17.9 → 12.3 % and 22.2 → 14.7 %). Uncut, they
+were close. Ultra took about 25 % longer per phrase. Microphone, macOS and Windows use
+were not measured.
 
 ### One recogniser per language
 
@@ -130,8 +154,8 @@ listens to, including whether long phrases are cut at a pause. Identical section
 load one model; different ones are both held in memory.
 
 In Studio, **Modelos → Transcripción → Reconocedor por idioma** makes the same choice
-for each use (calls, media, files) without editing a profile; `parakeet.example` is the
-ready-made Parakeet entry. A mobile client uses its profile file, not this selector,
+for each use (calls, media, files) without editing a profile; `parakeet.example` and
+`parakeet-ultra.example` are the ready-made Parakeet entries. A mobile client uses its profile file, not this selector,
 and does not support Parakeet: it accepts only local Whisper or Hex.
 
 To compare recognisers on your own recordings, cut into phrases as live mode does:

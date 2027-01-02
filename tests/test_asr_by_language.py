@@ -91,6 +91,11 @@ class AsrLoadingTests(unittest.TestCase):
             self.assertIn("Parakeet", inventory(self.root, configs)[0]["missing"])
         self.assertIn("Whisper o Hex", mobile_profile_problem(self.root, configs, "p"))
 
+    def test_the_model_folder_names_the_parakeet_weights(self):
+        for folder, label in (("parakeet-v3", "Parakeet v3"), ("parakeet-ultra", "Parakeet Ultra")):
+            self.profile({"provider": "parakeet", "model": "models/" + folder})
+            self.assertEqual(inventory(self.root, {"p": "configs/p.json"})[0]["engine"], label)
+
     def test_hex_for_one_language_is_preflighted(self):
         cfg = {"asr": {"es": {"provider": "hex"}, "en": WHISPER}}
         with patch("voxbridge.hex_api.Hex") as hex_engine:

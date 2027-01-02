@@ -148,7 +148,7 @@ class Whisper:
         return " ".join(s.text.strip() for s in segments if s.compression_ratio<=2.4).strip()
 
 class Parakeet:
-    """NVIDIA Parakeet TDT 0.6b v3 (int8 ONNX) through the optional onnx-asr package.
+    """Parakeet TDT 0.6b (NVIDIA v3 or Moondream Ultra, int8 ONNX) through the optional onnx-asr package.
 
     It recognises the language by itself, so the route language cannot be forced.
     """
