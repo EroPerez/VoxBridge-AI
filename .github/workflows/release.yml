@@ -48,14 +48,13 @@ jobs:
           # Native hosts per platform. ARM builds are experimental and need ARM runners
           # (not offered for private repositories on standard plans), so they are opt-in:
           # set the repository variable ENABLE_ARM_BUILDS=true to build them.
-          # macOS arm64 builds by default but is best-effort: GitHub's hosted Apple
-          # Silicon runners are capacity-constrained and queue for a long time, so a
-          # starved leg must not block the release (Apple Silicon Macs run the Intel
-          # build through Rosetta 2).
+          # macOS (both architectures) builds by default but is best-effort: GitHub's
+          # hosted macOS runners are capacity-constrained and may never pick up a job,
+          # so a starved leg must not block the release.
           include = [
               {"os": "ubuntu-22.04", "platform": "linux-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
               {"os": "windows-2022", "platform": "windows-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
-              {"os": "macos-15-intel", "platform": "macos-x64", "arch": "x64", "vs_arch": "x64", "optional": False},
+              {"os": "macos-15-intel", "platform": "macos-x64", "arch": "x64", "vs_arch": "x64", "optional": True},
               {"os": "macos-15", "platform": "macos-arm64", "arch": "arm64", "vs_arch": "arm64", "optional": True},
           ]
           if os.environ.get("ENABLE_ARM") == "true":
@@ -74,7 +73,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # Experimental (ARM) legs never block the release; they are validated only if produced.
+    # macOS and experimental ARM legs never block the release; they are validated only if produced.
     continue-on-error: ${{ matrix.optional }}
     timeout-minutes: 90
     env:
@@ -347,7 +346,11 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # Runs even when a macOS job was cancelled for lack of a runner (iOS included).
+    # The file checks below still require every Linux and Windows package.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.version.result == 'success' && needs.android.result == 'success'
     needs: [version, desktop, desktop-clone, android, ios]
     runs-on: ubuntu-latest
     permissions:
@@ -368,8 +371,19 @@ jobs:
           need() { compgen -G "$1" >/dev/null || { echo "Missing $1"; exit 1; }; }
           for pattern in 'voxbridge-*-linux-x64.deb' 'voxbridge-*-linux-x64.rpm' 'voxbridge-*-linux-x64.tar.gz' \
               'voxbridge-*-windows-x64.zip' 'voxbridge-[0-9]*-windows-x64.exe' 'voxbridge-setup-*-windows-x64.exe' \
-              'voxbridge-*-macos-x64.dmg' 'voxbridge-*-macos-x64.zip' 'voxbridge-*-macos-arm64.dmg' 'voxbridge-*-macos-arm64.zip' \
-              'voxbridge-*android*.apk' 'voxbridge-*-ios-simulator.zip'; do need "$pattern"; done
+              'voxbridge-*android*.apk'; do need "$pattern"; done
+          # macOS runners can be unavailable: a missing platform is reported in the
+          # notes, but one that produced anything must be complete.
+          : > ../missing.txt
+          for platform in macos-x64 macos-arm64; do
+            if compgen -G "voxbridge-*-$platform.*" >/dev/null; then
+              need "voxbridge-*-$platform.dmg"; need "voxbridge-*-$platform.zip"
+            else
+              echo "$platform" >> ../missing.txt
+            fi
+          done
+          compgen -G 'voxbridge-*-ios-simulator.zip' >/dev/null || echo 'iOS simulator' >> ../missing.txt
+          while read -r platform; do echo "::warning::Release has no $platform build"; done < ../missing.txt
           # Experimental ARM builds: when a platform produced anything, it must be complete.
           if compgen -G 'voxbridge-*-linux-arm64.*' >/dev/null; then
             for ext in deb rpm tar.gz; do need "voxbridge-*-linux-arm64.$ext"; done
@@ -401,6 +415,9 @@ jobs:
           Compiled distribution; no separate Python installation is needed for desktop.
           Desktop packages are not developer-signed/notarized. FFmpeg and host audio routing dependencies remain required; model weights must be installed explicitly. Android filename indicates whether it is debug or release signed. The iOS simulator archive is not installable on an iPhone; a device IPA is included only when valid signing credentials were configured. Windows and Linux ARM64 builds are experimental and appear only when they were built. Files ending in -clone bundle the optional Coqui XTTS voice-cloning runtime (Linux x64, Windows x64, macOS Apple Silicon); model weights are still downloaded on demand. Review the assets and acceptance evidence before publishing.
           NOTES
+          if [ -s missing.txt ]; then
+            printf '\n**Not in this release** (the build did not finish): %s.\n' "$(paste -sd, missing.txt | sed 's/,/, /g')" >> /tmp/notes.md
+          fi
           # The header above is followed by GitHub's generated changelog (merged PRs
           # grouped by label, see .github/release.yml). Pre-release tags are flagged.
           flags=(--verify-tag --draft --title "VoxBridge AI $VERSION" --notes-file /tmp/notes.md --generate-notes)

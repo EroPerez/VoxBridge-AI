@@ -19,7 +19,9 @@ git tag -a v0.3.0-rc.1 -m "VoxBridge AI 0.3.0 release candidate"
 git push origin v0.3.0-rc.1
 ```
 
-All required platform build and smoke jobs must succeed before a draft release is created.
+The Linux, Windows and Android build and smoke jobs must succeed before a draft release
+is created. The jobs on macOS runners (both desktop architectures and iOS) are
+best-effort, see below.
 The version is taken from the tag. SHA256SUMS.txt accompanies every asset.
 The workflow refuses to replace an existing release; review and publish the draft
 in GitHub Releases. Tags with a suffix (`v0.3.0-rc.1`) are marked as pre-releases.
@@ -85,10 +87,16 @@ Actions → Variables) to add them. They never block the release: if a leg fails
 release continues without that platform's assets, and a platform that produced any
 asset must have produced all of them. Python wheels for Windows ARM64 (for example
 CTranslate2) may be missing; the leg then fails and the other assets are unaffected.
-macOS arm64 (`macos-15`) builds by default on every tag release but is best-effort in
-the same sense: GitHub's hosted Apple Silicon runners are capacity-constrained, and a
-leg that never acquires a runner drops only the macOS arm64 assets. Apple Silicon Macs
-can install the Intel build through Rosetta 2.
+### macOS and iOS builds
+
+Both macOS desktop builds and the iOS build run by default on every tag release but are
+best-effort: GitHub's hosted macOS runners are capacity-constrained, and a job that
+never acquires a runner (or fails) drops only its own assets. The release job then
+warns, and the release notes list what is missing under "Not in this release". A macOS
+platform that produced any asset must have produced all of them. The draft is still
+created only after GitHub has finished or given up on those jobs. To add a missing
+platform, publish a new tag; the workflow never adds files to an existing release.
+Apple Silicon Macs can run the Intel build through Rosetta 2 when it was built.
 
 Desktop packages are not developer-signed/notarized. Windows may show
 SmartScreen and macOS Gatekeeper may block unsigned software. Do not bypass
