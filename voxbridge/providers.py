@@ -610,6 +610,17 @@ def load_config(path):
     if not isinstance(data,dict):raise ProviderError("Configuration must be an object")
     return data,path.parent
 
+def cuts_at_pause(cfg):
+    """Whether long phrases should be cut at a pause for this profile's recogniser.
+
+    Parakeet loses much accuracy on words split by the length limit. Whisper
+    gains little, and the audio carried to the next phrase would only add delay.
+    """
+    asr=cfg.get("asr")
+    cloud=cfg.get("cloud")
+    if cfg.get("profile")=="hybrid" and isinstance(cloud,dict) and cloud.get("asr") is True:return False
+    return isinstance(asr,dict) and asr.get("provider")=="parakeet"
+
 def load_providers(path,allow_cloud=False,needs=("asr","translator","tts")):
     cfg,base=load_config(path)
     profile=cfg.get("profile","local")

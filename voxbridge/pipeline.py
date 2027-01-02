@@ -54,9 +54,10 @@ class Segmenter:
     pauses longer than the window split the phrase. Range 100–1000 ms.
 
     ``max_frames`` bounds the phrase length (default four seconds); a longer
-    utterance is cut so latency stays predictable. The cut falls in the quietest
-    recent stretch rather than mid-word, and the audio after it opens the next
-    phrase.
+    utterance is force-flushed so latency stays predictable. With
+    ``cut_at_pause`` the cut instead falls in the quietest recent stretch and
+    the audio after it opens the next phrase: fewer split words, but that audio
+    waits for the next phrase, so only recognisers that need it ask for it.
 
     With a ``detector`` (speech probability) a frame counts as speech only when
     it is both loud enough and recognised as a voice, so noise and music no
@@ -64,7 +65,7 @@ class Segmenter:
     last flushed phrase: the time already spent before it could be dispatched.
     """
 
-    def __init__(self,threshold=350,silence_ms=SILENCE_FRAMES*20,max_frames=MAX_SEGMENT_FRAMES,detector=None):
+    def __init__(self,threshold=350,silence_ms=SILENCE_FRAMES*20,max_frames=MAX_SEGMENT_FRAMES,detector=None,cut_at_pause=False):
         if not 1<=threshold<=32767:raise ValueError("Invalid VAD threshold")
         if not 100<=silence_ms<=1000:raise ValueError("VAD silence window must be 100–1000 ms")
         if not isinstance(max_frames,int) or not MIN_VOICE<=max_frames<=400:
@@ -72,6 +73,7 @@ class Segmenter:
         self.threshold=threshold
         self.silence_frames=max(1,silence_ms//20)
         self.max_frames=max_frames
+        self.cut_at_pause=cut_at_pause
         self.pre=deque(maxlen=5)
         self.data=[]
         self.levels=[]  # (is speech, energy) of each frame in data
@@ -99,7 +101,7 @@ class Segmenter:
         self.voiced+=int(active)
         self.quiet=0 if active else self.quiet+1
         if self.quiet>=self.silence_frames:return self.flush()
-        if len(self.data)>=self.max_frames:return self._cut()
+        if len(self.data)>=self.max_frames:return self._cut() if self.cut_at_pause else self.flush()
         return None
     def _cut(self):
         """Emit up to the quietest recent stretch and keep the rest."""

@@ -34,9 +34,15 @@ class PipelineTests(unittest.TestCase):
         voiced=struct.pack("<320h",*([1000]*320))
         for _ in range(49):self.assertIsNone(s.feed(voiced))
         self.assertEqual(len(s.feed(voiced)),50*640)
-    def test_long_phrase_is_cut_in_the_quietest_stretch(self):
+    def test_long_phrase_is_cut_at_the_limit_by_default(self):
         voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
         s=Segmenter(max_frames=100)
+        for i in range(99):self.assertIsNone(s.feed(silence if 70<=i<80 else voiced))
+        self.assertEqual(len(s.feed(voiced)),100*640)
+        self.assertEqual((s.data,s.tail_ms),([],0))
+    def test_long_phrase_is_cut_in_the_quietest_stretch(self):
+        voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
+        s=Segmenter(max_frames=100,cut_at_pause=True)
         for i in range(99):self.assertIsNone(s.feed(silence if 70<=i<80 else voiced))
         head=s.feed(voiced)
         self.assertEqual(len(head),75*640)  # the middle of the pause
@@ -45,13 +51,13 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(head+s.flush(),voiced*70+silence*10+voiced*20)
     def test_cut_remainder_closes_on_silence(self):
         voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
-        s=Segmenter(max_frames=100)
+        s=Segmenter(max_frames=100,cut_at_pause=True)
         for i in range(100):s.feed(silence if 70<=i<80 else voiced)
         for _ in range(19):self.assertIsNone(s.feed(silence))
         self.assertEqual(len(s.feed(silence)),45*640)
     def test_short_last_word_after_a_cut_is_not_lost(self):
         voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
-        s=Segmenter()
+        s=Segmenter(cut_at_pause=True)
         for i in range(199):self.assertIsNone(s.feed(silence if 185<=i<195 else voiced))
         head=s.feed(voiced)
         for _ in range(19):s.feed(silence)
@@ -62,13 +68,13 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNone(s.flush())
     def test_cut_never_drops_a_short_first_word(self):
         voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
-        s=Segmenter(max_frames=20)
+        s=Segmenter(max_frames=20,cut_at_pause=True)
         for i in range(19):self.assertIsNone(s.feed(silence if 7<=i<12 else voiced))
         head=s.feed(voiced)
         self.assertEqual((head+(s.flush() or b"")).count(voiced),15)
     def test_carried_remainder_survives_reaching_the_limit_again(self):
         voiced=struct.pack("<320h",*([1000]*320));silence=bytes(640)
-        s=Segmenter(max_frames=20)
+        s=Segmenter(max_frames=20,cut_at_pause=True)
         frames=[voiced]*8+[silence]*5+[voiced]*7+[silence]*40
         heard=[s.feed(frame) for frame in frames]+[s.flush()]
         self.assertEqual(b"".join(filter(None,heard)).count(voiced),15)
