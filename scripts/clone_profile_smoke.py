@@ -99,7 +99,7 @@ def main():
                 capability = dict(available=True, input=True, apps=True)
                 with patch.object(studio.system_output, "capability", return_value=capability), \
                      patch.object(server.session, "list_apps", return_value=[]):
-                    check(browser.new_page(), server, root, sample)
+                    check(browser.new_page(locale="es-ES"), server, root, sample)
                 browser.close()
             finally:
                 server.shutdown()

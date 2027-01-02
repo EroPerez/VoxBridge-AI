@@ -330,6 +330,15 @@ En resumen: el aislamiento es **solo de red**. No oculta archivos, dispositivos 
 
 ## VoxBridge Studio (modern local interface)
 
+Studio is available in Spanish and English. It follows the browser's language; choose
+one under **Configuración → Apariencia → Idioma de la interfaz** (**Settings →
+Appearance → Interface language**). Transcripts and what you type are never
+translated. The mobile apps and the command line are not covered.
+
+The page and `ui/app.js` are written in Spanish; `ui/i18n.js` holds the English text.
+Add an entry there with every new message (`{}` stands for a run-time value);
+`tests/test_ui_i18n.py` checks the page and server messages.
+
 ```sh
 python -m voxbridge.studio
 ```

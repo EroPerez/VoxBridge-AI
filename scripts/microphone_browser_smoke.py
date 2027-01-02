@@ -35,7 +35,7 @@ def main():
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch()
-                page = browser.new_page(viewport={"width": 1440, "height": 1000})
+                page = browser.new_page(viewport={"width": 1440, "height": 1000}, locale="es-ES")
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(server.origin + "/#" + server.token)

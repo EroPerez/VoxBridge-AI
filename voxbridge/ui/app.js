@@ -351,7 +351,7 @@ function selectAudio(file){
  selectedFile=file;
  $("file-clear").hidden=false;
  $("file-name").textContent=file.name;
- const size=file.size<1048576?Math.ceil(file.size/1024)+" KiB":(file.size/1048576).toLocaleString("es",{maximumFractionDigits:2})+" MiB";
+ const size=file.size<1048576?Math.ceil(file.size/1024)+" KiB":(file.size/1048576).toLocaleString(I18N.locale(),{maximumFractionDigits:2})+" MiB";
  $("file-size").textContent=size;
  const player=$("file-preview"),url=URL.createObjectURL(file);
  player.onloadedmetadata=()=>{
@@ -445,7 +445,7 @@ $("practice-run").onclick=async()=>{
   speechUrl=URL.createObjectURL(await response.blob());$("practice-audio").src=speechUrl;$("practice-audio").hidden=false;
  }catch(e){showError(e.message);}finally{speaking=false;checkPractice();}
 };
-$("export").onclick=async()=>{const captions=lastEvents.filter(e=>e.kind==="caption");if(!captions.length)return;if(!await askConfirmation({title:"Guardar transcripción",description:"Se descargará una copia de la conversación visible en un archivo de texto.",summary:[["Frases",String(captions.length)],["Archivo","voxbridge-transcripcion.txt"]],privacyTitle:"Archivo local",privacyText:"La copia permanecerá en tu equipo hasta que decidas eliminarla o compartirla.",accept:"Guardar archivo"}))return;const text=captions.map(e=>`[${e.time}] ${e.channel===0?"Tú":"Interlocutor"}: ${e.original}\n${e.translated}`).join("\n\n");const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="voxbridge-transcripcion.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$("export").onclick=async()=>{const captions=lastEvents.filter(e=>e.kind==="caption");if(!captions.length)return;if(!await askConfirmation({title:"Guardar transcripción",description:"Se descargará una copia de la conversación visible en un archivo de texto.",summary:[["Frases",String(captions.length)],["Archivo","voxbridge-transcripcion.txt"]],privacyTitle:"Archivo local",privacyText:"La copia permanecerá en tu equipo hasta que decidas eliminarla o compartirla.",accept:"Guardar archivo"}))return;const text=captions.map(e=>`[${e.time}] ${I18N.translate(e.channel===0?"Tú":"Interlocutor")}: ${e.original}\n${e.translated}`).join("\n\n");const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="voxbridge-transcripcion.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 const logLevels={success:"Correcto",info:"Información",warning:"Advertencia",error:"Error"};
 const logComponents={session:"Sesión",engine:"Motor IA",audio:"Audio",routing:"Rutas",runtime:"Sistema",result:"Resultado"};
 const logMessages={
@@ -469,11 +469,11 @@ function logMessage(e){
 }
 function logLevel(e){return Object.hasOwn(logLevels,e.level)?e.level:"info";}
 function logComponent(e){return logComponents[e.component]||"Sistema";}
-function logTime(e){return new Date(e.time).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit",second:"2-digit"});}
+function logTime(e){return new Date(e.time).toLocaleTimeString(I18N.locale(),{hour:"2-digit",minute:"2-digit",second:"2-digit"});}
 function visibleLogs(){
  const filter=value("log-filter"),query=value("log-search").trim().toLocaleLowerCase("es");
  return lastEvents.filter(e=>e.kind==="log"&&(filter==="all"||logLevel(e)===filter)&&(!query||
- [logMessage(e),e.text,logComponent(e),logLevels[logLevel(e)]].join(" ").toLocaleLowerCase("es").includes(query)));
+ [logMessage(e),e.text,logComponent(e),logLevels[logLevel(e)]].flatMap(x=>[x,I18N.translate(x)]).join(" ").toLocaleLowerCase("es").includes(query)));
 }
 function renderLogs(){
  const all=lastEvents.filter(e=>e.kind==="log"),filtered=visibleLogs();
@@ -487,8 +487,8 @@ function renderLogs(){
   const time=document.createElement("time");time.dateTime=e.time;time.textContent=logTime(e);
   const level=document.createElement("span");level.className="diag-level";level.textContent=logLevels[logLevel(e)];
   const component=document.createElement("span");component.className="diag-component";component.textContent=logComponent(e);
-  const message=document.createElement("span");message.className="diag-message";message.textContent=logMessage(e);
-  if(e.sensitive){const note=document.createElement("small");note.textContent="Resultado privado · excluido de la copia";message.append(note);}
+  const message=document.createElement("span");message.className="diag-message";message.textContent=logMessage(e);if(e.sensitive)message.dataset.noI18n="";
+  if(e.sensitive){const note=document.createElement("small");note.textContent=I18N.translate("Resultado privado · excluido de la copia");message.append(note);}
   row.append(time,level,component,message);return row;
  });
  if(!rows.length){const empty=document.createElement("p");empty.className="diag-empty";empty.textContent=all.length?"Ningún evento coincide con el filtro.":"Aún no hay eventos. Inicia una sesión para ver los motores y las rutas de audio.";rows.push(empty);}
@@ -498,7 +498,7 @@ function displayMetrics(state){
  const metrics=state.events.filter(e=>e.kind==="metrics"),latest=metrics.at(-1);
  const fields={"metric-latency":"latency_ms","metric-first-audio":"first_audio_ms","metric-asr":"asr_ms","metric-translation":"translation_ms","metric-tts":"tts_ms","metric-queue":"queue_ms"};
  for(const [id,key] of Object.entries(fields)){
-  const amount=latest?.[key];$(id).textContent=Number.isFinite(amount)?Math.round(amount).toLocaleString("es-ES")+" ms":"—";
+  const amount=latest?.[key];$(id).textContent=Number.isFinite(amount)?Math.round(amount).toLocaleString(I18N.locale())+" ms":"—";
  }
  $("metric-summary").textContent=latest?metrics.length+" segmentos medidos · "+(latest.channel===0?"Tu voz":listening()?"Contenido":"Interlocutor"):"Sin mediciones de inferencia";
 }
@@ -525,10 +525,10 @@ $("log-clear").onclick=()=>{ $("copy-status").hidden=true;$("log-copy-fallback")
 $("log-copy").onclick=async()=>{
  const entries=visibleLogs().filter(e=>!e.sensitive);
  if(!entries.length)return;
- const body=entries.map(e=>logTime(e)+" | "+logLevels[logLevel(e)]+" | "+logComponent(e)+" | "+logMessage(e)).join("\n");
+ const body=entries.map(e=>logTime(e)+" | "+[logLevels[logLevel(e)],logComponent(e),logMessage(e)].map(I18N.translate).join(" | ")).join("\n");
  const latest=lastEvents.filter(e=>e.kind==="metrics").at(-1);
- const timing=latest?["latency_ms","first_audio_ms","endpoint_ms","asr_ms","translation_ms","s2st_ms","tts_ms","tts_first_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):"Sin mediciones";
- const report="VoxBridge Studio · diagnóstico local\n"+timing+"\n"+body;
+ const timing=latest?["latency_ms","first_audio_ms","endpoint_ms","asr_ms","translation_ms","s2st_ms","tts_ms","tts_first_ms","queue_ms"].filter(key=>Number.isFinite(latest[key])).map(key=>key+": "+latest[key]+" ms").join(" | "):I18N.translate("Sin mediciones");
+ const report=I18N.translate("VoxBridge Studio · diagnóstico local")+"\n"+timing+"\n"+body;
  const fallback=$("log-copy-fallback");fallback.hidden=true;
  try{await navigator.clipboard.writeText(report);$("copy-status").textContent="Diagnóstico copiado. Revisa los identificadores y rutas locales antes de compartirlo.";}
  catch(e){fallback.value=report;fallback.hidden=false;fallback.focus();fallback.select();$("copy-status").textContent="No se pudo acceder al portapapeles. Copia manualmente el texto seleccionado.";}
@@ -717,8 +717,8 @@ function render(state){
  // In-progress phrases: the newest partial per channel that no final caption has superseded.
  const partials=[];
  for(const ch of [0,1]){const last=state.events.filter(e=>e.kind==="partial"&&e.channel===ch).at(-1);const lastFinal=captions.filter(e=>e.channel===ch).at(-1);if(last&&(!lastFinal||last.id>lastFinal.id))partials.push(last);}
- const rows=captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.textContent=e.original;const translated=document.createElement("small");translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;});
- for(const e of partials){const row=document.createElement("div");row.className="utterance provisional";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const text=document.createElement("p");text.textContent=e.text;const hint=document.createElement("small");hint.textContent="en curso…";row.append(title,text,hint);rows.push(row);}
+ const rows=captions.map(e=>{const row=document.createElement("div");row.className="utterance";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const time=document.createElement("time");time.textContent=new Date(e.time).toLocaleTimeString();const original=document.createElement("p");original.dataset.noI18n="";original.textContent=e.original;const translated=document.createElement("small");translated.dataset.noI18n="";translated.textContent=e.original===e.translated? "":e.translated;row.append(title,time,original,translated);return row;});
+ for(const e of partials){const row=document.createElement("div");row.className="utterance provisional";const title=document.createElement("strong");title.textContent=e.channel===0?"TÚ":listening()?"CONTENIDO":"INTERLOCUTOR";const text=document.createElement("p");text.dataset.noI18n="";text.textContent=e.text;const hint=document.createElement("small");hint.textContent="en curso…";row.append(title,text,hint);rows.push(row);}
  if(rows.length){$("transcript").replaceChildren(...rows);$("transcript").scrollTop=$("transcript").scrollHeight;}
  else {const empty=document.createElement("div");empty.className="empty";const icon=document.createElement("div");icon.className="empty-icon";icon.textContent="≋";const title=document.createElement("strong");title.textContent=state.status==="starting"?"Preparando motores…":active?"Esperando voz":state.status==="error"?"No se pudo mantener la sesión":"La conversación aparecerá aquí";const p=document.createElement("p");p.textContent=state.status==="starting"?"El primer inicio puede tardar unos segundos.":active?($("captions").checked?(listening()?"Reproduce contenido y conéctalo a la salida virtual. Los subtítulos aparecen por frases.":"Habla y haz una pausa breve. Para oír la traducción en la llamada, conecta los dispositivos virtuales."):"Los subtítulos están desactivados en esta sesión."):state.status==="error"?"Consulta Actividad y diagnóstico para corregir el problema.":"Inicia una sesión para ver los subtítulos bilingües.";empty.append(icon,title,p);$("transcript").replaceChildren(empty);}
  displayMetrics(state);renderLogs();
@@ -727,7 +727,7 @@ function render(state){
  if(state.status==="starting"||!captions.length){announcedCaption=null;$("transcript-live").textContent="";}
  else{const newest=captions.at(-1);
  if(newest&&newest.id!==announcedCaption){announcedCaption=newest.id;
- $("transcript-live").textContent=(newest.channel===0?"Tú":listening()?"Contenido":"Interlocutor")+": "+newest.original+(newest.original!==newest.translated?" → "+newest.translated:"");}}
+ $("transcript-live").textContent=I18N.translate(newest.channel===0?"Tú":listening()?"Contenido":"Interlocutor")+": "+newest.original+(newest.original!==newest.translated?" → "+newest.translated:"");}}
 }
 async function poll(){if(polling)return;polling=true;try{render(await api("status"));}catch(e){showError("Conexión local no disponible: "+e.message);}finally{polling=false;}}
 const systemTheme=matchMedia("(prefers-color-scheme: light)");
@@ -742,6 +742,8 @@ function syncTheme(){
  for(const button of document.querySelectorAll(".theme-switch button,.look-options button[data-theme]"))button.setAttribute("aria-pressed",String(button.dataset.theme===prefs.theme));}
 document.querySelectorAll("button[data-density]").forEach(button=>button.onclick=()=>{prefs.density=button.dataset.density;syncTheme();savePreferences();});
 systemTheme.addEventListener("change",applyTheme);
+function syncLanguage(){const choice=prefs.language||"auto";$("language").value=choice;I18N.setLanguage(choice);}
+$("language").onchange=()=>{prefs.language=value("language");syncLanguage();savePreferences();};
 function savePreferences(){
  const data={...prefs};
  $("model-save").textContent="Guardando…";
@@ -820,7 +822,7 @@ function renderRecognisers(use,chain){
 }
 function renderModels(){
  refreshChecks();
- if(lastTest&&$("job-message").textContent==="Prueba superada"&&!testMatches())$("job-message").textContent="";
+ if(lastTest&&I18N.source($("job-message"))==="Prueba superada"&&!testMatches())$("job-message").textContent="";
  const use=value("model-use"), preset=prefs[use+"Preset"]||"balanced";
  const chain=stagesFor(use);
  const chosen=id=>info.models.find(m=>m.id===id);
@@ -1945,11 +1947,11 @@ $("history-prepare").onclick=()=>{
 function historyStatus(message){const status=$("history-status");status.textContent=message||"";status.hidden=!message;}
 function historyProfile(){const profile=value("history-profile-input").trim();if(!/^[A-Za-z0-9_-]{1,128}$/.test(profile)){historyStatus("Indica un nombre de perfil válido (letras, números, - o _).");return null;}return profile;}
 function fmtWhen(iso){const date=new Date(iso);return isNaN(date)?"—":date.toLocaleString();}
-function historyRow(title,detail,buttons){
+function historyRow(title,detail,buttons,quoted=false){
  const row=document.createElement("div");row.className="history-row";
  const info=document.createElement("div");
  const heading=document.createElement("strong");heading.textContent=title;
- const text=document.createElement("span");text.textContent=detail;
+ const text=document.createElement("span");if(quoted)text.dataset.noI18n="";text.textContent=detail;
  info.append(heading,text);
  const actions=document.createElement("div");actions.className="history-row-actions";
  for(const button of buttons)actions.append(button);
@@ -2034,7 +2036,7 @@ $("history-search").onclick=async()=>{
   historyStatus(`Resultados de «${term}» en el historial:`);
   for(const meeting of data.meetings)for(const match of meeting.matches){
    box.append(historyRow(`Reunión #${meeting.session} · frase ${match.segment+1} · ${match.language}`,match.excerpt,
-    [historyButton("history-view","secondary","Abrir reunión #"+meeting.session,"historyView",meeting.session)]));
+    [historyButton("history-view","secondary","Abrir reunión #"+meeting.session,"historyView",meeting.session)],true));
   }
   box.hidden=false;
  }catch(e){historyStatus("La búsqueda falló: "+e.message);}
@@ -2215,6 +2217,6 @@ function renderPlatform(platform,backend){
 function initializeProfiles(){
  const fallback=value("config");
  prefs={call:fallback,listen:fallback,file:fallback,theme:"dark",...info.preferences};
- syncTheme();applyTheme();syncProfile();renderBundle();trackJob();
+ syncTheme();applyTheme();syncLanguage();syncProfile();renderBundle();trackJob();
 }
 (async()=>{try{info=requireInfoFields(await api("info"));if(info.version){$("app-version").textContent="v"+info.version.replace(/-(\d+)-g[0-9a-f]+$/,"+$1");$("app-version").title=info.version;$("app-version").hidden=false;}renderPlatform(info.platform,info.backend);$("windows").hidden=!["win32","darwin"].includes(info.platform);if(info.platform==="darwin"){document.querySelector('label[for="call-speaker"]').textContent="Entrada virtual de llamada (macOS)";document.querySelector('label[for="send"]').textContent="Salida virtual al interlocutor (macOS)";}populateProfiles();refreshPractice();if(info.configs.includes("installed.example"))$("config").value="installed.example";$("strict").disabled=!info.platform.startsWith("linux");$("session-mode").options[1].disabled=!info.platform.startsWith("linux");initializeProfiles();modeUI();refreshCloud();refreshServer();await poll();setInterval(poll,700);if(info.live)await refreshDevices();}catch(e){showError(e.stale?e.message:"Inicia VoxBridge Studio desde el terminal para conectar el motor: "+e.message);}})();

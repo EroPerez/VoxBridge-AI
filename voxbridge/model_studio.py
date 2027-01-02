@@ -43,6 +43,8 @@ def valid(key, value, configs):
         return False
     if key == "density":
         return value in ("compact", "comfortable")
+    if key == "language":
+        return value in ("auto", "es", "en")
     if key == "theme":
         return value in ("dark", "light", "system")
     if key in {use + field for use in ("call", "listen", "file")
